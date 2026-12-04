@@ -7,6 +7,8 @@ export interface MetadadosProduto {
   tituloPagina: string;
   precoAtual: number;
   precoAntigo: number;
+  /** Fork: a pagina marca o produto como esgotado (schema.org OutOfStock/SoldOut). */
+  esgotado?: boolean;
 }
 
 function parseNumeroPreco(raw: string): number {
@@ -113,7 +115,8 @@ export async function extrairMetadadosUrl(urlStr: string): Promise<MetadadosProd
       if (val > precoAtual && val <= 150_000) precoAntigo = val;
     }
 
-    return { imagemUrl, tituloPagina, precoAtual, precoAntigo };
+    const esgotado = /schema\.org\/(OutOfStock|SoldOut)/i.test(html) && !/schema\.org\/InStock/i.test(html);
+    return { imagemUrl, tituloPagina, precoAtual, precoAntigo, esgotado };
   } catch {
     return { imagemUrl: "", tituloPagina: "", precoAtual: 0, precoAntigo: 0 };
   }

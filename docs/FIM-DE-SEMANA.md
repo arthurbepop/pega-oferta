@@ -22,6 +22,7 @@ Checklist para colocar os 3 canais no ar (Tech, Perfumes, Acessórios) usando o 
 | 3 | Baixar o fork | `git clone https://github.com/arthurbepop/pega-oferta && cd pega-oferta` |
 | 4 | Instalar e subir | `./instalar.sh` (instala tudo e abre `http://localhost:3000/instalar`) |
 | 5 | Conferir os testes | `npm test` (todos devem passar) |
+| 6 | (Opcional) Comentário com IA | Pegar uma chave grátis em aistudio.google.com/apikey, copiar `.env.example` para `.env` e colar em `GEMINI_API_KEY` |
 
 ## 3. Configurar no painel
 
@@ -68,5 +69,7 @@ A análise dos perfis de referência está em [REFERENCIAS.md](REFERENCIAS.md).
 | Perfume da Shopee/AliExpress não entra (risco de falsificação) | `src/lib/confianca.ts` |
 | Comentário pessoal (técnico em hardware, parceiro em perfumes e acessórios, zoeira em achadinho) só nas ofertas que se destacam | `src/lib/frases.ts` |
 | Canais do EconoMister e do La Promotion como fonte | `src/lib/nichos.ts` (Fontes gerais) |
+| Confere preço e estoque na loja antes de cada envio automático (ideia do PromoGen) | `src/lib/conferir-preco.ts` |
+| Comentário escrito por IA com chave grátis do Gemini, com trava contra preço inventado (ideia do PromoGen) | `src/lib/comentario-ia.ts` |
 
 Sem histórico de preço suficiente (produto novo no banco), a nota fica neutra nesse quesito. O histórico enche sozinho com o coletor rodando, então a nota melhora com os dias.

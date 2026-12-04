@@ -6,6 +6,7 @@ import { notaOferta, type DadosNota } from "./nota-oferta";
 import { contextoDaNota } from "./contexto-nota";
 import { motivoDesconfianca } from "./confianca";
 import { comentarioDaOferta } from "./comentario";
+import { conferenciaLigada, conferirPrecoNaLoja } from "./conferir-preco";
 import { lerRegrasRedes, type RegrasRedes } from "./regras-redes";
 
 /** Canais das outras redes entram na esteira como "buffer:<id do canal>" (ver lib/buffer). */
@@ -607,7 +608,8 @@ const RE_ESPERA_INTERVALO = /^Intervalo de \d+s entre envios/;
 
 async function enviarUma(
   g: GrupoAuto,
-  ofertaId: string
+  ofertaId: string,
+  opcoes: { conferirPreco?: boolean } = {}
 ): Promise<{ ok: boolean; parar: boolean; detalhe: string; esperando?: boolean }> {
   const db = getDbGrupos();
   const agora = new Date().toISOString();
@@ -620,6 +622,20 @@ async function enviarUma(
            atualizado_em = excluded.atualizado_em`
       )
       .run(g.jid, ofertaId, status, motivo, agora, agora);
+
+  // Fork: antes do envio automatico, rele o preco na loja (subiu ou esgotou = nao posta)
+  if (opcoes.conferirPreco && conferenciaLigada()) {
+    const oferta = db
+      .prepare("SELECT id, preco, url_original, url_afiliado, hash_dedup, cupom, texto_original FROM ofertas WHERE id = ?")
+      .get(ofertaId) as Parameters<typeof conferirPrecoNaLoja>[0] | undefined;
+    if (oferta) {
+      const c = await conferirPrecoNaLoja(oferta);
+      if (c.acao === "barra") {
+        marcar("descartada", c.motivo);
+        return { ok: false, parar: false, detalhe: c.motivo };
+      }
+    }
+  }
 
   // Mesmo caminho no modo teste e no de verdade: confere link e tag, aplica as travas e,
   // no modo teste, so registra como simulado.
@@ -700,7 +716,8 @@ export async function enviarDoGrupo(
   let esperando = false;
   let detalhe = ids.length ? "" : "A fila desse grupo está vazia.";
   for (const id of ids) {
-    const r = await enviarUma(g, id);
+    // Oferta escolhida na mao sai direto; as da fila passam pela conferencia de preco
+    const r = await enviarUma(g, id, { conferirPreco: !opcoes.ofertaId });
     if (r.ok) enviadas++;
     detalhe = r.detalhe;
     if (r.parar) {

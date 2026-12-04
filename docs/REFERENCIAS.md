@@ -50,3 +50,34 @@ A evidência é forte, mas não prova: os dois podem estar copiando a mesma font
 | Fraguas84 | Falta o link do grupo. Se for grupo privado ou sem prévia pública, não dá para ler pelo bot (só pelo Espelho do WhatsApp, se ele tiver grupo lá) |
 
 O bot lê cada canal no máximo uma vez por minuto, troca o link pela sua tag e remonta a mensagem com o seu modelo. Ou seja: o texto deles não é copiado, e você posta até cerca de 1 minuto depois deles. Para ter timing próprio, as fontes Promobit e Pechinchou e o monitor de preço continuam ligados.
+
+# PromoGen (UaiSystems)
+
+SaaS fechado, pago por crédito (1 crédito = 1 post enviado; de R$ 19,90 por 100 posts até R$ 399,90 por 10.000). Só o ProxyGen é aberto (github.com/uaisystems/proxygen). Levantado em 04/12/2026 em promogen.uaisystems.com.br.
+
+## Comparação com o fork
+
+| Recurso do PromoGen | No pega-oferta (fork) |
+|---|---|
+| Relê o preço na loja antes de cada post do piloto (esgotou ou saiu da regra: não posta) | ✅ Implementado no fork (`src/lib/conferir-preco.ts`) |
+| Texto com IA usando a chave da pessoa (Gemini grátis), sem nunca deixar a IA escrever preço ou link | ✅ Implementado no fork para o `{{comentario}}` (`src/lib/comentario-ia.ts`) |
+| Bloqueia link com a tag de outra pessoa | ✅ Já existia |
+| Modo teste, horário, limite por dia e intervalo no WhatsApp | ✅ Já existia (padrão 08h às 23h, 80 por dia, 45 s) |
+| Nunca publica duas vezes | ✅ Já existia |
+| Monitor de preço com alvo | ✅ Já existia |
+| Story pronto para o Instagram | ✅ Já existia (arte de story) |
+| Extensão do navegador | ✅ Já existia (`extensao-chrome`) |
+| Preço no Pix como campo separado | ❌ Próximo passo |
+| KaBuM! | ❌ Próximo passo (programa de afiliados pela Awin, loja 17729, cookie de 1 dia) |
+| Busca por palavra-chave na Shopee como fonte | ❌ Próximo passo (a API da Shopee já está integrada) |
+| Radar de cupons que vencem em 48 h | ❌ Próximo passo |
+| Equipe, várias lojas, 2FA | Não se aplica (roda no seu computador) |
+
+## Configurar o que veio dele
+
+| Variável no `.env` | O que faz |
+|---|---|
+| `GEMINI_API_KEY` | Liga o comentário escrito por IA. Chave grátis em aistudio.google.com/apikey |
+| `GEMINI_MODEL` | Modelo (padrão `gemini-2.5-flash`) |
+| `PEGA_CONFERIR_PRECO=0` | Desliga a conferência de preço antes do envio |
+| `PEGA_CONFERIR_PRECO_ESTRITO=1` | Também não posta quando a loja não deixa ler o preço |

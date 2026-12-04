@@ -185,3 +185,75 @@ test("comentario e estavel para o mesmo titulo e nao usa travessao", () => {
   assert.equal(a, gerarComentario({ ...gpu, historico: h }));
   assert.ok(!a.includes("—"));
 });
+
+// ---------- Conferencia de preco na loja ----------
+import { decidirConferencia, temCondicao } from "../src/lib/conferir-preco.ts";
+
+test("preco igual ou mais baixo na loja: segue", () => {
+  assert.equal(decidirConferencia(1800, { precoAtual: 1799 }).acao, "segue");
+  assert.equal(decidirConferencia(1800, { precoAtual: 1950 }).acao, "segue"); // ate 10% acima
+});
+
+test("preco subiu mais de 10%: barra", () => {
+  const c = decidirConferencia(1800, { precoAtual: 2100 });
+  assert.equal(c.acao, "barra");
+  assert.match(c.motivo, /subiu/);
+});
+
+test("oferta com cupom ou Pix tolera ate 35% (a pagina mostra o preco cheio)", () => {
+  assert.equal(decidirConferencia(767, { precoAtual: 950 }, { comCondicao: true }).acao, "segue");
+  assert.equal(decidirConferencia(767, { precoAtual: 1100 }, { comCondicao: true }).acao, "barra");
+  assert.ok(temCondicao({ cupom: "BFMP200" }));
+  assert.ok(temCondicao({ texto_original: "R$ 767,15 PIX -Resgate cupom do anúncio" }));
+  assert.ok(!temCondicao({ cupom: "", texto_original: "SSD Kingston 1TB R$ 273" }));
+});
+
+test("leitura absurda (mais de 3x) e tratada como erro de leitura", () => {
+  assert.equal(decidirConferencia(100, { precoAtual: 999 }).acao, "segue");
+});
+
+test("esgotado barra; sem leitura segue, a nao ser no modo estrito", () => {
+  assert.equal(decidirConferencia(100, { precoAtual: 100, esgotado: true }).acao, "barra");
+  assert.equal(decidirConferencia(100, { precoAtual: 0, esgotado: true }).acao, "barra");
+  assert.equal(decidirConferencia(100, null).acao, "segue");
+  assert.equal(decidirConferencia(100, null, { estrito: true }).acao, "barra");
+});
+
+// ---------- Comentario com IA ----------
+import { validarTextoIA, montarPrompt, gerarComentarioIA } from "../src/lib/comentario-ia.ts";
+
+test("trava da IA: descarta numero, preco, link, loja e travessao", () => {
+  assert.equal(validarTextoIA("Menor preço do ano, bah, pode ir sem medo"), "Menor preço do ano, bah, pode ir sem medo");
+  assert.equal(validarTextoIA("Por R$ 199 tá de graça"), null);
+  assert.equal(validarTextoIA("Só 30% do preço normal"), null);
+  assert.equal(validarTextoIA("Corre lá na Amazon"), null);
+  assert.equal(validarTextoIA("Veja em https://x.com agora"), null);
+  assert.equal(validarTextoIA("Placa boa — vale muito"), null);
+  assert.equal(validarTextoIA("\"Tri barato, tchê\"\nexplicação extra"), "Tri barato, tchê");
+  assert.equal(validarTextoIA(""), null);
+});
+
+test("prompt proibe numeros e leva o tom", () => {
+  const p = montarPrompt("Placa RTX 4060", "menor_preco", "tecnico");
+  assert.match(p, /NÃO escreva números/);
+  assert.match(p, /hardware/);
+});
+
+test("IA sem chave nao chama nada; com chave valida a resposta", async () => {
+  delete process.env.GEMINI_API_KEY;
+  assert.equal(await gerarComentarioIA("Placa", "menor_preco", "tecnico"), null);
+  const original = globalThis.fetch;
+  try {
+    process.env.GEMINI_API_KEY = "teste";
+    const resposta = (texto) => async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: texto }] } }] }), { status: 200 });
+    globalThis.fetch = resposta("Placa no menor preço, hora de largar a integrada");
+    assert.equal(await gerarComentarioIA("Placa", "menor_preco", "tecnico"), "Placa no menor preço, hora de largar a integrada");
+    globalThis.fetch = resposta("Agora por R$ 1.799, corre");
+    assert.equal(await gerarComentarioIA("Placa", "menor_preco", "tecnico"), null);
+    globalThis.fetch = async () => new Response("erro", { status: 429 });
+    assert.equal(await gerarComentarioIA("Placa", "menor_preco", "tecnico"), null);
+  } finally {
+    globalThis.fetch = original;
+    delete process.env.GEMINI_API_KEY;
+  }
+});
