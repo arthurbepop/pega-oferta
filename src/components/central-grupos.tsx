@@ -26,6 +26,8 @@ export interface GrupoCadastrado {
   postadas_hoje: number;
   na_fila: number;
   descartadas: number;
+  /** Fork: destinos que postam junto com este. */
+  espelhos?: string[];
 }
 
 export interface GrupoWhatsapp {
@@ -209,6 +211,30 @@ export function CentralGrupos(props: {
   const [abertoNoCelular, setAbertoNoCelular] = useState(false);
   const [adicionando, setAdicionando] = useState(false);
   const [busca, setBusca] = useState("");
+  const [linkCanal, setLinkCanal] = useState("");
+  const [salvandoCanal, setSalvandoCanal] = useState(false);
+
+  // Fork: canal do WhatsApp (nao aparece na lista de grupos): entra pelo link
+  async function adicionarCanal() {
+    if (!linkCanal.trim()) return;
+    setSalvandoCanal(true);
+    const res = await fetch("/api/grupos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ acao: "canal_whatsapp", link: linkCanal.trim(), instancia: props.instanciaPadrao }),
+    });
+    const d = (await res.json().catch(() => ({}))) as { ok?: boolean; erro?: string; grupo?: { jid: string } };
+    setSalvandoCanal(false);
+    if (!d.ok || !d.grupo) {
+      aoAvisar(d.erro || "Não consegui adicionar o canal.", "alerta");
+      return;
+    }
+    setLinkCanal("");
+    setAdicionando(false);
+    await aoMudar();
+    setSelecionado(d.grupo.jid);
+    setAbertoNoCelular(true);
+  }
 
   const infoWa = useMemo(() => new Map(gruposWa.map((g) => [g.jid, g])), [gruposWa]);
   const numeros = props.numeros || [];
@@ -350,6 +376,7 @@ export function CentralGrupos(props: {
             numerosDoGrupo={numeros.filter((n) => gruposWa.some((w) => w.jid === atual.jid && w.instancia === n.id))}
             waConectado={waConectado}
             modoTeste={props.modoTeste}
+            outros={grupos.filter((x) => x.jid !== atual.jid).map((x) => ({ jid: x.jid, nome: nomeDe(x) }))}
             aoVoltar={() => setAbertoNoCelular(false)}
             aoMudar={aoMudar}
             aoAvisar={aoAvisar}
@@ -371,6 +398,31 @@ export function CentralGrupos(props: {
         subtitulo="Escolha o grupo do WhatsApp que vai receber as ofertas."
       >
         <div className="pb-4">
+          <form
+            className="mb-4 rounded-[10px] border border-linha-forte p-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void adicionarCanal();
+            }}
+          >
+            <p className="text-sm font-semibold text-tinta">Canal do WhatsApp</p>
+            <p className="mt-0.5 text-xs text-tinta-3">Cole o link do seu canal (você precisa ser admin dele, no mesmo número conectado).</p>
+            <div className="mt-2 flex gap-2">
+              <input
+                value={linkCanal}
+                onChange={(e) => setLinkCanal(e.target.value)}
+                placeholder="https://whatsapp.com/channel/..."
+                className="campo !h-11 flex-1 text-[15px]"
+              />
+              <button
+                type="submit"
+                disabled={salvandoCanal || !linkCanal.trim()}
+                className="h-11 rounded-full bg-[var(--wa-verde)] px-4 text-sm font-bold text-[var(--wa-verde-texto)] disabled:opacity-50"
+              >
+                {salvandoCanal ? "..." : "Adicionar"}
+              </button>
+            </div>
+          </form>
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-tinta-3" />
             <input
@@ -424,6 +476,8 @@ function ConversaDoGrupo(props: {
   numerosDoGrupo: NumeroWhatsapp[];
   waConectado: boolean;
   modoTeste: boolean;
+  /** Fork: os outros destinos, para escolher onde postar junto. */
+  outros: Array<{ jid: string; nome: string }>;
   aoVoltar: () => void;
   aoMudar: () => Promise<void>;
   aoAvisar: (texto: string, tipo?: "ok" | "alerta") => void;
@@ -724,6 +778,7 @@ function ConversaDoGrupo(props: {
         nome={nome}
         nichos={props.nichos}
         numerosDoGrupo={props.numerosDoGrupo}
+        outros={props.outros}
         aoSalvar={async (campos) => {
           await api("PATCH", { jid: g.jid, ...campos });
           setConfigurando(false);
@@ -797,6 +852,7 @@ function Configurar(props: {
   nome: string;
   nichos: Array<{ id: string; nome: string }>;
   numerosDoGrupo: NumeroWhatsapp[];
+  outros: Array<{ jid: string; nome: string }>;
   aoSalvar: (campos: Partial<GrupoCadastrado>) => Promise<void>;
 }) {
   const { grupo, nichos } = props;
@@ -826,6 +882,7 @@ function Configurar(props: {
             por_ciclo: Math.max(1, f.por_ciclo),
             intervalo_envio_min: Math.max(1, f.intervalo_envio_min),
             instancia: f.instancia,
+            espelhos: f.espelhos || [],
           });
           setSalvando(false);
         }}
@@ -954,6 +1011,41 @@ function Configurar(props: {
             minuto(s)
           </label>
         </Pergunta>
+
+        {props.outros.length > 0 && (
+          <Pergunta
+            numero={props.numerosDoGrupo.length > 1 ? 5 : 4}
+            titulo="Postar junto em"
+            ajuda="Toda oferta que sair aqui sai na mesma hora nos marcados (se passar nas regras deles). Os marcados deixam de escolher ofertas sozinhos."
+          >
+            <div className="space-y-2">
+              {props.outros.map((o) => {
+                const marcado = (f.espelhos || []).includes(o.jid);
+                return (
+                  <label
+                    key={o.jid}
+                    className={`flex h-12 cursor-pointer items-center gap-3 rounded-[10px] border px-3 text-[15px] ${
+                      marcado ? "border-tinta" : "border-linha-forte"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={marcado}
+                      onChange={() =>
+                        setF({
+                          ...f,
+                          espelhos: marcado ? (f.espelhos || []).filter((j) => j !== o.jid) : [...(f.espelhos || []), o.jid],
+                        })
+                      }
+                      className="h-5 w-5 accent-[var(--wa-verde)]"
+                    />
+                    <span className="truncate">{o.nome}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </Pergunta>
+        )}
 
         {props.numerosDoGrupo.length > 1 && (
           <Pergunta numero={4} titulo="Por qual WhatsApp enviar?" ajuda="Este grupo está em mais de um número seu.">

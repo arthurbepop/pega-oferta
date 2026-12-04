@@ -11,6 +11,7 @@
  * - POST /desconectar      -> encerra sessao de uma instancia ({ instancia })
  * - POST /espelho          -> salva lista de grupos espelhados
  * - POST /enviar           -> envia texto (ou foto + legenda) pela instancia escolhida
+ * - GET  /canal?link=...    -> (fork) JID de um canal do WhatsApp a partir do link, para virar destino
  */
 import http from "node:http";
 import { lookup } from "node:dns/promises";
@@ -905,6 +906,32 @@ const server = http.createServer(async (req, res) => {
         return responder(res, 403, {
           erro: e instanceof Error ? e.message : "Sem permissao de admin para gerar link de convite.",
         });
+      }
+    }
+
+    // Fork: resolve o link de um canal do WhatsApp (whatsapp.com/channel/<codigo>) para o JID
+    // "<id>@newsletter". Com o JID, o canal vira destino e o /enviar posta nele (precisa ser admin).
+    if (req.method === "GET" && rota === "/canal") {
+      const bruto = (urlObj.searchParams.get("link") || "").trim();
+      const instParam = urlObj.searchParams.get("instancia") || undefined;
+      const inst = resolverInstanciaParaEnvio(instParam);
+      if (!inst?.sock) return responder(res, 503, { erro: "WhatsApp desconectado. Escaneie o QR Code em Conexoes." });
+      const codigo = (bruto.match(/whatsapp\.com\/channel\/([A-Za-z0-9_-]+)/i) || [])[1] || (/^[A-Za-z0-9_-]{10,}$/.test(bruto) ? bruto : "");
+      if (!codigo && !bruto.endsWith("@newsletter")) {
+        return responder(res, 400, { erro: "Cole o link do canal (https://whatsapp.com/channel/...)." });
+      }
+      try {
+        const meta = bruto.endsWith("@newsletter")
+          ? await inst.sock.newsletterMetadata("jid", bruto)
+          : await inst.sock.newsletterMetadata("invite", codigo);
+        if (!meta?.id) return responder(res, 404, { erro: "Canal nao encontrado. Confira o link." });
+        const nome =
+          meta.name ||
+          (meta as { thread_metadata?: { name?: { text?: string } } }).thread_metadata?.name?.text ||
+          "Canal do WhatsApp";
+        return responder(res, 200, { ok: true, jid: meta.id, nome, instancia: inst.id });
+      } catch (e) {
+        return responder(res, 502, { erro: e instanceof Error ? e.message : "Nao consegui ler o canal." });
       }
     }
 

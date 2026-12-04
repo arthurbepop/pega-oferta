@@ -13,7 +13,22 @@ import {
   type ModoGrupo,
 } from "@/lib/grupos";
 
+import { cabecalhosWhatsapp } from "@/lib/segredo-interno";
+
 export const dynamic = "force-dynamic";
+
+const WA_URL = (process.env.WHATSAPP_URL || "http://127.0.0.1:4320").replace(/\/+$/, "");
+
+/** Fork: cadastra um canal do WhatsApp (link whatsapp.com/channel/...) como destino da esteira. */
+async function adicionarCanalWhatsapp(link: string, instancia: string) {
+  const qs = new URLSearchParams({ link, ...(instancia ? { instancia } : {}) });
+  const res = await fetch(`${WA_URL}/canal?${qs}`, { headers: cabecalhosWhatsapp(), signal: AbortSignal.timeout(30_000) }).catch(() => null);
+  if (!res) return NextResponse.json({ ok: false, erro: "WhatsApp nao respondeu. Ele esta conectado?" }, { status: 503 });
+  const d = (await res.json().catch(() => ({}))) as { ok?: boolean; jid?: string; nome?: string; instancia?: string; erro?: string };
+  if (!res.ok || !d.jid) return NextResponse.json({ ok: false, erro: d.erro || "Nao consegui ler o canal." }, { status: 400 });
+  const grupo = adicionarGrupo(d.jid, `Canal WhatsApp · ${d.nome || "canal"}`, d.instancia || instancia);
+  return NextResponse.json({ ok: true, grupo });
+}
 
 export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
@@ -40,7 +55,9 @@ export async function POST(req: Request) {
     instancia?: string;
     oferta_id?: string;
     quantidade?: number;
+    link?: string;
   };
+  if (body.acao === "canal_whatsapp") return adicionarCanalWhatsapp(String(body.link || "").trim(), String(body.instancia || ""));
   const jid = String(body.jid || "").trim();
   if (!jid) return NextResponse.json({ ok: false, erro: "Grupo sem identificador." }, { status: 400 });
 
@@ -76,6 +93,7 @@ export async function PATCH(req: Request) {
     preco_min: n("preco_min"),
     preco_max: n("preco_max"),
     ativo: typeof body.ativo === "boolean" ? body.ativo : undefined,
+    espelhos: Array.isArray(body.espelhos) ? body.espelhos.map(String) : undefined,
   });
   if (!grupo) return NextResponse.json({ ok: false, erro: "Grupo nao encontrado." }, { status: 404 });
   return NextResponse.json({ ok: true, grupo });

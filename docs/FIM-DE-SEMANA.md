@@ -45,6 +45,22 @@ Checklist para colocar os 3 canais no ar (Tech, Perfumes, Acessórios) usando o 
 | Perfumes | `Perfumes` | Lojas Amazon + ML (Shopee e AliExpress já são barradas pelo fork) |
 | Acessórios | `Acessórios` | Desconto mínimo 20%, todas as lojas |
 
+## 3b. Dois Pila: a mesma oferta no Telegram, WhatsApp e X ao mesmo tempo
+
+| # | Onde | O que fazer |
+|---|---|---|
+| 1 | Conexões → Telegram (Bot API) | Cadastrar o canal @doispila. Ele aparece sozinho como destino na tela de Grupos |
+| 2 | Grupos → Adicionar → Canal do WhatsApp | Colar o link do canal (whatsapp.com/channel/...). Precisa ser admin no mesmo número conectado |
+| 3 | Outras redes (Buffer) | Conectar o X no Buffer (grátis até 3 canais) e adicionar como destino |
+| 4 | Grupos → Telegram · @doispila → Configurar | Nichos: Tech, Perfumes e Acessórios. Em **Postar junto em**, marcar o canal do WhatsApp e o X. Ligar o automático |
+| 5 | Pronto | O Telegram escolhe a melhor oferta e os outros postam a mesma na mesma hora |
+
+| Detalhe | Como funciona |
+|---|---|
+| X mais seletivo | O X só recebe ofertas com nota 60 ou mais e no máximo 8 por dia (regras das outras redes). As outras saem só no Telegram e no WhatsApp |
+| Limite do dia | Cada oferta conta 1 envio por destino. Com 3 destinos, suba o limite diário (Operação) para uns 150 |
+| Canal do WhatsApp | Experimental: o bot nunca postou num canal de verdade. Testar no modo teste e depois com uma oferta na mão |
+
 ## 4. Primeiro dia no ar (domingo)
 
 | Momento | Ação |

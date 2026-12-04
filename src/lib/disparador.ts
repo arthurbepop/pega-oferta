@@ -282,9 +282,10 @@ export async function dispararOferta(
     const bloqueio = checarTravas(oferta.id, mensagem);
     if (bloqueio) return bloqueio;
   }
-  const conexoes = db
-    .prepare("SELECT * FROM conexoes WHERE marca_id = ? AND ativa = 1")
-    .all(marca.id) as unknown as Conexao[];
+  // Fork: Telegram que virou destino da esteira (telegram:<id>) sai pelo piloto, nao por aqui
+  const conexoes = (
+    db.prepare("SELECT * FROM conexoes WHERE marca_id = ? AND ativa = 1").all(marca.id) as unknown as Conexao[]
+  ).filter((c) => !(c.tipo === "telegram" && telegramNaEsteira(c.id)));
 
   if (!cfg.modo_teste && conexoes.length === 0) {
     return {
@@ -402,6 +403,17 @@ export function checarTravas(ofertaId: string, mensagem: string): ResultadoDispa
 }
 
 const WA_URL = (process.env.WHATSAPP_URL || "http://127.0.0.1:4320").replace(/\/+$/, "");
+
+/** Fork: destino da esteira que e um canal/grupo do Telegram (conexao do tipo telegram). */
+export const PREFIXO_TELEGRAM = "telegram:";
+
+function telegramNaEsteira(conexaoId: string): boolean {
+  try {
+    return Boolean(getDb().prepare("SELECT 1 FROM grupos_auto WHERE jid = ? AND ativo = 1").get(PREFIXO_TELEGRAM + conexaoId));
+  } catch {
+    return false;
+  }
+}
 const enviosGrupoRecentes = new Map<string, number>();
 
 export interface ResultadoDisparoGrupos {
@@ -419,7 +431,13 @@ export interface ResultadoDisparoGrupos {
 export async function dispararOfertaEmGrupos(
   ofertaId: string,
   destinosBrutos: string[],
-  opcoes: { instancia?: string; mensagemCustom?: string; ignorarTravas?: boolean } = {}
+  opcoes: {
+    instancia?: string;
+    mensagemCustom?: string;
+    ignorarTravas?: boolean;
+    /** Fork (postar junto): todos os destinos recebem na mesma hora, sem o intervalo entre um e outro. */
+    juntos?: boolean;
+  } = {}
 ): Promise<ResultadoDisparoGrupos | null> {
   const db = getDb();
   const oferta = db.prepare("SELECT * FROM ofertas WHERE id = ?").get(ofertaId) as Oferta | undefined;
@@ -459,7 +477,7 @@ export async function dispararOfertaEmGrupos(
       continue;
     }
     // Com as travas ligadas, o intervalo entre envios vale entre um grupo e outro tambem
-    if (!opcoes.ignorarTravas && usados > 0) {
+    if (!opcoes.ignorarTravas && !opcoes.juntos && usados > 0) {
       const falta = segundosParaProximoEnvio(getConfigOperacao().intervalo_segundos);
       if (falta > 0) {
         resultados.push({ destino, ok: false, erro: `Intervalo entre envios: tente esse grupo daqui a ${falta}s.` });
@@ -467,9 +485,15 @@ export async function dispararOfertaEmGrupos(
       }
     }
     const viaBuffer = destino.startsWith(PREFIXO_BUFFER);
+    const viaTelegram = destino.startsWith(PREFIXO_TELEGRAM);
     // Rastreamento: o link sai com a identificacao deste destino (tag, etiqueta, sub-ID)
     const infoDestino = db.prepare("SELECT nome, instancia FROM grupos_auto WHERE jid = ?").get(destino) as { nome: string; instancia: string } | undefined;
-    const urlCanal = await linkDoDestino(oferta, destino, infoDestino?.nome || "", viaBuffer ? infoDestino?.instancia || "" : "whatsapp");
+    const urlCanal = await linkDoDestino(
+      oferta,
+      destino,
+      infoDestino?.nome || "",
+      viaBuffer ? infoDestino?.instancia || "" : viaTelegram ? "telegram" : "whatsapp"
+    );
     const ofertaCanal = urlCanal === oferta.url_afiliado ? oferta : { ...oferta, url_afiliado: urlCanal };
     const mensagemCanal =
       urlCanal === oferta.url_afiliado
@@ -481,7 +505,15 @@ export async function dispararOfertaEmGrupos(
     if (modoTeste) {
       db.prepare(
         "INSERT INTO envios (id, oferta_id, conexao_id, canal, destino, status, detalhe, mensagem, criado_em) VALUES (?, ?, NULL, ?, ?, 'simulado', ?, ?, ?)"
-      ).run(gerarId("env"), oferta.id, viaBuffer ? "buffer" : "whatsapp_baileys", destino, MSG_MODO_TESTE, mensagemCanal, new Date().toISOString());
+      ).run(
+        gerarId("env"),
+        oferta.id,
+        viaBuffer ? "buffer" : viaTelegram ? "telegram" : "whatsapp_baileys",
+        destino,
+        MSG_MODO_TESTE,
+        mensagemCanal,
+        new Date().toISOString()
+      );
       usados++;
       resultados.push({ destino, ok: true });
       continue;
@@ -492,6 +524,22 @@ export async function dispararOfertaEmGrupos(
       continue;
     }
     enviosGrupoRecentes.set(chave, agora);
+    // Fork: canal/grupo do Telegram pela Bot API da conexao
+    if (viaTelegram) {
+      const conexao = db
+        .prepare("SELECT * FROM conexoes WHERE id = ? AND tipo = 'telegram'")
+        .get(destino.slice(PREFIXO_TELEGRAM.length)) as Conexao | undefined;
+      const r = conexao
+        ? await enviarParaConexao(conexao, mensagemCanal, oferta.imagem_url || "")
+        : { ok: false, detalhe: "Conexão do Telegram não encontrada. Confira em Conexões." };
+      if (r.ok) usados++;
+      else enviosGrupoRecentes.delete(chave);
+      resultados.push({ destino, ok: r.ok, erro: r.ok ? undefined : r.detalhe });
+      db.prepare(
+        "INSERT INTO envios (id, oferta_id, conexao_id, canal, destino, status, detalhe, mensagem, criado_em) VALUES (?, ?, ?, 'telegram', ?, ?, ?, ?, ?)"
+      ).run(gerarId("env"), oferta.id, conexao?.id || null, destino, r.ok ? "enviado" : "erro", r.detalhe, mensagemCanal, new Date().toISOString());
+      continue;
+    }
     // Outras redes (Buffer): a rede do canal fica salva no destino da esteira (campo instancia)
     if (viaBuffer) {
       const rede = (db.prepare("SELECT instancia FROM grupos_auto WHERE jid = ?").get(destino) as { instancia: string } | undefined)?.instancia || "";
@@ -513,7 +561,12 @@ export async function dispararOfertaEmGrupos(
         body: JSON.stringify({
           destino,
           texto: mensagemCanal,
-          ...(opcoes.instancia ? { instancia: opcoes.instancia } : {}),
+          // Postar junto: cada grupo/canal do WhatsApp sai pelo numero dele
+          ...(opcoes.juntos && infoDestino?.instancia
+            ? { instancia: infoDestino.instancia }
+            : opcoes.instancia
+              ? { instancia: opcoes.instancia }
+              : {}),
           ...(oferta.imagem_url ? { imagem_url: oferta.imagem_url } : {}),
         }),
       });

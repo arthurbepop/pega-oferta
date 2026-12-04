@@ -1,7 +1,8 @@
 import { gerarId, getConfigOperacao, expirarOfertasAntigas } from "./db";
 import { getDbV4, salvarConfigAutomacao } from "./db-v4";
 import { FONTES_GERAIS, NICHOS, NICHOS_POR_ID, classificarNichos, lerListaNichos } from "./nichos";
-import { dentroDaJanela, dispararOfertaEmGrupos, inicioDoDiaISO } from "./disparador";
+import { PREFIXO_TELEGRAM, dentroDaJanela, dispararOfertaEmGrupos, inicioDoDiaISO } from "./disparador";
+import { getDb } from "./db";
 import { notaOferta, type DadosNota } from "./nota-oferta";
 import { contextoDaNota } from "./contexto-nota";
 import { motivoDesconfianca } from "./confianca";
@@ -36,6 +37,11 @@ export interface GrupoAuto {
   ativo: boolean;
   ultimo_envio: string;
   criado_em: string;
+  /**
+   * Fork (postar junto): destinos que postam a MESMA oferta, na mesma hora, sempre que este enviar.
+   * Cada espelho ainda passa pelas proprias regras (nichos, lojas, nota, limite do dia das redes).
+   */
+  espelhos: string[];
 }
 
 interface LinhaGrupo {
@@ -53,6 +59,7 @@ interface LinhaGrupo {
   ativo: number;
   ultimo_envio: string;
   criado_em: string;
+  espelhos?: string;
 }
 
 /** Status de uma oferta na esteira de UM grupo. */
@@ -83,6 +90,7 @@ export function getDbGrupos() {
     "ALTER TABLE grupos_auto ADD COLUMN preco_max REAL NOT NULL DEFAULT 0",
     "ALTER TABLE grupos_auto ADD COLUMN intervalo_envio_min INTEGER NOT NULL DEFAULT 5",
     "ALTER TABLE grupos_auto ADD COLUMN ultimo_envio TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE grupos_auto ADD COLUMN espelhos TEXT NOT NULL DEFAULT ''",
   ]) {
     try {
       db.exec(sql);
@@ -236,11 +244,35 @@ function paraGrupo(l: LinhaGrupo): GrupoAuto {
     ativo: Boolean(l.ativo),
     ultimo_envio: l.ultimo_envio || "",
     criado_em: l.criado_em,
+    espelhos: (l.espelhos || "").split(",").map((s) => s.trim()).filter(Boolean),
   };
+}
+
+/**
+ * Fork: cada conexao ativa do Telegram aparece como destino da esteira (telegram:<id>), para o
+ * piloto automatico postar nela como posta nos grupos do WhatsApp. Destino removido pelo usuario
+ * nao volta sozinho (INSERT OR IGNORE so cria o que ainda nao existe).
+ */
+function sincronizarDestinosTelegram() {
+  try {
+    const conexoes = getDb()
+      .prepare("SELECT id, nome, destino FROM conexoes WHERE tipo = 'telegram' AND ativa = 1")
+      .all() as unknown as Array<{ id: string; nome: string; destino: string }>;
+    if (!conexoes.length) return;
+    const ins = getDbGrupos().prepare(
+      "INSERT OR IGNORE INTO grupos_auto (jid, nome, instancia, nichos, modo, desconto_min, ativo, criado_em) VALUES (?, ?, 'telegram', '', 'manual', 0, 1, ?)"
+    );
+    for (const c of conexoes) {
+      ins.run(PREFIXO_TELEGRAM + c.id, `Telegram · ${c.destino || c.nome}`.slice(0, 120), new Date().toISOString());
+    }
+  } catch {
+    /* sem tabela de conexoes ainda */
+  }
 }
 
 export function listarGrupos(): GrupoAuto[] {
   const db = getDbGrupos();
+  sincronizarDestinosTelegram();
   return (db.prepare("SELECT * FROM grupos_auto ORDER BY criado_em ASC").all() as unknown as LinhaGrupo[]).map(paraGrupo);
 }
 
@@ -278,6 +310,7 @@ export function atualizarGrupo(
       | "preco_min"
       | "preco_max"
       | "ativo"
+      | "espelhos"
     >
   >
 ): GrupoAuto | null {
@@ -304,10 +337,14 @@ export function atualizarGrupo(
     preco_min: num(parcial.preco_min ?? atual.preco_min, atual.preco_min),
     preco_max: num(parcial.preco_max ?? atual.preco_max, atual.preco_max),
     ativo: parcial.ativo !== undefined ? parcial.ativo : atual.ativo,
+    espelhos:
+      parcial.espelhos !== undefined
+        ? Array.from(new Set(parcial.espelhos.map(String))).filter((j) => j && j !== jid && grupoPorJid(j))
+        : atual.espelhos,
   };
   db.prepare(
     `UPDATE grupos_auto SET nome = ?, instancia = ?, nichos = ?, modo = ?, desconto_min = ?, por_ciclo = ?,
-       intervalo_envio_min = ?, lojas = ?, preco_min = ?, preco_max = ?, ativo = ? WHERE jid = ?`
+       intervalo_envio_min = ?, lojas = ?, preco_min = ?, preco_max = ?, ativo = ?, espelhos = ? WHERE jid = ?`
   ).run(
     novo.nome,
     novo.instancia,
@@ -320,6 +357,7 @@ export function atualizarGrupo(
     novo.preco_min,
     novo.preco_max,
     Number(novo.ativo),
+    novo.espelhos.join(","),
     jid
   );
   if (parcial.nichos !== undefined) ligarFontesDosNichos(novo.nichos);
@@ -638,14 +676,32 @@ async function enviarUma(
     }
   }
 
+  // Fork (postar junto): os espelhos que aceitam esta oferta recebem no mesmo disparo
+  const espelhos = espelhosQueAceitam(g, ofertaId);
+
   // Mesmo caminho no modo teste e no de verdade: confere link e tag, aplica as travas e,
   // no modo teste, so registra como simulado.
-  const r = await dispararOfertaEmGrupos(ofertaId, [g.jid], { instancia: g.instancia || undefined });
+  const r = await dispararOfertaEmGrupos(ofertaId, [g.jid, ...espelhos], {
+    instancia: g.instancia || undefined,
+    juntos: espelhos.length > 0,
+  });
   if (!r) {
     marcar("descartada", "Oferta apagada");
     return { ok: false, parar: false, detalhe: "Oferta nao encontrada." };
   }
-  if (r.enviados) {
+  // Espelho que recebeu sai da fila dele como enviada (nao repete depois)
+  for (const res of r.resultados) {
+    if (res.destino !== g.jid && res.ok) {
+      db.prepare(
+        `INSERT INTO grupo_esteira (jid, oferta_id, status, motivo, manual, criado_em, atualizado_em)
+         VALUES (?, ?, 'enviada', 'Postado junto', 0, ?, ?)
+         ON CONFLICT(jid, oferta_id) DO UPDATE SET status = 'enviada', motivo = 'Postado junto', atualizado_em = excluded.atualizado_em`
+      ).run(res.destino, ofertaId, agora, agora);
+      db.prepare("UPDATE grupos_auto SET ultimo_envio = ? WHERE jid = ?").run(agora, res.destino);
+    }
+  }
+  const principalOk = r.resultados.find((x) => x.destino === g.jid)?.ok ?? r.enviados > 0;
+  if (principalOk) {
     marcar("enviada");
     return { ok: true, parar: false, detalhe: r.detalhe };
   }
@@ -695,6 +751,33 @@ function redeLiberada(jid: string): boolean {
       .get(jid, inicioDoDiaISO()) as { n: number }
   ).n;
   return hoje < regras.limite_dia;
+}
+
+/**
+ * Fork: espelhos de um destino que aceitam esta oferta agora: a oferta esta na fila deles
+ * (passou nichos, lojas, nota e repeticao) e, nas redes, ainda ha vaga no dia e esta no horario.
+ */
+function espelhosQueAceitam(g: GrupoAuto, ofertaId: string): string[] {
+  if (!g.espelhos.length) return [];
+  const db = getDbGrupos();
+  const naFila = db.prepare("SELECT 1 FROM grupo_esteira WHERE jid = ? AND oferta_id = ? AND status = 'fila'");
+  const aceitos: string[] = [];
+  for (const jid of g.espelhos) {
+    const e = grupoPorJid(jid);
+    if (!e?.ativo) continue;
+    triarGrupo(jid);
+    if (!naFila.get(jid, ofertaId)) continue;
+    if (ehDestinoRede(jid) && !redeLiberada(jid)) continue;
+    aceitos.push(jid);
+  }
+  return aceitos;
+}
+
+/** Destinos que sao espelho de algum destino ativo no automatico: postam so junto com ele. */
+function destinosEspelhados(grupos: GrupoAuto[]): Set<string> {
+  const s = new Set<string>();
+  for (const g of grupos) if (g.ativo && g.modo === "auto") for (const j of g.espelhos) s.add(j);
+  return s;
 }
 
 /** Manda agora: uma oferta especifica ou as proximas N da fila do grupo. */
@@ -749,8 +832,12 @@ export async function rodadaDeEnvios(): Promise<{ postadas: number; notas: strin
       /* segue a rodada */
     }
     triarTodos();
-    for (const g of listarGrupos()) {
+    const todos = listarGrupos();
+    const espelhados = destinosEspelhados(todos);
+    for (const g of todos) {
       if (!g.ativo || g.modo !== "auto") continue;
+      // Espelho nao escolhe oferta sozinho: posta junto com o destino principal
+      if (espelhados.has(g.jid)) continue;
       const ultimo = g.ultimo_envio ? Date.parse(g.ultimo_envio) : 0;
       if (Date.now() - ultimo < g.intervalo_envio_min * 60_000) continue;
       if (ehDestinoRede(g.jid) && !redeLiberada(g.jid)) continue;
