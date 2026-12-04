@@ -263,6 +263,7 @@ export const FONTES_GERAIS: FonteNicho[] = [
   // Fork: canais publicos do Telegram usados como referencia (lidos pela previa publica, 1x por minuto)
   { nome: "Telegram · EconoMister", url: "https://t.me/EconoMister" },
   { nome: "Telegram · La Promotion", url: "https://t.me/LaPromotion" },
+  { nome: "Telegram · Fraguas84 Promoções", url: "https://t.me/Fraguas84Oficial" },
 ];
 
 export const NICHOS_POR_ID = new Map(NICHOS.map((n) => [n.id, n]));

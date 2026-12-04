@@ -10,7 +10,7 @@ Levantamento feito em 04/12/2026 a partir dos perfis públicos no X e das prévi
 | EconoMister | Telegram (t.me/EconoMister) | 48,2 mil | 5 a 14 (Black Friday: até 82) | ~7 mil | 15h e 23h a 0h |
 | La Promotion | X (@lapromotion_) | 62,2 mil | ~15 | ~13 mil | 12h e 15h |
 | La Promotion | Telegram (t.me/LaPromotion) | 182 mil | 90 a 117 | ~4,5 mil | 9h, 13h, 15h e 21h |
-| Fraguas84 | Telegram | link do grupo de promoções pendente | | | |
+| Fraguas84 | Telegram (t.me/Fraguas84Oficial) | 179 mil | ~66 (dia cheio) | ~3,9 mil | 9h (o maior pico de todos) e 23h |
 
 ## Lojas mais usadas (links no Telegram)
 
@@ -18,6 +18,7 @@ Levantamento feito em 04/12/2026 a partir dos perfis públicos no X e das prévi
 |---|---|---|---|---|
 | EconoMister | Mercado Livre | Amazon | Shopee / Magalu | Kabum, Terabyte, Netshoes |
 | La Promotion | Shopee (mais da metade) | Mercado Livre | Amazon | Magalu, AliExpress |
+| Fraguas84 | AliExpress | Mercado Livre | Shopee | Amazon |
 
 ## Mesma pessoa?
 
@@ -28,6 +29,19 @@ Levantamento feito em 04/12/2026 a partir dos perfis públicos no X e das prévi
 | Mesmo assunto, mesmo dia | Cupom de R$ 5.000 da TV Samsung cancelada, postado nos dois com 1 minuto de diferença |
 
 A evidência é forte, mas não prova: os dois podem estar copiando a mesma fonte.
+
+## Fraguas84: o que se vê
+
+| Ponto | Detalhe |
+|---|---|
+| Foco | Hardware e periféricos: periféricos, SSD, monitor, memória, processador, fonte e gabinete, notebook, console |
+| Formato | Emoji diferente a cada post, título, "R$ X no PIX com cupom: CODIGO", "Link do produto" e "(anuncio)". Quase todo post tem foto |
+| Preço | Mostra só o preço final no Pix, sem "de R$": o destaque é o valor que a pessoa paga |
+| Horário | Rajada às 9h (38 posts numa hora) e outra perto das 23h |
+
+## Os três postam as mesmas ofertas
+
+Na manhã de 04/12, Fraguas84 e La Promotion postaram as mesmas ofertas com poucos minutos de diferença (teclado Akko, Galaxy A57 com Watch8, fonte Montech, cadeira Mônaco), quase todas com o mesmo cupom do Mercado Livre (PROMOTECHCASA). Ou seja: boa parte do conteúdo vem das campanhas que as próprias lojas mandam para os afiliados, e todo mundo posta igual. O que diferencia um canal é a curadoria (o que **não** postar), o comentário e o timing.
 
 ## O que funciona neles
 
@@ -47,7 +61,7 @@ A evidência é forte, mas não prova: os dois podem estar copiando a mesma font
 |---|---|
 | t.me/EconoMister | Já vem ligada no fork (Fontes gerais) |
 | t.me/LaPromotion | Já vem ligada no fork (Fontes gerais) |
-| Fraguas84 | Falta o link do grupo. Se for grupo privado ou sem prévia pública, não dá para ler pelo bot (só pelo Espelho do WhatsApp, se ele tiver grupo lá) |
+| t.me/Fraguas84Oficial | Já vem ligada no fork (Fontes gerais). O formato dele ("R$ X no PIX com cupom: CODIGO") é lido certinho pelo bot |
 
 O bot lê cada canal no máximo uma vez por minuto, troca o link pela sua tag e remonta a mensagem com o seu modelo. Ou seja: o texto deles não é copiado, e você posta até cerca de 1 minuto depois deles. Para ter timing próprio, as fontes Promobit e Pechinchou e o monitor de preço continuam ligados.
 
