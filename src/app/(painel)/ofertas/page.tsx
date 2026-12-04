@@ -55,6 +55,7 @@ const LOJAS: Record<string, string> = {
   mercadolivre: "Mercado Livre",
   shopee: "Shopee",
   aliexpress: "AliExpress",
+  kabum: "KaBuM!",
   awin: "Awin",
   outra: "Loja",
 };
@@ -376,6 +377,7 @@ export default function OfertasPage() {
             <option value="mercadolivre">Mercado Livre</option>
             <option value="shopee">Shopee</option>
             <option value="aliexpress">AliExpress</option>
+            <option value="kabum">KaBuM!</option>
             <option value="awin">Awin</option>
           </select>
 

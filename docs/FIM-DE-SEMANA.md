@@ -8,6 +8,7 @@ Checklist para colocar os 3 canais no ar (Tech, Perfumes, Acessórios) usando o 
 |---|---|---|---|
 | 1 | Afiliado Mercado Livre | mercadolivre.com.br/afiliados | Cobre os 3 nichos. Anote a etiqueta (tag) do painel |
 | 2 | Afiliado Shopee | App Shopee → Eu → Programa de Afiliados | Anote o ID de afiliado. Aprovação pode levar alguns dias |
+| 3b | KaBuM! pela Awin | awin.com → cadastro de publisher → procurar "KaBuM" e pedir para entrar no programa | Anote o Publisher ID (número). Cookie de só 1 dia |
 | 3 | Amazon Associados | associados.amazon.com.br | Pede um site ou perfil. Pode informar o link do canal do Telegram. A conta precisa de 3 vendas em 180 dias para ser confirmada |
 | 4 | Bot do Telegram | Conversar com @BotFather → `/newbot` | Guarde o token. Nunca poste esse token em lugar nenhum |
 | 5 | 3 canais públicos no Telegram | Telegram → Novo canal | Sugestão: `@..._tech`, `@..._perfumes`, `@..._acessorios`. Adicione o bot como **administrador** de cada canal |
@@ -29,7 +30,7 @@ Checklist para colocar os 3 canais no ar (Tech, Perfumes, Acessórios) usando o 
 | # | Tela | O que fazer |
 |---|---|---|
 | 1 | Instalação guiada (`/instalar`) | Criar a conta e seguir os passos. WhatsApp pode pular por enquanto |
-| 2 | Contas de Afiliado | Colar as tags do ML, Shopee e Amazon. **Tag vazia = link sai sem a sua comissão** |
+| 2 | Contas de Afiliado | Colar as tags do ML, Shopee e Amazon, e o Publisher ID da Awin (vale para a KaBuM). **Tag vazia = link sai sem a sua comissão** |
 | 3 | Conexões → Telegram (Bot API) | Colar o token do bot e criar uma conexão por canal (`@seu_canal`) |
 | 4 | Grupos / canais | Para cada canal, escolher os nichos (tabela abaixo) e deixar no modo **manual** no primeiro dia |
 | 5 | Fontes | Desligar as fontes de nichos que você não usa (casa, pet, mercado...) para o coletor focar no que importa |
@@ -41,7 +42,7 @@ Checklist para colocar os 3 canais no ar (Tech, Perfumes, Acessórios) usando o 
 
 | Canal | Nichos para marcar | Filtros sugeridos |
 |---|---|---|
-| Tech | `Tech & Informática` (ou só os subnichos: Placas de vídeo, Notebooks, TVs, Monitores, Periféricos) | Desconto mínimo 15%, lojas Amazon + ML |
+| Tech | `Tech & Informática` (ou só os subnichos: Placas de vídeo, Notebooks, TVs, Monitores, Periféricos) | Desconto mínimo 15%, lojas Amazon + ML + KaBuM! |
 | Perfumes | `Perfumes` | Lojas Amazon + ML (Shopee e AliExpress já são barradas pelo fork) |
 | Acessórios | `Acessórios` | Desconto mínimo 20%, todas as lojas |
 

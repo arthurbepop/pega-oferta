@@ -73,6 +73,8 @@ export const COMISSAO_POR_LOJA: Record<string, TabelaLoja> = {
     games: 3,
   },
   aliexpress: { _padrao: 5 },
+  // KaBuM! pela Awin: programa informa de 5% a 10% conforme a categoria (estimativa conservadora)
+  kabum: { _padrao: 5 },
   awin: { _padrao: 5 },
 };
 

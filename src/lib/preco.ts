@@ -63,3 +63,18 @@ export function extrairPrecos(texto: string): {
   const antigo = sorted[sorted.length - 1];
   return comDesconto(preco, antigo > preco && preco >= antigo * 0.1 ? antigo : null);
 }
+
+/**
+ * Fork: o preco da oferta e o preco no Pix? Verdade quando uma linha que fala de Pix traz esse
+ * mesmo valor ("R$ 854 no PIX com cupom", "R$ 767,15 PIX", "No Pix: R$ 170,90").
+ */
+export function precoNoPix(texto: string | null | undefined, preco: number): boolean {
+  if (!texto || !(preco > 0)) return false;
+  for (const linha of texto.split(/\r?\n/)) {
+    if (!/\bpix\b/i.test(linha)) continue;
+    for (const m of linha.matchAll(/R\$\s*(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)/gi)) {
+      if (Math.abs(parseNumeroBR(m[1]) - preco) < 0.01) return true;
+    }
+  }
+  return false;
+}

@@ -8,6 +8,7 @@ export type LojaDetectada =
   | "shopee"
   | "aliexpress"
   | "awin"
+  | "kabum"
   | "outra";
 
 export const NOMES_LOJAS: Record<LojaDetectada, string> = {
@@ -16,11 +17,31 @@ export const NOMES_LOJAS: Record<LojaDetectada, string> = {
   shopee: "Shopee",
   aliexpress: "AliExpress",
   awin: "Awin",
+  kabum: "KaBuM!",
   outra: "Loja",
 };
 
 /** Lojas com link oficial de afiliado. So esses links vao para os grupos. */
-export const LOJAS_OFICIAIS = ["amazon", "mercadolivre", "shopee", "aliexpress"] as const;
+export const LOJAS_OFICIAIS = ["amazon", "mercadolivre", "shopee", "aliexpress", "kabum"] as const;
+
+/**
+ * Fork: KaBuM! paga comissao pela Awin (loja 17729). O link que vai pro grupo e o deep link
+ * da Awin com o SEU Publisher ID (awinaffid) apontando para a pagina da KaBuM!.
+ */
+export const AWIN_MID_KABUM = "17729";
+
+/** Deep link da Awin para a KaBuM? Devolve a URL de destino (ued) ou null. */
+function destinoAwinKabum(urlStr: string): string | null {
+  try {
+    const u = new URL(urlStr);
+    if (!/(^|\.)awin1\.com$/i.test(u.hostname)) return null;
+    if ((u.searchParams.get("awinmid") || u.searchParams.get("mid")) !== AWIN_MID_KABUM) return null;
+    const destino = u.searchParams.get("ued") || u.searchParams.get("p") || "https://www.kabum.com.br/";
+    return /(^|\.)kabum\.com\.br$/i.test(new URL(destino).hostname) ? destino : null;
+  } catch {
+    return null;
+  }
+}
 export type LojaOficial = (typeof LOJAS_OFICIAIS)[number];
 
 export function ehLojaOficial(loja: string): loja is LojaOficial {
@@ -59,6 +80,7 @@ const DOMINIOS_LOJA: Record<LojaOficial, readonly string[]> = {
     "shopee.com.my", "shopee.ph", "shopee.sg", "shopee.co.th", "shopee.tw", "shopee.vn",
   ],
   aliexpress: ["aliexpress.com", "aliexpress.us", "aliexpress.ru"],
+  kabum: ["kabum.com.br"],
 };
 
 /** Site da loja de verdade (onde fica a pagina do produto): o dominio oficial ou um subdominio dele. */
@@ -84,6 +106,7 @@ export function detectarLoja(urlStr: string): LojaDetectada {
   if (/(^|\.)(meli\.la|mercadoli[vb]re\.[a-z.]+)$/.test(host)) return "mercadolivre";
   if (/(^|\.)(shope\.ee|shp\.ee|shopee\.[a-z.]+)$/.test(host)) return "shopee";
   if (/(^|\.)aliexpress\.[a-z.]+$/.test(host)) return "aliexpress";
+  if (destinoAwinKabum(urlStr)) return "kabum";
   if (/(^|\.)(awin1\.com|tidd\.ly)$/.test(host)) return "awin";
   return "outra";
 }
@@ -99,6 +122,7 @@ export function linkDeLojaOficial(url: string | null | undefined): boolean {
   if (!host) return false;
   if (/^s\.shopee\.com\.br$/.test(host)) return true;
   if (/^s\.click\.aliexpress\.com$/.test(host)) return /\/deep_link\.htm/i.test(u);
+  if (destinoAwinKabum(u)) return true;
   if (!hostDeLoja(host)) return false;
   if (/mercadoli[vb]re\.com(\.[a-z]{2})?\/(sec|social)\//i.test(u)) return false;
   return true;
@@ -118,6 +142,7 @@ export function ehPaginaDeProduto(url: string): boolean {
   if (loja === "amazon") return /\/(dp|gp\/product|gp\/aw\/d)\/[A-Z0-9]{10}/i.test(url);
   if (loja === "mercadolivre") return /\/p\/MLB\d+|MLB-?\d{7,}/i.test(url) && !ehVitrineML(url);
   if (loja === "shopee") return /-i\.\d+\.\d+|\/product\/\d+\/\d+/.test(url);
+  if (loja === "kabum") return /\/produto\/\d+/.test(url);
   return /\/item\/\d+\.html/.test(url);
 }
 
@@ -287,6 +312,12 @@ export function extrairHashDedup(urlStr: string, tituloFallback = ""): string {
       urlStr.match(/-i\.(\d+)\.(\d+)/) ||
       urlStr.match(/\/product\/(\d+)\/(\d+)/);
     if (m) return `shopee:${m[2]}`;
+  }
+
+  // KaBuM! codigo do produto (link direto ou deep link da Awin)
+  if (loja === "kabum") {
+    const m = (destinoAwinKabum(urlStr) || urlStr).match(/\/produto\/(\d+)/);
+    if (m) return `kabum:${m[1]}`;
   }
 
   // AliExpress item ID
@@ -487,6 +518,22 @@ export function converterLinkAfiliado(
       };
     }
 
+    // KaBuM! (fork): pagina da loja ou deep link Awin de outra pessoa vira deep link com o SEU ID
+    if (loja === "kabum") {
+      const destino = destinoAwinKabum(urlExpandida) || urlExpandida;
+      const limpo = new URL(destino);
+      for (const p of remover) limpo.searchParams.delete(p);
+      for (const p of ["awc", "source", "sv1", "sv_campaign_id"]) limpo.searchParams.delete(p);
+      if (!awin) return { urlAfiliado: limpo.toString(), loja, convertido: false };
+      return {
+        urlAfiliado: `https://www.awin1.com/cread.php?awinmid=${AWIN_MID_KABUM}&awinaffid=${encodeURIComponent(
+          awin
+        )}&ued=${encodeURIComponent(limpo.toString())}`,
+        loja,
+        convertido: true,
+      };
+    }
+
     // Awin: o link ja traz o ID da loja (awinmid). Mantem a loja e troca so o
     // afiliado (awinaffid) pelo seu Publisher ID.
     if (awin && loja === "awin") {
@@ -527,7 +574,7 @@ export function linkCurtoShopee(url: string): boolean {
  */
 export function linkComTagDoUsuario(
   url: string | null | undefined,
-  marca: Pick<Marca, "amazon_tag" | "shopee_id" | "mercadolivre_tag" | "aliexpress_id"> | null | undefined,
+  marca: (Pick<Marca, "amazon_tag" | "shopee_id" | "mercadolivre_tag" | "aliexpress_id"> & { awin_id?: string | null }) | null | undefined,
   opcoes: { shopeeApiAtiva: boolean; urlOriginal?: string | null }
 ): boolean {
   if (!url || !marca) return false;
@@ -560,6 +607,10 @@ export function linkComTagDoUsuario(
     }
     const id = tagValida(marca.shopee_id);
     return Boolean(id) && u.searchParams.get("utm_source") === `an_${id}`;
+  }
+  if (loja === "kabum") {
+    const id = tagValida(marca.awin_id);
+    return Boolean(id) && Boolean(destinoAwinKabum(url)) && u.searchParams.get("awinaffid") === id;
   }
   if (loja === "aliexpress") {
     const id = tagValida(marca.aliexpress_id);

@@ -81,8 +81,8 @@ SaaS fechado, pago por crédito (1 crédito = 1 post enviado; de R$ 19,90 por 10
 | Monitor de preço com alvo | ✅ Já existia |
 | Story pronto para o Instagram | ✅ Já existia (arte de story) |
 | Extensão do navegador | ✅ Já existia (`extensao-chrome`) |
-| Preço no Pix como campo separado | ❌ Próximo passo |
-| KaBuM! | ❌ Próximo passo (programa de afiliados pela Awin, loja 17729, cookie de 1 dia) |
+| Preço no Pix como campo separado | ✅ Implementado no fork: `{{preco_pix}}` e "no Pix" no bloco de preço |
+| KaBuM! | ✅ Implementado no fork: link da KaBuM vira deep link da Awin (loja 17729) com o seu Publisher ID |
 | Busca por palavra-chave na Shopee como fonte | ❌ Próximo passo (a API da Shopee já está integrada) |
 | Radar de cupons que vencem em 48 h | ❌ Próximo passo |
 | Equipe, várias lojas, 2FA | Não se aplica (roda no seu computador) |

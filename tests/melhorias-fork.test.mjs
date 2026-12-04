@@ -257,3 +257,15 @@ test("IA sem chave nao chama nada; com chave valida a resposta", async () => {
     delete process.env.GEMINI_API_KEY;
   }
 });
+
+// ---------- Preco no Pix ----------
+import { precoNoPix } from "../src/lib/preco.ts";
+
+test("preco no Pix nos formatos do Fraguas e do EconoMister", () => {
+  assert.ok(precoNoPix("⚡ Ssd M.2 1tb\n\n🪙 R$ 854 no PIX com cupom:\nPROMOTECHCASA", 854));
+  assert.ok(precoNoPix("Monitor Gamer TCL 25 - R$ 767,15 PIX\n-Resgate cupom", 767.15));
+  assert.ok(precoNoPix("De R$ 299,90\nR$ 179,90\nNo Pix: R$ 170,90", 170.9));
+  assert.ok(!precoNoPix("De R$ 299,90\nR$ 179,90\nNo Pix: R$ 170,90", 179.9));
+  assert.ok(!precoNoPix("💷 R$ 1770 em 12x sem juros", 1770));
+  assert.ok(!precoNoPix("", 10));
+});

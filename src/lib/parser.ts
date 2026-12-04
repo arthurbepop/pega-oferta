@@ -10,7 +10,7 @@ import {
 import type { Marca } from "./db";
 import { extrairMetadadosUrl } from "./scraper-og";
 import { finalizarLinkAfiliado } from "./shopee-api";
-import { extrairPrecos } from "./preco";
+import { extrairPrecos, precoNoPix } from "./preco";
 
 export { extrairPrecos };
 
@@ -196,6 +196,8 @@ export function formatarMensagemOferta(
     cupom: string;
     url_afiliado: string;
     imagem_url: string;
+    /** Fork: texto da fonte, para saber se o preco e no Pix. */
+    texto_original?: string | null;
   },
   template: string,
   extras?: { marca?: string; vitrine?: string; comentario?: string }
@@ -220,6 +222,9 @@ export function formatarMensagemOferta(
   } else if (oferta.preco > 0) {
     blocoPreco = `Por *${formatarMoeda(oferta.preco)}*`;
   }
+  // Fork: preco que a fonte deu como Pix sai marcado ("Por R$ 854,00 no Pix")
+  const ehPix = precoNoPix(oferta.texto_original, oferta.preco);
+  if (ehPix && blocoPreco) blocoPreco += " no Pix";
 
   const blocoCupom = oferta.cupom ? `🏷️ Cupom: \`${oferta.cupom}\`` : "";
   const tituloLimpo = limparTituloOferta(oferta.titulo) || oferta.titulo;
@@ -241,6 +246,7 @@ export function formatarMensagemOferta(
     "{{vitrine}}": extras?.vitrine || "",
     // Fork: linha pessoal so nas ofertas que se destacam (lib/frases). Vazia = a linha some
     "{{comentario}}": extras?.comentario || "",
+    "{{preco_pix}}": ehPix ? formatarMoeda(oferta.preco) : "",
   };
 
   // Processa linha por linha: se uma linha continha variaveis opcionais que ficaram vazias, remove a linha inteira para nao deixar lixo visual
