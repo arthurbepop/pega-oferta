@@ -5,6 +5,7 @@ import { dentroDaJanela, dispararOfertaEmGrupos, inicioDoDiaISO } from "./dispar
 import { notaOferta, type DadosNota } from "./nota-oferta";
 import { contextoDaNota } from "./contexto-nota";
 import { motivoDesconfianca } from "./confianca";
+import { comentarioDaOferta } from "./comentario";
 import { lerRegrasRedes, type RegrasRedes } from "./regras-redes";
 
 /** Canais das outras redes entram na esteira como "buffer:<id do canal>" (ver lib/buffer). */
@@ -545,7 +546,9 @@ export function esteiraDoGrupo(jid: string, limite = 200) {
       }
       if (!mensagem) {
         try {
-          mensagem = formatarMensagemOferta(r as never, marca?.template_mensagem || "");
+          mensagem = formatarMensagemOferta(r as never, marca?.template_mensagem || "", {
+            comentario: comentarioDaOferta(r as never),
+          });
         } catch {
           mensagem = String(r.titulo || "");
         }

@@ -24,9 +24,14 @@ const VARIAVEIS: Array<{ chave: string; label: string; exemplo: string }> = [
   { chave: "{{link}}", label: "Link afiliado", exemplo: "https://amzn.to/pega-oferta" },
   { chave: "{{marca}}", label: "Sua marca", exemplo: "Pega Oferta" },
   { chave: "{{vitrine}}", label: "Sua vitrine", exemplo: "https://seusite.com/vitrine" },
+  { chave: "{{comentario}}", label: "Seu comentário", exemplo: "Menor preço em 90 dias. Nem no GTA tá barato assim." },
 ];
 
 const PRESETS: Array<{ nome: string; texto: string }> = [
+  {
+    nome: "Com comentário",
+    texto: `🔥 *{{titulo}}*\n\n💰 {{bloco_preco}}\n{{bloco_cupom}}\n\n💬 {{comentario}}\n\n🛒 {{link}}`,
+  },
   {
     nome: "Padrão Limpo",
     texto: `🔥 *{{titulo}}*\n\n💰 {{bloco_preco}}\n{{bloco_cupom}}\n🏪 Loja: {{loja}}\n\n🛒 *Compre aqui:* {{link}}`,
@@ -60,6 +65,7 @@ function renderPreview(template: string, comCupom: boolean, marcaNome: string): 
     "{{link}}": "https://www.amazon.com.br/dp/B0C1.../?tag=seucanal-20",
     "{{marca}}": marcaNome || "Pega Oferta",
     "{{vitrine}}": "http://localhost:3000/vitrine",
+    "{{comentario}}": "Menor preço em 90 dias. Nem no GTA tá barato assim.",
   };
 
   const linhas = template.split(/\r?\n/);

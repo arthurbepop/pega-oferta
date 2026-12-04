@@ -260,6 +260,9 @@ export const NICHOS: Nicho[] = [
 /** Fontes de varios nichos ao mesmo tempo (cada oferta e classificada pelo titulo). */
 export const FONTES_GERAIS: FonteNicho[] = [
   { nome: "Pechinchou · Ofertas do Dia", url: "https://www.pechinchou.com.br/" },
+  // Fork: canais publicos do Telegram usados como referencia (lidos pela previa publica, 1x por minuto)
+  { nome: "Telegram · EconoMister", url: "https://t.me/EconoMister" },
+  { nome: "Telegram · La Promotion", url: "https://t.me/LaPromotion" },
 ];
 
 export const NICHOS_POR_ID = new Map(NICHOS.map((n) => [n.id, n]));

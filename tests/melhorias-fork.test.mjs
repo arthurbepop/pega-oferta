@@ -142,3 +142,46 @@ test("desconto maquiado e barrado na triagem", () => {
   const historico = analisarHistorico(4000, 5800, historicoEstavel(4000), AGORA);
   assert.match(motivoDesconfianca({ loja: "amazon", nichos: "tech" }, historico), /maquiado/);
 });
+
+// ---------- Comentario pessoal ----------
+import { gerarComentario, situacaoDaOferta, tomDaOferta } from "../src/lib/frases.ts";
+
+const gpu = { titulo: "Placa de Vídeo RTX 4060 Gigabyte 8GB", preco: 1800, preco_antigo: 2400, desconto_pct: 25, loja: "amazon", nichos: "tech,placas-video" };
+
+test("oferta comum sai sem comentario", () => {
+  const h = analisarHistorico(2350, 2400, historicoEstavel(2400), AGORA);
+  assert.equal(gerarComentario({ ...gpu, preco: 2350, desconto_pct: 2, historico: h }), "");
+});
+
+test("menor preco em hardware ganha comentario tecnico", () => {
+  const h = analisarHistorico(1800, 2400, historicoEstavel(2400), AGORA);
+  assert.equal(situacaoDaOferta({ ...gpu, historico: h }), "menor_preco");
+  assert.equal(tomDaOferta({ ...gpu, historico: h }, "menor_preco"), "tecnico");
+  assert.match(gerarComentario({ ...gpu, historico: h }), /90 dias|3 meses/);
+});
+
+test("perfume com desconto real ganha tom parceiro", () => {
+  const amostras = [{ preco: 400, criado_em: diasAtras(3) }, { preco: 380, criado_em: diasAtras(10) }, { preco: 400, criado_em: diasAtras(20) }];
+  const perfume = { titulo: "Perfume Azzaro Wanted EDP 100ml", preco: 270, preco_antigo: 500, desconto_pct: 46, loja: "amazon", nichos: "beleza,perfumes" };
+  const h = analisarHistorico(270, 500, amostras, AGORA);
+  assert.equal(tomDaOferta({ ...perfume, historico: h }, situacaoDaOferta({ ...perfume, historico: h })), "parceiro");
+  assert.notEqual(gerarComentario({ ...perfume, historico: h }), "");
+});
+
+test("achadinho barato ganha zoeira", () => {
+  const bala = { titulo: "Kit 12 Potes Plástico 800ml", preco: 9.8, preco_antigo: 39.9, desconto_pct: 75, loja: "mercadolivre", nichos: "casa" };
+  assert.equal(situacaoDaOferta(bala), "achadinho");
+  assert.equal(tomDaOferta(bala, "achadinho"), "zoeiro");
+});
+
+test("desconto maquiado nunca ganha comentario", () => {
+  const h = analisarHistorico(1800, 2400, historicoEstavel(1800), AGORA);
+  assert.equal(gerarComentario({ ...gpu, historico: h }), "");
+});
+
+test("comentario e estavel para o mesmo titulo e nao usa travessao", () => {
+  const h = analisarHistorico(1800, 2400, historicoEstavel(2400), AGORA);
+  const a = gerarComentario({ ...gpu, historico: h });
+  assert.equal(a, gerarComentario({ ...gpu, historico: h }));
+  assert.ok(!a.includes("—"));
+});

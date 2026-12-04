@@ -411,6 +411,7 @@ function seedInitialData(db: DatabaseSync) {
     "",
     "{{bloco_preco}}",
     "{{bloco_cupom}}",
+    "💬 {{comentario}}",
     "Loja: {{loja}}",
     "Pegar oferta: {{link}}",
   ].join("\n");

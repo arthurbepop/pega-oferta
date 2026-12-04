@@ -198,7 +198,7 @@ export function formatarMensagemOferta(
     imagem_url: string;
   },
   template: string,
-  extras?: { marca?: string; vitrine?: string }
+  extras?: { marca?: string; vitrine?: string; comentario?: string }
 ): string {
   const nomeLoja =
     NOMES_LOJAS[(oferta.loja as LojaDetectada) || "outra"] || oferta.loja;
@@ -239,6 +239,8 @@ export function formatarMensagemOferta(
     "{{bloco_cupom}}": blocoCupom,
     "{{marca}}": extras?.marca || "",
     "{{vitrine}}": extras?.vitrine || "",
+    // Fork: linha pessoal so nas ofertas que se destacam (lib/frases). Vazia = a linha some
+    "{{comentario}}": extras?.comentario || "",
   };
 
   // Processa linha por linha: se uma linha continha variaveis opcionais que ficaram vazias, remove a linha inteira para nao deixar lixo visual

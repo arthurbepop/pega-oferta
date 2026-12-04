@@ -33,6 +33,8 @@ Checklist para colocar os 3 canais no ar (Tech, Perfumes, Acessórios) usando o 
 | 4 | Grupos / canais | Para cada canal, escolher os nichos (tabela abaixo) e deixar no modo **manual** no primeiro dia |
 | 5 | Fontes | Desligar as fontes de nichos que você não usa (casa, pet, mercado...) para o coletor focar no que importa |
 | 6 | Esteira & Fila | Manter o **modo teste** ligado até conferir as primeiras mensagens |
+| 7 | Contas de Afiliado → Modelo de mensagem | Escolher o modelo **Com comentário** (ou incluir `{{comentario}}` no seu). A linha só aparece nas ofertas que se destacam |
+| 8 | Fontes | Conferir que **Telegram · EconoMister** e **Telegram · La Promotion** estão ligadas. Colar o link do grupo do Fraguas quando tiver |
 
 ### Nichos de cada canal
 
@@ -53,6 +55,9 @@ Checklist para colocar os 3 canais no ar (Tech, Perfumes, Acessórios) usando o 
 
 ## O que o fork muda em relação ao original
 
+A análise dos perfis de referência está em [REFERENCIAS.md](REFERENCIAS.md).
+
+
 | Melhoria | Onde |
 |---|---|
 | Nota usa o desconto **real** (mediana de 90 dias do histórico de preços), não o "de R$ X" da loja | `src/lib/historico-preco.ts`, `src/lib/nota-oferta.ts` |
@@ -61,5 +66,7 @@ Checklist para colocar os 3 canais no ar (Tech, Perfumes, Acessórios) usando o 
 | Grupos de WhatsApp/Telegram mandam a **melhor nota** primeiro (antes: a mais nova) | `src/lib/grupos.ts` |
 | Subnichos de Tech, nicho Perfumes e nicho Acessórios | `src/lib/nichos.ts` |
 | Perfume da Shopee/AliExpress não entra (risco de falsificação) | `src/lib/confianca.ts` |
+| Comentário pessoal (técnico em hardware, parceiro em perfumes e acessórios, zoeira em achadinho) só nas ofertas que se destacam | `src/lib/frases.ts` |
+| Canais do EconoMister e do La Promotion como fonte | `src/lib/nichos.ts` (Fontes gerais) |
 
 Sem histórico de preço suficiente (produto novo no banco), a nota fica neutra nesse quesito. O histórico enche sozinho com o coletor rodando, então a nota melhora com os dias.

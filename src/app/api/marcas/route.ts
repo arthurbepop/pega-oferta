@@ -32,7 +32,7 @@ export async function POST(req: Request) {
 
   const templatePadrao =
     body.template_mensagem ||
-    "*{{titulo}}*\n\n{{bloco_preco}}\n{{bloco_cupom}}\nLoja: {{loja}}\nPegar oferta: {{link}}";
+    "*{{titulo}}*\n\n{{bloco_preco}}\n{{bloco_cupom}}\n💬 {{comentario}}\nLoja: {{loja}}\nPegar oferta: {{link}}";
 
   db.prepare(`
     INSERT INTO marcas (

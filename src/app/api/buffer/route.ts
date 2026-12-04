@@ -17,6 +17,7 @@ import { adicionarGrupo, atualizarGrupo, listarGrupos, removerGrupo } from "@/li
 import { getConfigOperacao, getDb, type Marca, type Oferta } from "@/lib/db";
 import { inicioDoDiaISO } from "@/lib/disparador";
 import { formatarMensagemOferta } from "@/lib/parser";
+import { comentarioDaOferta } from "@/lib/comentario";
 
 export const dynamic = "force-dynamic";
 
@@ -83,7 +84,9 @@ function exemplos() {
       cupom: o.cupom,
       url_afiliado: o.url_afiliado,
       imagem_url: o.imagem_url,
-      mensagem: formatarMensagemOferta(o, marcas.get(o.marca_id)?.template_mensagem || TEMPLATE_PADRAO),
+      mensagem: formatarMensagemOferta(o, marcas.get(o.marca_id)?.template_mensagem || TEMPLATE_PADRAO, {
+        comentario: comentarioDaOferta(o),
+      }),
     };
   });
 }
