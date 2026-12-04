@@ -5,6 +5,7 @@
 import { getDb } from "./db";
 import { atualizarGrupo, classificarOfertasPendentes, ehDestinoRede, listarGrupos, motivoDescarte, type GrupoAuto } from "./grupos";
 import { notaOferta } from "./nota-oferta";
+import { contextoDaNota } from "./contexto-nota";
 import type { RegrasRedes } from "./regras-redes";
 
 /** Passa os filtros das regras para um canal (refaz a fila dele na hora). */
@@ -40,7 +41,7 @@ export function previaDasRegras(regras: RegrasRedes): PreviaRegras {
   const desde = new Date(Date.now() - 3 * 86_400_000).toISOString();
   const ofertas = getDb()
     .prepare(
-      `SELECT id, titulo, loja, preco, preco_antigo, imagem_url, desconto_pct, cupom, url_afiliado, nichos
+      `SELECT id, titulo, loja, preco, preco_antigo, imagem_url, desconto_pct, cupom, url_afiliado, nichos, hash_dedup
        FROM ofertas WHERE exemplo = 0 AND status != 'descartada' AND criado_em >= ? ORDER BY criado_em DESC LIMIT 1500`
     )
     .all(desde) as unknown as Array<{
@@ -54,6 +55,7 @@ export function previaDasRegras(regras: RegrasRedes): PreviaRegras {
     cupom: string;
     url_afiliado: string;
     nichos: string | null;
+    hash_dedup: string;
   }>;
   const canal = {
     jid: "buffer:previa",
@@ -68,7 +70,7 @@ export function previaDasRegras(regras: RegrasRedes): PreviaRegras {
   // Quantas ofertas em cada faixa de nota (0-9, 10-19 ... 90-100), para o grafico
   const faixas = Array.from({ length: 10 }, () => 0);
   for (const o of ofertas) {
-    const { nota } = notaOferta(o);
+    const { nota } = notaOferta(o, contextoDaNota(o));
     faixas[Math.min(9, Math.floor(nota / 10))]++;
     const motivo = motivoDescarte(canal, o, regras);
     if (motivo) {

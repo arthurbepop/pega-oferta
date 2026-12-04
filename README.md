@@ -1,3 +1,5 @@
+> **Fork de [matheusmongarde/pega-oferta](https://github.com/matheusmongarde/pega-oferta)** com melhorias para canais de Tech, Perfumes e Acessórios: nota com desconto real (histórico de 90 dias), comissão estimada, trava contra promoção maquiada e perfume de loja arriscada, e subnichos novos. Veja [docs/FIM-DE-SEMANA.md](docs/FIM-DE-SEMANA.md). Todo o crédito do projeto base é do autor original (licença MIT).
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/logo-escuro.png">

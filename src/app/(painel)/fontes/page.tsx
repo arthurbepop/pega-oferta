@@ -723,7 +723,7 @@ export default function FontesPage() {
             aria-label="Filtrar fontes por nicho"
             className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1"
           >
-            {[{ id: "todos", nome: "Todos" }, { id: "geral", nome: "Gerais" }, ...NICHOS].map((n) => {
+            {[{ id: "todos", nome: "Todos" }, { id: "geral", nome: "Gerais" }, ...NICHOS.filter((n) => !n.pai)].map((n) => {
               const ativo = nichoCatalogo === n.id;
               const qtd =
                 n.id === "todos"

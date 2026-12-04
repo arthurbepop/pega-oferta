@@ -1,0 +1,144 @@
+// Testes das melhorias do fork (historico de precos, comissao, nichos novos, travas). Rode com: npm test
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { notaOferta } from "../src/lib/nota-oferta.ts";
+import { analisarHistorico } from "../src/lib/historico-preco.ts";
+import { comissaoEstimada } from "../src/lib/comissao.ts";
+import { classificarNichos } from "../src/lib/nichos.ts";
+import { motivoDesconfianca } from "../src/lib/confianca.ts";
+
+const AGORA = new Date("2026-12-05T12:00:00Z");
+const diasAtras = (d) => new Date(AGORA.getTime() - d * 86_400_000).toISOString();
+const historicoEstavel = (preco, dias = [3, 10, 20, 40]) => dias.map((d) => ({ preco, criado_em: diasAtras(d) }));
+
+// ---------- Historico ----------
+
+test("sem amostras suficientes o historico nao julga", () => {
+  const a = analisarHistorico(100, 200, [{ preco: 120, criado_em: diasAtras(2) }], AGORA);
+  assert.equal(a.suficiente, false);
+  assert.equal(a.maquiado, false);
+});
+
+test("amostras das ultimas 6 horas nao contam (sao a propria coleta)", () => {
+  const recentes = [1, 2, 3].map((h) => ({ preco: 100, criado_em: new Date(AGORA.getTime() - h * 3_600_000).toISOString() }));
+  assert.equal(analisarHistorico(100, null, recentes, AGORA).suficiente, false);
+});
+
+test("desconto real e calculado contra a mediana de 90 dias", () => {
+  const a = analisarHistorico(3000, null, historicoEstavel(4000), AGORA);
+  assert.equal(a.suficiente, true);
+  assert.equal(a.mediana, 4000);
+  assert.equal(a.desconto_real, 25);
+  assert.equal(a.menor_preco, true);
+});
+
+test("'de R$ 5.000 por R$ 4.000' em produto que sempre custa 4.000 e maquiado", () => {
+  const a = analisarHistorico(4000, 5800, historicoEstavel(4000), AGORA);
+  assert.equal(a.antigo_inflado, true);
+  assert.equal(a.desconto_real, 0);
+  assert.equal(a.maquiado, true);
+});
+
+test("'de' inflado com queda real de preco nao e maquiado", () => {
+  const a = analisarHistorico(3000, 6000, historicoEstavel(4000), AGORA);
+  assert.equal(a.antigo_inflado, true);
+  assert.equal(a.maquiado, false);
+});
+
+test("amostras com mais de 90 dias ficam de fora", () => {
+  const a = analisarHistorico(100, null, historicoEstavel(500, [100, 120, 150]), AGORA);
+  assert.equal(a.suficiente, false);
+});
+
+// ---------- Comissao ----------
+
+test("perfume no Mercado Livre rende mais que fone na Shopee", () => {
+  const perfume = comissaoEstimada({ loja: "mercadolivre", preco: 400, nichos: "beleza,perfumes" });
+  const fone = comissaoEstimada({ loja: "shopee", preco: 89, nichos: "tech" });
+  assert.equal(perfume.pct, 12);
+  assert.equal(perfume.valor, 48);
+  assert.equal(fone.valor, 2.67);
+});
+
+test("com varios nichos usa o menor percentual (estimativa conservadora)", () => {
+  assert.equal(comissaoEstimada({ loja: "amazon", preco: 100, nichos: "tech,acessorios" }).pct, 4);
+});
+
+test("nicho desconhecido usa o padrao da loja; loja sem programa rende zero", () => {
+  assert.equal(comissaoEstimada({ loja: "amazon", preco: 100, nichos: "viagem" }).pct, 7);
+  assert.deepEqual(comissaoEstimada({ loja: "outra", preco: 100, nichos: "" }), { pct: 0, valor: 0 });
+});
+
+// ---------- Nota com contexto ----------
+
+const base = {
+  titulo: "Placa de Vídeo RTX 4060 8GB Gigabyte Windforce",
+  loja: "amazon",
+  preco: 1800,
+  preco_antigo: 2400,
+  desconto_pct: 25,
+  cupom: "",
+  imagem_url: "https://m.media-amazon.com/foto.jpg",
+};
+
+test("sem contexto a nota continua igual a do projeto original", () => {
+  assert.equal(notaOferta(base).nota, notaOferta(base, undefined).nota);
+});
+
+test("menor preco em 90 dias com boa comissao tira nota alta", () => {
+  const historico = analisarHistorico(1800, 2400, historicoEstavel(2400), AGORA);
+  const comissao = comissaoEstimada({ ...base, nichos: "tech,placas-video" });
+  const n = notaOferta(base, { historico, comissao });
+  assert.ok(n.partes.some((p) => p.nome === "Menor preço em 90 dias" && p.pontos === 10));
+  assert.ok(n.nota >= 70, `nota ${n.nota}`);
+});
+
+test("desconto maquiado derruba a nota", () => {
+  const comissao = comissaoEstimada({ ...base, nichos: "tech" });
+  const honesta = notaOferta(base, { historico: analisarHistorico(1800, 2400, historicoEstavel(2400), AGORA), comissao });
+  const maquiada = notaOferta(base, { historico: analisarHistorico(1800, 2400, historicoEstavel(1800), AGORA), comissao });
+  assert.ok(maquiada.partes.some((p) => p.nome === "Desconto maquiado"));
+  assert.ok(maquiada.nota <= honesta.nota - 40, `${maquiada.nota} vs ${honesta.nota}`);
+});
+
+test("nota com contexto fica entre 0 e 100", () => {
+  const vazia = { titulo: "", loja: "outra", preco: 10, preco_antigo: 999, desconto_pct: 0, cupom: "", imagem_url: "" };
+  const historico = analisarHistorico(10, 999, historicoEstavel(10), AGORA);
+  const n = notaOferta(vazia, { historico, comissao: { pct: 0, valor: 0 } });
+  assert.ok(n.nota >= 0 && n.nota <= 100);
+});
+
+// ---------- Nichos novos ----------
+
+test("subnichos de tech", () => {
+  assert.ok(classificarNichos("Placa de Vídeo Gigabyte GeForce RTX 4060").includes("placas-video"));
+  assert.ok(classificarNichos("Placa de Vídeo Gigabyte GeForce RTX 4060").includes("tech"));
+  assert.ok(classificarNichos("Notebook Lenovo IdeaPad Slim 3 Ryzen 7").includes("notebooks"));
+  assert.ok(classificarNichos("Smart TV 55\" Samsung Crystal UHD 4K").includes("tvs"));
+  assert.ok(classificarNichos("Monitor Gamer LG UltraGear 27\" 180Hz").includes("monitores"));
+  assert.ok(classificarNichos("Mouse Gamer Logitech G203 Lightsync").includes("perifericos"));
+  assert.ok(!classificarNichos("Mouse Gamer Logitech G203 Lightsync").includes("placas-video"));
+});
+
+test("perfumes e acessorios", () => {
+  assert.ok(classificarNichos("Perfume Lattafa Asad Eau de Parfum 100ml").includes("perfumes"));
+  assert.ok(classificarNichos("Dior Sauvage Masculino EDT 60ml").includes("perfumes"));
+  assert.ok(!classificarNichos("Shampoo Loreal Elseve 400ml").includes("perfumes"));
+  assert.ok(classificarNichos("Relógio Casio Vintage A168WA").includes("acessorios"));
+  assert.ok(classificarNichos("Óculos de Sol Ray-Ban Wayfarer").includes("acessorios"));
+  assert.ok(!classificarNichos("Camiseta Básica Algodão").includes("acessorios"));
+});
+
+// ---------- Travas ----------
+
+test("perfume da Shopee ou AliExpress e barrado; da Amazon passa", () => {
+  assert.match(motivoDesconfianca({ loja: "shopee", nichos: "beleza,perfumes" }), /falsifica/);
+  assert.match(motivoDesconfianca({ loja: "aliexpress", nichos: "perfumes" }), /falsifica/);
+  assert.equal(motivoDesconfianca({ loja: "amazon", nichos: "beleza,perfumes" }), null);
+  assert.equal(motivoDesconfianca({ loja: "shopee", nichos: "acessorios" }), null);
+});
+
+test("desconto maquiado e barrado na triagem", () => {
+  const historico = analisarHistorico(4000, 5800, historicoEstavel(4000), AGORA);
+  assert.match(motivoDesconfianca({ loja: "amazon", nichos: "tech" }, historico), /maquiado/);
+});

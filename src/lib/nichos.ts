@@ -12,6 +12,11 @@ export interface Nicho {
   nome: string;
   palavras: string[];
   fontes: FonteNicho[];
+  /**
+   * Subnicho (fork): usa as fontes do nicho pai e e reconhecido so pelo titulo.
+   * Ex.: "placas-video" tem pai "tech"; escolher o subnicho liga as fontes de Tech.
+   */
+  pai?: string;
 }
 
 const promobit = (slug: string, nome: string): FonteNicho => ({
@@ -32,6 +37,53 @@ export const NICHOS: Nicho[] = [
       "water cooler", "gabinete", "fonte atx", "nobreak", "airpods", "jbl",
     ],
     fontes: [promobit("informatica", "Informática"), promobit("eletronicos-audio-e-video", "Eletrônicos, Áudio e Vídeo")],
+  },
+  // ---- Subnichos de Tech (fork) ----
+  {
+    id: "placas-video",
+    nome: "Tech · Placas de vídeo",
+    pai: "tech",
+    palavras: [
+      "placa de video", "placa grafica", "rtx", "gtx!", "geforce", "radeon", "rx 5", "rx 6", "rx 7", "rx 9",
+      "intel arc", "arc a7", "arc b5", "gpu!",
+    ],
+    fontes: [],
+  },
+  {
+    id: "notebooks",
+    nome: "Tech · Notebooks",
+    pai: "tech",
+    palavras: [
+      "notebook", "laptop", "macbook", "chromebook", "ultrabook", "ideapad", "vivobook", "zenbook", "thinkpad",
+      "inspiron", "galaxy book", "acer aspire", "acer nitro", "lenovo legion", "lenovo loq", "asus tuf gaming a",
+      "asus tuf gaming f", "dell g15", "predator helios", "omen!", "victus",
+    ],
+    fontes: [],
+  },
+  {
+    id: "tvs",
+    nome: "Tech · TVs",
+    pai: "tech",
+    palavras: ["smart tv", "tv!", "televis", "tv led", "tv oled", "tv qled", "neo qled", "tv 4k", "tv 50", "tv 55", "tv 65", "tv 75"],
+    fontes: [],
+  },
+  {
+    id: "monitores",
+    nome: "Tech · Monitores",
+    pai: "tech",
+    palavras: ["monitor gamer", "monitor led", "monitor ips", "monitor curvo", "monitor 24", "monitor 27", "monitor 32", "monitor lg", "monitor samsung", "monitor dell", "monitor aoc", "monitor asus", "monitor!"],
+    fontes: [],
+  },
+  {
+    id: "perifericos",
+    nome: "Tech · Periféricos",
+    pai: "tech",
+    palavras: [
+      "teclado", "mouse", "mousepad", "mouse pad", "headset", "webcam", "microfone", "hub usb", "dock station",
+      "suporte para monitor", "suporte articulado", "cadeira gamer", "logitech", "razer", "hyperx", "redragon",
+      "corsair", "steelseries", "attack shark", "machenike", "aula f", "rapoo",
+    ],
+    fontes: [],
   },
   {
     id: "celulares",
@@ -80,6 +132,33 @@ export const NICHOS: Nicho[] = [
       "escova de dente", "creme dental", "boticario", "natura", "loreal", "nivea",
     ],
     fontes: [promobit("perfumes-e-beleza", "Perfumes e Beleza"), promobit("saude-e-higiene", "Saúde e Higiene")],
+  },
+  // ---- Perfumes (fork): subnicho de Beleza ----
+  {
+    id: "perfumes",
+    nome: "Perfumes",
+    pai: "beleza",
+    palavras: [
+      "perfume", "eau de parfum", "eau de toilette", "parfum!", "edp!", "edt!", "colonia", "body splash",
+      "deo colonia", "dior", "chanel", "paco rabanne", "rabanne", "azzaro", "carolina herrera", "calvin klein",
+      "hugo boss", "versace", "lattafa", "armaf", "jean paul gaultier", "giorgio armani", "lancome", "ralph lauren",
+      "montblanc", "mont blanc", "invictus", "212 vip", "sauvage", "bleu de chanel", "malbec!", "kaiak!", "egeo!",
+      "quasar!", "essencial natura", "al wataniah", "afnan", "maison alhambra",
+    ],
+    fontes: [],
+  },
+  // ---- Acessorios (fork): subnicho de Moda ----
+  {
+    id: "acessorios",
+    nome: "Acessórios",
+    pai: "moda",
+    palavras: [
+      "relogio", "oculos", "oculos de sol", "carteira", "bolsa", "mochila", "bone!", "bones!", "pulseira",
+      "colar!", "brinco", "cinto!", "chapeu", "gorro", "cachecol", "porta cartao", "pochete", "necessaire",
+      "semijoia", "joia", "prata 925", "corrente!", "casio", "technos", "orient!", "seiko", "invicta", "fossil",
+      "ray-ban", "rayban", "oakley", "chilli beans", "mondaine", "champion relogio",
+    ],
+    fontes: [],
   },
   {
     id: "moda",

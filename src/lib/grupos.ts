@@ -3,6 +3,8 @@ import { getDbV4, salvarConfigAutomacao } from "./db-v4";
 import { FONTES_GERAIS, NICHOS, NICHOS_POR_ID, classificarNichos, lerListaNichos } from "./nichos";
 import { dentroDaJanela, dispararOfertaEmGrupos, inicioDoDiaISO } from "./disparador";
 import { notaOferta, type DadosNota } from "./nota-oferta";
+import { contextoDaNota } from "./contexto-nota";
+import { motivoDesconfianca } from "./confianca";
 import { lerRegrasRedes, type RegrasRedes } from "./regras-redes";
 
 /** Canais das outras redes entram na esteira como "buffer:<id do canal>" (ver lib/buffer). */
@@ -343,9 +345,12 @@ export function ligarFontesDosNichos(nichos: string[]): number {
   const marca = db.prepare("SELECT id FROM marcas ORDER BY criado_em ASC LIMIT 1").get() as { id: string } | undefined;
   if (!marca) return 0;
   let ligadas = 0;
-  for (const id of nichos) {
-    const nicho = NICHOS_POR_ID.get(id);
+  for (const escolhido of nichos) {
+    // Subnicho (ex.: Placas de vídeo) liga as fontes do nicho pai sem trocar o nicho da fonte
+    const original = NICHOS_POR_ID.get(escolhido);
+    const nicho = original?.pai ? NICHOS_POR_ID.get(original.pai) : original;
     if (!nicho) continue;
+    const id = nicho.id;
     for (const f of nicho.fontes) {
       const existe = db.prepare("SELECT id, ativa FROM fontes WHERE url = ?").get(f.url) as
         | { id: string; ativa: number }
@@ -397,6 +402,7 @@ interface OfertaTriagem {
   cupom: string;
   url_afiliado: string;
   nichos: string | null;
+  hash_dedup?: string | null;
 }
 
 /** Motivo de quando o link nao leva a tag do usuario (ver religar-links). */
@@ -424,12 +430,19 @@ export function motivoDescarte(g: GrupoAuto, o: OfertaTriagem, regras?: RegrasRe
     if (!daOferta.some((n) => g.nichos.includes(n))) return "Fora do nicho do grupo";
   }
   if (!(o.preco > 0) && !o.cupom) return "Sem preço";
-  const desconto = Number(o.desconto_pct) || 0;
+  // Historico de precos + comissao (lib/contexto-nota): com historico, o desconto que vale e o real
+  const contexto = contextoDaNota({ ...o, loja });
+  const desconfianca = motivoDesconfianca({ loja, nichos: o.nichos }, contexto.historico);
+  if (desconfianca) return desconfianca;
+  const desconto =
+    contexto.historico.suficiente && contexto.historico.desconto_real !== null
+      ? contexto.historico.desconto_real
+      : Number(o.desconto_pct) || 0;
   if (g.desconto_min > 0 && desconto < g.desconto_min) return `Desconto ${desconto}% (mínimo ${g.desconto_min}%)`;
   if (g.preco_min > 0 && o.preco < g.preco_min) return `Abaixo de R$ ${g.preco_min}`;
   if (g.preco_max > 0 && o.preco > g.preco_max) return `Acima de R$ ${g.preco_max}`;
   if (regras && regras.nota_min > 0) {
-    const { nota } = notaOferta(o);
+    const { nota } = notaOferta({ ...o, loja }, contexto);
     if (nota < regras.nota_min) return `Nota ${nota} (mínimo ${regras.nota_min})`;
   }
   return null;
@@ -443,7 +456,7 @@ export function triarGrupo(jid: string): { fila: number; descartadas: number } {
   classificarOfertasPendentes();
   const novas = db
     .prepare(
-      `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.imagem_url, o.desconto_pct, o.cupom, o.url_afiliado, o.nichos
+      `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.imagem_url, o.desconto_pct, o.cupom, o.url_afiliado, o.nichos, o.hash_dedup
        FROM ofertas o
        WHERE o.exemplo = 0 AND o.status != 'descartada'
          AND NOT EXISTS (SELECT 1 FROM grupo_esteira x WHERE x.jid = ? AND x.oferta_id = o.id)`
@@ -631,18 +644,21 @@ async function enviarUma(
   return { ok: false, parar: true, detalhe, esperando: RE_ESPERA_INTERVALO.test(detalhe) };
 }
 
-/** Nas outras redes sai a melhor nota da fila, nao a mais nova (empate: a mais nova). */
+/**
+ * Sai a melhor nota da fila, nao a mais nova (empate: a mais nova). Vale para todos os destinos:
+ * a nota considera desconto real (historico de precos) e comissao estimada (lib/contexto-nota).
+ */
 function melhoresDaFila(jid: string, desde: string, quantidade: number): string[] {
   const fila = getDbGrupos()
     .prepare(
-      `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.desconto_pct, o.cupom, o.imagem_url, o.criado_em
+      `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.desconto_pct, o.cupom, o.imagem_url, o.criado_em, o.hash_dedup, o.nichos
        FROM grupo_esteira x JOIN ofertas o ON o.id = x.oferta_id
        WHERE x.jid = ? AND x.status = 'fila' AND o.status != 'descartada' AND o.criado_em >= ?
        ORDER BY o.criado_em DESC LIMIT 300`
     )
-    .all(jid, desde) as unknown as Array<DadosNota & { id: string; criado_em: string }>;
+    .all(jid, desde) as unknown as Array<DadosNota & { id: string; criado_em: string; hash_dedup: string; nichos: string | null }>;
   return fila
-    .map((o) => ({ id: o.id, nota: notaOferta(o).nota, criado_em: o.criado_em }))
+    .map((o) => ({ id: o.id, nota: notaOferta(o, contextoDaNota(o)).nota, criado_em: o.criado_em }))
     .sort((a, b) => b.nota - a.nota || b.criado_em.localeCompare(a.criado_em))
     .slice(0, quantidade)
     .map((o) => o.id);
@@ -675,19 +691,8 @@ export async function enviarDoGrupo(
   const horas = Number(getConfigOperacao().expirar_ofertas_horas) || 0;
   const desde = horas > 0 ? new Date(Date.now() - horas * 3600_000).toISOString() : "";
   const quantidade = Math.max(1, opcoes.quantidade ?? g.por_ciclo);
-  const ids = opcoes.ofertaId
-    ? [opcoes.ofertaId]
-    : ehDestinoRede(jid)
-      ? melhoresDaFila(jid, desde, quantidade)
-      : (
-        db
-          .prepare(
-            `SELECT x.oferta_id FROM grupo_esteira x JOIN ofertas o ON o.id = x.oferta_id
-             WHERE x.jid = ? AND x.status = 'fila' AND o.status != 'descartada' AND o.criado_em >= ?
-             ORDER BY o.criado_em DESC LIMIT ?`
-          )
-          .all(jid, desde, quantidade) as Array<{ oferta_id: string }>
-      ).map((r) => r.oferta_id);
+  // Fork: grupos de WhatsApp/Telegram tambem mandam a melhor nota primeiro (antes: a mais nova)
+  const ids = opcoes.ofertaId ? [opcoes.ofertaId] : melhoresDaFila(jid, desde, quantidade);
   let enviadas = 0;
   let esperando = false;
   let detalhe = ids.length ? "" : "A fila desse grupo está vazia.";
