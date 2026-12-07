@@ -78,3 +78,14 @@ test("fork: jogo de panelas e controle remoto nao viram videogame", () => {
   assert.equal(categoriaDoGancho("Jogo Borderlands 4 PS5 Mídia Física")?.id, "jogo");
   assert.equal(categoriaDoGancho("Controle Sem Fio DualSense PS5")?.id, "controle");
 });
+
+import { VIBES_PERFUME } from "../src/lib/ganchos.ts";
+test("fork: perfume com referencia famosa ganha gancho de vibe", () => {
+  const vistos = new Set();
+  for (const t of ["Afnan 9AM Dive EDP Unissex 100ml", "Perfume Afnan 9am Dive 100ml Original", "Afnan 9AM Dive Eau de Parfum"]) vistos.add(escolherGanchoEBotao(t, new Date(2026, 6, 1)).gancho);
+  assert.ok([...vistos].some((g) => g === "vibe bleu de chanel + y edp 🌊"));
+  for (const v of VIBES_PERFUME) {
+    assert.equal(v.vibe, v.vibe.toLowerCase());
+    assert.ok(`${v.vibe} ${v.emoji}`.length <= 60);
+  }
+});

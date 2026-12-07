@@ -1634,6 +1634,26 @@ export const GANCHOS_CASA: CategoriaGancho[] = [
   },
 ];
 
+/**
+ * Fork: perfumes que a comunidade compara com um importado famoso. O gancho vira
+ * "vibe <referencia> <emoji da vibe>", como os grupos de perfume fazem.
+ * palavras: todas precisam estar no titulo (normalizado).
+ */
+export const VIBES_PERFUME: Array<{ palavras: string[]; vibe: string; emoji: string }> = [
+  { palavras: ["9am", "dive"], vibe: "vibe bleu de chanel + y edp", emoji: "🌊" },
+  { palavras: ["9pm"], vibe: "vibe ultra male", emoji: "🌙" },
+  { palavras: ["club de nuit", "untold"], vibe: "vibe baccarat rouge 540", emoji: "✨" },
+  { palavras: ["baroque rouge"], vibe: "vibe baccarat rouge 540", emoji: "✨" },
+  { palavras: ["club de nuit", "sillage"], vibe: "vibe silver mountain water", emoji: "❄️" },
+  { palavras: ["club de nuit", "intense"], vibe: "vibe aventus", emoji: "🍍" },
+  { palavras: ["supremacy", "not only intense"], vibe: "vibe aventus absolu", emoji: "🍍" },
+  { palavras: ["khamrah"], vibe: "vibe angels' share", emoji: "🥃" },
+  { palavras: ["lattafa", "asad"], vibe: "vibe sauvage elixir", emoji: "🦁" },
+  { palavras: ["oud for glory"], vibe: "vibe oud for greatness", emoji: "🖤" },
+  { palavras: ["amber oud", "gold"], vibe: "vibe erba pura", emoji: "🍬" },
+  { palavras: ["mandarin sky"], vibe: "vibe scandal pour homme", emoji: "🍊" },
+];
+
 export const CATEGORIAS_GANCHO: CategoriaGancho[] = [
   // "Mochila para notebook" e mochila, nao notebook
   ...GANCHOS_ESTILO.filter((c) => CARREGAR.has(c.id)),
@@ -1696,6 +1716,13 @@ export function escolherGanchoEBotao(titulo: string, data: Date = new Date()): {
   if (categoria && epoca?.length && PRESENTE.test(categoria.id) && h % 4 === 0) {
     const botoes = BOTOES_DE_EPOCA[mes] ?? BOTOES_GERAIS;
     return { gancho: epoca[(h >>> 2) % epoca.length], botao: botoes[(h >>> 5) % botoes.length] };
+  }
+  // Fork: perfume com referencia conhecida sempre ganha o gancho de "vibe"
+  const t = normalizar(titulo);
+  const vibe = VIBES_PERFUME.find((v) => v.palavras.every((p) => t.includes(` ${normalizar(p).trim()}`)));
+  if (vibe) {
+    const botoesVibe = categoria?.botoes?.length ? categoria.botoes : ["borrifar"];
+    return { gancho: `${vibe.vibe} ${vibe.emoji}`, botao: botoesVibe[(h >>> 3) % botoesVibe.length] };
   }
   const ganchos = categoria ? categoria.frases : GANCHOS_GERAIS;
   const botoes = categoria?.botoes?.length ? categoria.botoes : BOTOES_GERAIS;
