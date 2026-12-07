@@ -27,13 +27,14 @@ const VARIAVEIS: Array<{ chave: string; label: string; exemplo: string }> = [
   { chave: "{{preco_pix}}", label: "Preço no Pix", exemplo: "R$ 170,90" },
   { chave: "{{gancho}}", label: "Gancho", exemplo: "som bom sem fio enrolado 🎧" },
   { chave: "{{selo_loja}}", label: "Loja oficial", exemplo: "✅ loja oficial jbl" },
+  { chave: "{{botao}}", label: "Botão", exemplo: "dar o play" },
   { chave: "{{comentario}}", label: "Seu comentário", exemplo: "Menor preço em 90 dias. Nem no GTA tá barato assim." },
 ];
 
 const PRESETS: Array<{ nome: string; texto: string }> = [
   {
     nome: "dois pila",
-    texto: `{{gancho}}\n{{selo_loja}}\n\n*{{titulo}}*\n\n{{bloco_preco}} 🔥\n{{bloco_cupom}}\n💬 {{comentario}}\n\n👉 {{link}}`,
+    texto: `{{gancho}}\n{{selo_loja}}\n\n*{{titulo}}*\n\n{{bloco_preco}} 🔥\n{{bloco_cupom}}\n💬 {{comentario}}\n\n👉 {{botao}}: {{link}}`,
   },
   {
     nome: "Com comentário",
@@ -76,6 +77,7 @@ function renderPreview(template: string, comCupom: boolean, marcaNome: string): 
     "{{preco_pix}}": "R$ 170,90",
     "{{gancho}}": "som bom sem fio enrolado 🎧",
     "{{selo_loja}}": "✅ loja oficial jbl",
+    "{{botao}}": "dar o play",
   };
 
   const linhas = template.split(/\r?\n/);

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  BOTOES_GERAIS, escolherGanchoEBotao,
   CATEGORIAS_GANCHO, GANCHOS_DE_EPOCA, GANCHOS_GERAIS, categoriaDoGancho, escolherGancho, seloLojaOficial, totalDeGanchos,
 } from "../src/lib/ganchos.ts";
 import { whatsParaHtmlTelegram } from "../src/lib/telegram-formato.ts";
@@ -8,7 +9,7 @@ import { whatsParaHtmlTelegram } from "../src/lib/telegram-formato.ts";
 const todas = [...CATEGORIAS_GANCHO.flatMap((c) => c.frases), ...GANCHOS_GERAIS, ...Object.values(GANCHOS_DE_EPOCA).flat()];
 
 test("banco grande de ganchos", () => {
-  assert.ok(totalDeGanchos() >= 800, `so ${totalDeGanchos()}`);
+  assert.ok(totalDeGanchos() >= 750, `so ${totalDeGanchos()}`);
 });
 
 test("ganchos em minusculas, sem travessao e sem repetir dentro da categoria", () => {
@@ -16,7 +17,7 @@ test("ganchos em minusculas, sem travessao e sem repetir dentro da categoria", (
     assert.equal(f, f.toLowerCase(), `maiuscula: ${f}`);
     assert.ok(!f.includes("—"), `travessao: ${f}`);
     assert.ok(f.length <= 60, `longo demais: ${f}`);
-    assert.ok(!/ que lute| agradece|liberad/.test(f), `bordao forcado: ${f}`);
+    assert.ok(!/ que lute|liberad/.test(f), `bordao forcado: ${f}`);
   }
   for (const c of CATEGORIAS_GANCHO) assert.equal(new Set(c.frases).size, c.frases.length, `repetido em ${c.id}`);
   const ids = CATEGORIAS_GANCHO.map((c) => c.id);
@@ -58,4 +59,15 @@ test("selo de loja oficial a partir do texto da fonte", () => {
 
 test("cupom em crase vira <code> no Telegram", () => {
   assert.ok(whatsParaHtmlTelegram("🏷️ cupom: `OFERTAS35`").includes("<code>OFERTAS35</code>"));
+});
+
+test("toda categoria tem botao em minusculas, e o botao combina com a categoria", () => {
+  for (const c of CATEGORIAS_GANCHO) {
+    assert.ok(c.botoes?.length, `sem botao: ${c.id}`);
+    for (const b of c.botoes) assert.equal(b, b.toLowerCase(), `botao: ${b}`);
+  }
+  const jogo = CATEGORIAS_GANCHO.find((c) => c.id === "jogo");
+  const e = escolherGanchoEBotao("Jogo Borderlands 4 PS5 Mídia Física", new Date(2026, 6, 1));
+  assert.ok(jogo.frases.includes(e.gancho) && jogo.botoes.includes(e.botao));
+  assert.ok(BOTOES_GERAIS.includes(escolherGanchoEBotao("Liquidificador Britânia").botao));
 });

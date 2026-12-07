@@ -11,7 +11,7 @@ import type { Marca } from "./db";
 import { extrairMetadadosUrl } from "./scraper-og";
 import { finalizarLinkAfiliado } from "./shopee-api";
 import { extrairPrecos, precoNoPix } from "./preco";
-import { escolherGancho, seloLojaOficial } from "./ganchos";
+import { escolherGanchoEBotao, seloLojaOficial } from "./ganchos";
 export { seloLojaOficial };
 
 /** Fork: preco sem centavos a partir de R$ 100 ("R$ 1.649") ou quando e redondo ("R$ 21"). */
@@ -209,7 +209,7 @@ export function formatarMensagemOferta(
     texto_original?: string | null;
   },
   template: string,
-  extras?: { marca?: string; vitrine?: string; comentario?: string; gancho?: string }
+  extras?: { marca?: string; vitrine?: string; comentario?: string; gancho?: string; botao?: string }
 ): string {
   const nomeLoja =
     NOMES_LOJAS[(oferta.loja as LojaDetectada) || "outra"] || oferta.loja;
@@ -238,6 +238,7 @@ export function formatarMensagemOferta(
   const tituloLimpo = limparTituloOferta(oferta.titulo) || oferta.titulo;
   const linkLimpo = limparUrlPlaceholder(oferta.url_afiliado);
 
+  const escolha = escolherGanchoEBotao(tituloLimpo);
   const mapa: Record<string, string> = {
     "{{titulo}}": tituloLimpo,
     "{{preco}}": oferta.preco > 0 ? formatarMoeda(oferta.preco) : "",
@@ -256,7 +257,8 @@ export function formatarMensagemOferta(
     "{{comentario}}": extras?.comentario || "",
     "{{preco_pix}}": ehPix ? formatarMoeda(oferta.preco) : "",
     // Fork: primeira linha ligada ao produto (lib/ganchos) e selo de loja oficial
-    "{{gancho}}": extras?.gancho ?? escolherGancho(tituloLimpo),
+    "{{gancho}}": extras?.gancho ?? escolha.gancho,
+    "{{botao}}": extras?.botao ?? escolha.botao,
     "{{selo_loja}}": seloLojaOficial(oferta.texto_original),
   };
 
