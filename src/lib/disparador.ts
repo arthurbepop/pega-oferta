@@ -1,3 +1,4 @@
+import { whatsParaHtmlTelegram, whatsSemMarcacao } from "./telegram-formato";
 import {
   getConfigOperacao,
   getDb,
@@ -128,12 +129,13 @@ async function enviarParaConexao(
       }
       // Legenda de foto no Telegram vai ate 1024 caracteres: passou disso, manda so o texto.
       const comFoto = Boolean(imagemUrl) && mensagem.length <= 1024;
-      const enviarTelegram = async (markdown: boolean) => {
+      const enviarTelegram = async (html: boolean) => {
         const endpoint = `https://api.telegram.org/bot${conexao.token}/${comFoto ? "sendPhoto" : "sendMessage"}`;
+        const texto = html ? whatsParaHtmlTelegram(mensagem) : whatsSemMarcacao(mensagem);
         const body: Record<string, unknown> = comFoto
-          ? { chat_id: conexao.destino, photo: imagemUrl, caption: mensagem }
-          : { chat_id: conexao.destino, text: mensagem, disable_web_page_preview: false };
-        if (markdown) body.parse_mode = "Markdown";
+          ? { chat_id: conexao.destino, photo: imagemUrl, caption: texto }
+          : { chat_id: conexao.destino, text: texto, disable_web_page_preview: false };
+        if (html) body.parse_mode = "HTML";
         const res = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -143,8 +145,8 @@ async function enviarParaConexao(
         return { ok: Boolean(res.ok && data.ok), detalhe: data.description || `Telegram HTTP ${res.status}` };
       };
       let r = await enviarTelegram(true);
-      // "_" do link (matt_word, aff_short_key) quebra o Markdown: manda de novo sem formatacao
-      if (!r.ok && /parse entities/i.test(r.detalhe)) r = await enviarTelegram(false);
+      // Se o Telegram recusar a formatacao, manda de novo sem marcacao
+      if (!r.ok && /parse entities|can't parse/i.test(r.detalhe)) r = await enviarTelegram(false);
       return r.ok ? { ok: true, detalhe: "Enviado via Telegram Bot API." } : { ok: false, detalhe: r.detalhe };
     }
 

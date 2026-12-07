@@ -269,3 +269,15 @@ test("preco no Pix nos formatos do Fraguas e do EconoMister", () => {
   assert.ok(!precoNoPix("💷 R$ 1770 em 12x sem juros", 1770));
   assert.ok(!precoNoPix("", 10));
 });
+
+// ---------- Telegram: marcacao do WhatsApp vira HTML ----------
+import { whatsParaHtmlTelegram, whatsSemMarcacao } from "../src/lib/telegram-formato.ts";
+
+test("riscado e negrito do WhatsApp viram HTML do Telegram sem estragar o link", () => {
+  const m = "*Moto G86*\nDe ~R$ 2.799,00~ por *R$ 1.649,30* (-41%)\nhttps://www.mercadolivre.com.br/p?matt_word=roar_1*x&a=<b>";
+  const h = whatsParaHtmlTelegram(m);
+  assert.ok(h.includes("<b>Moto G86</b>"));
+  assert.ok(h.includes("De <s>R$ 2.799,00</s> por <b>R$ 1.649,30</b>"));
+  assert.ok(h.includes("matt_word=roar_1*x&amp;a=&lt;b&gt;"));
+  assert.ok(!whatsSemMarcacao(m).includes("~"));
+});
