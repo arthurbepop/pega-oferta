@@ -45,3 +45,10 @@ test("titulo curto nao e cortado", () => {
 test("Threads usa a mensagem do grupo, sem marcacao", () => {
   assert.equal(textoParaRede("threads", longa, `*Fone*\n${LINK_ML}`), `Fone\n${LINK_ML}`);
 });
+
+test("fork: com gancho, o X sai na voz do dois pila e cabe em 280", () => {
+  const t = textoCurto({ titulo: "Cadeira Gamer ThunderX3", preco: 849, desconto_pct: 35, cupom: "", url_afiliado: LINK_ML, gancho: "sua coluna agradece 🪑" }, 280, 23);
+  assert.equal(t, `sua coluna agradece 🪑\n\nCadeira Gamer ThunderX3\nR$ 849 (-35%)\n👉 ${LINK_ML}`);
+  const longo = textoCurto({ titulo: "x".repeat(400), preco: 10, desconto_pct: null, cupom: "A", url_afiliado: LINK_ML, gancho: "achado do dia 🔎" }, 280, 23);
+  assert.ok([...longo.replace(LINK_ML, "")].length + 23 <= 280);
+});

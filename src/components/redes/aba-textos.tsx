@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { textoParaRede } from "@/lib/texto-redes";
+import { escolherGancho } from "@/lib/ganchos";
 import { REDES, SeloRede, Vazio, botao, reais, type Estado } from "./comum";
 
 const LIMITES: Record<string, number> = { twitter: 280, bluesky: 300, threads: 500, mastodon: 500 };
@@ -64,7 +65,7 @@ export function AbaTextos({ estado }: { estado: Estado }) {
 
       <div className="columns-1 gap-4 md:columns-2 xl:columns-3 [&>*]:mb-4">
         {redes.map((rede) => {
-          const texto = textoParaRede(rede, exemplo, exemplo.mensagem);
+          const texto = textoParaRede(rede, { ...exemplo, gancho: escolherGancho(exemplo.titulo) }, exemplo.mensagem);
           const canal = estado.canais.find((c) => c.rede === rede && ligadas.has(rede)) || estado.canais.find((c) => c.rede === rede);
           // O X conta qualquer link como 23 caracteres
           const tamanho = rede === "twitter" ? [...texto.replace(exemplo.url_afiliado, "")].length + (texto.includes(exemplo.url_afiliado) ? 23 : 0) : [...texto].length;

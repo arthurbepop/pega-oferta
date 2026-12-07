@@ -6,6 +6,7 @@
 import { getDb, type Oferta } from "./db";
 import { gerarArteStory } from "./arte-story";
 import { textoParaRede } from "./texto-redes";
+import { escolherGancho } from "./ganchos";
 
 const API = "https://api.buffer.com";
 const UPLOADS = "https://uploads.buffer.com/uploads";
@@ -274,7 +275,7 @@ export async function publicarOfertaNoBuffer(
       input.assets = [{ image: { id: await subirImagem(conta, arte) } }];
       input.metadata = { instagram: { type: "story", shouldShareToFeed: false } };
     } else {
-      input.text = textoParaRede(rede, oferta, mensagem);
+      input.text = textoParaRede(rede, { ...oferta, gancho: escolherGancho(oferta.titulo) }, mensagem);
       if (/^https:\/\//i.test(oferta.imagem_url || "")) input.assets = [{ image: { url: oferta.imagem_url } }];
       if (rede === "facebook") input.metadata = { facebook: { type: "post" } };
     }
