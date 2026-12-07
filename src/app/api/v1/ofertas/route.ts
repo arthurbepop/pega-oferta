@@ -7,6 +7,7 @@ import { dispararOferta } from "@/lib/disparador";
 import { registrarCupomAutomatico } from "@/lib/scraper-og";
 import { registrarPrecoHistorico } from "@/lib/db-v3";
 import { autenticarApiV1 } from "@/lib/api-tokens";
+import { linkBateComTitulo } from "@/lib/titulo-oferta";
 
 export const dynamic = "force-dynamic";
 
@@ -48,6 +49,10 @@ export async function POST(req: Request) {
   }
 
   const parseada = await parsearTextoOferta(body.texto, marca);
+  // Fork: link de vitrine que abriu outro produto (ex.: Coffee Man -> Coffee Woman) nao entra
+  if (parseada.loja === "mercadolivre" && !linkBateComTitulo(parseada.titulo, parseada.url_afiliado)) {
+    return NextResponse.json({ erro: "O produto do link nao bate com o titulo da oferta.", parseada }, { status: 422 });
+  }
   if (jaExisteRecente(parseada.hash_dedup)) {
     return NextResponse.json({ duplicada: true, parseada }, { status: 409 });
   }

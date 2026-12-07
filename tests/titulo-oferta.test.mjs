@@ -17,3 +17,12 @@ test("mensagem simples continua pegando a primeira linha", () => {
 test("sem preco, pega a linha com cara de produto", () => {
   assert.equal(pegar(["CORRE QUE TA BARATO", "Creatina Monohidratada 300g Growth"]), "Creatina Monohidratada 300g Growth");
 });
+
+import { linkBateComTitulo } from "../src/lib/titulo-oferta.ts";
+test("fork: link de vitrine com outro produto e barrado", () => {
+  assert.equal(linkBateComTitulo("O Boticário Coffee Man Spicy 100ml", "https://www.mercadolivre.com.br/colonia-coffee-woman-addictive-100ml-o-boticario/p/MLB39289433?matt_word=x"), false);
+  assert.equal(linkBateComTitulo("Afnan 9AM Dive EDP Unissex 100ml", "https://www.mercadolivre.com.br/afnan-9am-dive-edp-100-ml-e/p/MLB23565778"), true);
+  assert.equal(linkBateComTitulo("Nautica Voyage EDT Masculino 100ml", "https://www.mercadolivre.com.br/perfume-nautica-blue-eau-de-toilette-masculino-100ml/p/MLB5454354"), true);
+  assert.equal(linkBateComTitulo("Natura Homem Nós Deo Parfum 100ml", "https://www.mercadolivre.com.br/deo-parfum-natura-homem-nos-100-ml/p/MLB37406429"), true);
+  assert.equal(linkBateComTitulo("Smart TV LG 55 4K", "https://www.mercadolivre.com.br/geladeira-brastemp-frost-free/p/MLB1"), false);
+});

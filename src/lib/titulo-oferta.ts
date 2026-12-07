@@ -44,3 +44,33 @@ export function indiceDoTitulo(linhas: string[]): number {
   }
   return melhor.i;
 }
+
+const MASC = /\b(man|men|homme|homem|masculino|masculina|male|pour homme|him)\b/;
+const FEM = /\b(woman|women|femme|mulher|feminino|feminina|female|pour femme|her)\b/;
+
+function norm(t: string): string {
+  return ` ${t.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ")} `;
+}
+
+/**
+ * Fork: o produto do link (slug do Mercado Livre) bate com o titulo da mensagem?
+ * A vitrine de outro afiliado as vezes destaca outro produto ("Coffee Man" virou "Coffee Woman").
+ * false so quando ha contradicao clara: masculino x feminino, ou nenhuma palavra forte em comum.
+ */
+export function linkBateComTitulo(titulo: string, url: string): boolean {
+  let slug = "";
+  try {
+    const caminho = new URL(url).pathname;
+    const m = caminho.match(/^\/([^/]+)\/(?:p\/MLB\d+|up\/)/i) || caminho.match(/MLB-?\d+-([^/_]+)/i);
+    slug = m ? m[1] : "";
+  } catch {
+    return true;
+  }
+  if (!slug) return true;
+  const t = norm(titulo);
+  const s = norm(slug.replace(/-/g, " "));
+  if ((MASC.test(t) && FEM.test(s) && !MASC.test(s)) || (FEM.test(t) && MASC.test(s) && !FEM.test(s))) return false;
+  const fortes = t.split(" ").filter((w) => w.length >= 4 && !/^\d+$/.test(w));
+  if (!fortes.length) return true;
+  return fortes.some((w) => s.includes(` ${w} `));
+}
