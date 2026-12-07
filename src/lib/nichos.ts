@@ -183,6 +183,8 @@ export const NICHOS: Nicho[] = [
       "termogenico", "academia", "halter", "anilha", "kettlebell", "elastico de treino", "tapete de yoga",
       "yoga", "bicicleta", "bike!", "corrida", "esteira eletrica", "squeeze", "growth", "max titanium",
       "integralmedica",
+      // Fork: energetico (Monster, Red Bull) faz sucesso com o publico de academia e games
+      "energetico", "monster energy", "monster ultra", "monster mango", "red bull", "tnt energy", "baly",
     ],
     fontes: [promobit("suplementos-e-fitness", "Suplementos e Fitness"), promobit("esporte-e-lazer", "Esporte e Lazer")],
   },
