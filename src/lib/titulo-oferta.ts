@@ -1,0 +1,46 @@
+/**
+ * Fork: escolhe a linha que e o NOME DO PRODUTO numa mensagem de oferta de outro grupo.
+ * Grupos de oferta costumam abrir com uma chamada ("O YARA TROPICAL DE MANGA 🥭") e so depois
+ * trazer o produto ("Lattafa Yara Tous EDP Feminino 100ml"). Sem dependencias para ser testado direto.
+ */
+
+const LINHA_DE_PRECO = /r\$\s*\d/i;
+const NAO_E_TITULO = /^(de\s+r\$|por\s+r\$|r\$|cupom|use\s+o\s+cupom|compre\s+aqui|link|loja|frete|resgate|ative|clique|acesse|convite|grupo)/i;
+const LOJA_NA_LINHA = /\bloja oficial\b|\bno (ml|mercado livre|amazon|shopee)\b|\bvendido (por|pela)\b/i;
+const MEDIDA = /\d+\s?(ml|l|g|kg|gb|tb|mah|w|v|hz|pol|polegadas|cm|mm|m|un|unidades|pcs|pecas|peças|x)\b|\b\d{3,}\b/i;
+
+function maiusculas(l: string): boolean {
+  const letras = l.replace(/[^A-Za-zÀ-ÿ]/g, "");
+  if (letras.length < 8) return false;
+  const altas = letras.replace(/[^A-ZÀ-Þ]/g, "").length;
+  return altas / letras.length > 0.85;
+}
+
+/**
+ * linhas: as linhas da mensagem ja limpas (sem emoji, sem marcacao, sem link).
+ * Devolve o indice da melhor candidata, ou -1 se nenhuma serve.
+ */
+export function indiceDoTitulo(linhas: string[]): number {
+  const iPreco = linhas.findIndex((l) => LINHA_DE_PRECO.test(l));
+  const candidatas = linhas
+    .map((l, i) => ({ l, i }))
+    .filter(({ l }) => l.length >= 6 && !NAO_E_TITULO.test(l) && !LINHA_DE_PRECO.test(l));
+  if (!candidatas.length) return -1;
+  // A ultima candidata antes do preco costuma ser o produto
+  const antesDoPreco = iPreco >= 0 ? candidatas.filter((c) => c.i < iPreco).pop() : undefined;
+  let melhor = candidatas[0];
+  let melhorNota = -Infinity;
+  for (const c of candidatas) {
+    let nota = 0;
+    if (antesDoPreco && c.i === antesDoPreco.i) nota += 3;
+    if (MEDIDA.test(c.l)) nota += 2;
+    if (maiusculas(c.l)) nota -= 2;
+    if (LOJA_NA_LINHA.test(c.l)) nota -= 4;
+    if (c.l.split(/\s+/).length >= 4) nota += 1;
+    if (nota > melhorNota) {
+      melhor = c;
+      melhorNota = nota;
+    }
+  }
+  return melhor.i;
+}

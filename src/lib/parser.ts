@@ -12,6 +12,7 @@ import { extrairMetadadosUrl } from "./scraper-og";
 import { finalizarLinkAfiliado } from "./shopee-api";
 import { extrairPrecos, precoNoPix } from "./preco";
 import { escolherGanchoEBotao, seloLojaOficial } from "./ganchos";
+import { indiceDoTitulo } from "./titulo-oferta";
 export { seloLojaOficial };
 
 /** Fork: preco sem centavos a partir de R$ 100 ("R$ 1.649") ou quando e redondo ("R$ 21"). */
@@ -171,15 +172,9 @@ export function extrairTitulo(texto: string): string {
     .map((l) => limparTituloOferta(l.replace(/https?:\/\/\S+/gi, "")))
     .filter((l) => l.length >= 6);
 
-  const candidata =
-    linhas.find(
-      (l) =>
-        !/^(de\s+r\$|por\s+r\$|r\$|cupom|use\s+o\s+cupom|compre\s+aqui|link|loja)/i.test(
-          l
-        )
-    ) ||
-    linhas[0] ||
-    "Oferta sem titulo";
+  // Fork: escolhe o nome do produto, nao a chamada do grupo de origem
+  const indice = indiceDoTitulo(linhas);
+  const candidata = (indice >= 0 ? linhas[indice] : linhas[0]) || "Oferta sem titulo";
 
   // Remove trechos de preco colados no fim da linha
   const limpa = candidata
