@@ -1,0 +1,60 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  CATEGORIAS_GANCHO, GANCHOS_DE_EPOCA, GANCHOS_GERAIS, categoriaDoGancho, escolherGancho, seloLojaOficial, totalDeGanchos,
+} from "../src/lib/ganchos.ts";
+import { whatsParaHtmlTelegram } from "../src/lib/telegram-formato.ts";
+
+const todas = [...CATEGORIAS_GANCHO.flatMap((c) => c.frases), ...GANCHOS_GERAIS, ...Object.values(GANCHOS_DE_EPOCA).flat()];
+
+test("banco tem mais de mil ganchos", () => {
+  assert.ok(totalDeGanchos() >= 1000, `so ${totalDeGanchos()}`);
+});
+
+test("ganchos em minusculas, sem travessao e sem repetir dentro da categoria", () => {
+  for (const f of todas) {
+    assert.equal(f, f.toLowerCase(), `maiuscula: ${f}`);
+    assert.ok(!f.includes("—"), `travessao: ${f}`);
+    assert.ok(f.length <= 60, `longo demais: ${f}`);
+  }
+  for (const c of CATEGORIAS_GANCHO) assert.equal(new Set(c.frases).size, c.frases.length, `repetido em ${c.id}`);
+  const ids = CATEGORIAS_GANCHO.map((c) => c.id);
+  assert.equal(new Set(ids).size, ids.length, "id de categoria repetido");
+});
+
+test("cada oferta cai no gancho do produto certo", () => {
+  const casos = {
+    "Creatina Monohidratada 300g 100% Pura 3VS Nutrition": "creatina",
+    "Energético Monster Energy Lata 473ml Pack com 6": "energetico",
+    "Monitor Gamer LG UltraGear 27 180Hz IPS": "monitor",
+    "Mochila Executiva para Notebook 15.6": "mochila",
+    "Mouse Pad Gamer Grande": "mousepad",
+    "Mouse Gamer Logitech G203": "mouse",
+    "Jogo Borderlands 4 PS5 Mídia Física": "jogo",
+    "Console PlayStation 5 Slim": "ps5",
+    "Perfume Natura Hoje Masculino 100ml": "natura-hoje",
+    "Perfume Banderas The Icon Parfum EDP 100ml": "banderas",
+    "Kit Presente Especial Zaad (3 Itens)": "zaad",
+    "Perfume Árabe 9pm Afnan Masculino 100ml": "perfume-arabe",
+    "Smartwatch Huawei Watch Fit 4": "smartwatch",
+    "Relógio Casio Vintage Dourado": "relogio",
+    "Fire TV Stick Lite Amazon": "tv-box",
+    "Smart TV LG 55 4K": "tv",
+  };
+  for (const [titulo, id] of Object.entries(casos)) assert.equal(categoriaDoGancho(titulo)?.id, id, titulo);
+  // "black" de mochila nao vira perfume intenso, e produto sem categoria usa os gerais
+  assert.equal(categoriaDoGancho("Liquidificador Britânia 2,6L"), null);
+  assert.ok(GANCHOS_GERAIS.includes(escolherGancho("Liquidificador Britânia 2,6L")));
+  assert.equal(escolherGancho("Creatina 300g"), escolherGancho("Creatina 300g"));
+});
+
+test("selo de loja oficial a partir do texto da fonte", () => {
+  assert.equal(seloLojaOficial("SEU CHEIRO DE HOJE\nLoja Oficial Natura no ML\n..."), "✅ loja oficial natura");
+  assert.equal(seloLojaOficial("🚨 Loja Oficial no Meli"), "✅ loja oficial");
+  assert.equal(seloLojaOficial("Loja Oficial *O Boticário*"), "✅ loja oficial o boticário");
+  assert.equal(seloLojaOficial("sem selo aqui"), "");
+});
+
+test("cupom em crase vira <code> no Telegram", () => {
+  assert.ok(whatsParaHtmlTelegram("🏷️ cupom: `OFERTAS35`").includes("<code>OFERTAS35</code>"));
+});

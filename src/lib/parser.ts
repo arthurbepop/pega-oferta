@@ -11,6 +11,15 @@ import type { Marca } from "./db";
 import { extrairMetadadosUrl } from "./scraper-og";
 import { finalizarLinkAfiliado } from "./shopee-api";
 import { extrairPrecos, precoNoPix } from "./preco";
+import { escolherGancho, seloLojaOficial } from "./ganchos";
+export { seloLojaOficial };
+
+/** Fork: preco sem centavos a partir de R$ 100 ("R$ 1.649") ou quando e redondo ("R$ 21"). */
+function moedaCurta(v: number): string {
+  const casas = v >= 100 || Number.isInteger(v) ? 0 : 2;
+  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: casas, maximumFractionDigits: casas });
+}
+
 
 export { extrairPrecos };
 
@@ -200,7 +209,7 @@ export function formatarMensagemOferta(
     texto_original?: string | null;
   },
   template: string,
-  extras?: { marca?: string; vitrine?: string; comentario?: string }
+  extras?: { marca?: string; vitrine?: string; comentario?: string; gancho?: string }
 ): string {
   const nomeLoja =
     NOMES_LOJAS[(oferta.loja as LojaDetectada) || "outra"] || oferta.loja;
@@ -216,17 +225,16 @@ export function formatarMensagemOferta(
   let blocoPreco = "";
   if (temAntigo && oferta.preco_antigo) {
     const desc = oferta.desconto_pct ? ` (-${oferta.desconto_pct}%)` : "";
-    blocoPreco = `De ~${formatarMoeda(oferta.preco_antigo)}~ por *${formatarMoeda(
-      oferta.preco
-    )}*${desc}`;
+    // Fork: em minusculas e sem centavos acima de R$ 100 ("de R$ 2.799 por R$ 1.649")
+    blocoPreco = `de ~${moedaCurta(oferta.preco_antigo)}~ por *${moedaCurta(oferta.preco)}*${desc}`;
   } else if (oferta.preco > 0) {
-    blocoPreco = `Por *${formatarMoeda(oferta.preco)}*`;
+    blocoPreco = `por *${moedaCurta(oferta.preco)}*`;
   }
   // Fork: preco que a fonte deu como Pix sai marcado ("Por R$ 854,00 no Pix")
   const ehPix = precoNoPix(oferta.texto_original, oferta.preco);
-  if (ehPix && blocoPreco) blocoPreco += " no Pix";
+  if (ehPix && blocoPreco) blocoPreco += " no pix";
 
-  const blocoCupom = oferta.cupom ? `🏷️ Cupom: \`${oferta.cupom}\`` : "";
+  const blocoCupom = oferta.cupom ? `🏷️ cupom: \`${oferta.cupom}\`` : "";
   const tituloLimpo = limparTituloOferta(oferta.titulo) || oferta.titulo;
   const linkLimpo = limparUrlPlaceholder(oferta.url_afiliado);
 
@@ -247,6 +255,9 @@ export function formatarMensagemOferta(
     // Fork: linha pessoal so nas ofertas que se destacam (lib/frases). Vazia = a linha some
     "{{comentario}}": extras?.comentario || "",
     "{{preco_pix}}": ehPix ? formatarMoeda(oferta.preco) : "",
+    // Fork: primeira linha ligada ao produto (lib/ganchos) e selo de loja oficial
+    "{{gancho}}": extras?.gancho ?? escolherGancho(tituloLimpo),
+    "{{selo_loja}}": seloLojaOficial(oferta.texto_original),
   };
 
   // Processa linha por linha: se uma linha continha variaveis opcionais que ficaram vazias, remove a linha inteira para nao deixar lixo visual

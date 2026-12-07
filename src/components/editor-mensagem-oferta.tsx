@@ -13,22 +13,28 @@ interface Props {
 const VARIAVEIS: Array<{ chave: string; label: string; exemplo: string }> = [
   { chave: "{{titulo}}", label: "Título", exemplo: "Fone JBL Tune 520BT Bluetooth" },
   { chave: "{{loja}}", label: "Loja", exemplo: "Amazon" },
-  { chave: "{{bloco_preco}}", label: "Bloco Preço", exemplo: "De ~R$ 299,00~ por *R$ 179,90* (-40%)" },
+  { chave: "{{bloco_preco}}", label: "Bloco Preço", exemplo: "de ~R$ 299~ por *R$ 179,90* (-40%)" },
   { chave: "{{preco}}", label: "Preço atual", exemplo: "R$ 179,90" },
   { chave: "{{preco_antigo}}", label: "Preço antigo", exemplo: "R$ 299,00" },
   { chave: "{{desconto}}", label: "Desconto %", exemplo: "40%" },
   { chave: "{{economia}}", label: "Economia R$", exemplo: "R$ 119,10" },
   { chave: "{{parcelas}}", label: "Parcelas", exemplo: "10x de R$ 17,99 sem juros" },
-  { chave: "{{bloco_cupom}}", label: "Bloco Cupom", exemplo: "🏷️ Cupom: `JBL15`" },
+  { chave: "{{bloco_cupom}}", label: "Bloco Cupom", exemplo: "🏷️ cupom: `JBL15`" },
   { chave: "{{cupom}}", label: "Só o código", exemplo: "JBL15" },
   { chave: "{{link}}", label: "Link afiliado", exemplo: "https://amzn.to/pega-oferta" },
   { chave: "{{marca}}", label: "Sua marca", exemplo: "Pega Oferta" },
   { chave: "{{vitrine}}", label: "Sua vitrine", exemplo: "https://seusite.com/vitrine" },
   { chave: "{{preco_pix}}", label: "Preço no Pix", exemplo: "R$ 170,90" },
+  { chave: "{{gancho}}", label: "Gancho", exemplo: "som bom sem fio enrolado 🎧" },
+  { chave: "{{selo_loja}}", label: "Loja oficial", exemplo: "✅ loja oficial jbl" },
   { chave: "{{comentario}}", label: "Seu comentário", exemplo: "Menor preço em 90 dias. Nem no GTA tá barato assim." },
 ];
 
 const PRESETS: Array<{ nome: string; texto: string }> = [
+  {
+    nome: "dois pila",
+    texto: `{{gancho}}\n{{selo_loja}}\n\n*{{titulo}}*\n\n{{bloco_preco}} 🔥\n{{bloco_cupom}}\n💬 {{comentario}}\n\n👉 {{link}}`,
+  },
   {
     nome: "Com comentário",
     texto: `🔥 *{{titulo}}*\n\n💰 {{bloco_preco}}\n{{bloco_cupom}}\n\n💬 {{comentario}}\n\n🛒 {{link}}`,
@@ -55,19 +61,21 @@ function renderPreview(template: string, comCupom: boolean, marcaNome: string): 
   const mapa: Record<string, string> = {
     "{{titulo}}": "Fone JBL Tune 520BT Bluetooth 57h",
     "{{loja}}": "Amazon",
-    "{{bloco_preco}}": "De ~R$ 299,00~ por *R$ 179,90* (-40%)",
+    "{{bloco_preco}}": "de ~R$ 299~ por *R$ 179,90* (-40%)",
     "{{preco}}": "R$ 179,90",
     "{{preco_antigo}}": "R$ 299,00",
     "{{desconto}}": "40%",
     "{{economia}}": "R$ 119,10",
     "{{parcelas}}": "10x de R$ 17,99 sem juros",
-    "{{bloco_cupom}}": comCupom ? "🏷️ Cupom: `JBL15`" : "",
+    "{{bloco_cupom}}": comCupom ? "🏷️ cupom: `JBL15`" : "",
     "{{cupom}}": comCupom ? "JBL15" : "",
     "{{link}}": "https://www.amazon.com.br/dp/B0C1.../?tag=seucanal-20",
     "{{marca}}": marcaNome || "Pega Oferta",
     "{{vitrine}}": "http://localhost:3000/vitrine",
     "{{comentario}}": "Menor preço em 90 dias. Nem no GTA tá barato assim.",
     "{{preco_pix}}": "R$ 170,90",
+    "{{gancho}}": "som bom sem fio enrolado 🎧",
+    "{{selo_loja}}": "✅ loja oficial jbl",
   };
 
   const linhas = template.split(/\r?\n/);

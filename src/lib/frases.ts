@@ -37,54 +37,63 @@ const NICHOS_TECNICOS = new Set(["tech", "placas-video", "notebooks", "tvs", "mo
 const NICHOS_PARCEIRO = new Set(["perfumes", "acessorios", "beleza", "moda"]);
 
 // {pct} = desconto real, {normal} = preco normal (mediana de 90 dias)
+// Fork (dois pila): tudo em minusculas, sem exagero no sotaque e sem piada forcada.
 const FRASES: Record<Tom, Record<Situacao, string[]>> = {
   tecnico: {
     menor_preco: [
-      "Menor preço dos últimos 90 dias. Se estava esperando baixar, a hora é essa.",
-      "Preço mais baixo que eu registrei em 3 meses. Vale o upgrade.",
-      "Menor preço em 90 dias. Difícil ver mais barato que isso tão cedo.",
+      "menor preço em 3 meses. se tava esperando baixar, é agora.",
+      "o mais barato que ele ficou nos últimos 90 dias.",
+      "menor preço em 90 dias. difícil ver mais barato tão cedo.",
+      "nunca esteve tão barato nos últimos 3 meses.",
+      "preço mais baixo dos últimos 90 dias. vale o upgrade.",
     ],
     desconto_real: [
-      "{pct}% abaixo do preço normal dele. Desconto de verdade, não de mentira.",
-      "Normalmente sai por {normal}. Hoje está {pct}% mais barato.",
-      "Comparei com o histórico: {pct}% abaixo do que costuma custar.",
+      "{pct}% abaixo do que costuma custar. desconto de verdade.",
+      "normalmente sai por {normal}. hoje tá {pct}% mais barato.",
+      "comparei com o histórico: {pct}% abaixo do normal.",
+      "{pct}% mais barato que o preço de sempre.",
     ],
     achadinho: [
-      "Preço fora da curva. Confere no carrinho antes que corrijam.",
-      "Valor muito abaixo do normal para esse tipo de produto. Vale garantir.",
+      "preço fora da curva. confere no carrinho antes que corrijam.",
+      "bem abaixo do normal pra esse tipo de produto.",
+      "esse preço parece erro. se for, aproveita antes de corrigirem.",
     ],
   },
   parceiro: {
     menor_preco: [
-      "Bah, menor preço em 90 dias. Tri barato, pode ir sem medo.",
-      "Menor preço dos últimos 3 meses. Esse eu pegaria.",
-      "Mais barato que isso não apareceu em 90 dias, tchê.",
+      "menor preço em 3 meses. esse eu pegaria.",
+      "o mais barato dos últimos 90 dias.",
+      "nunca esteve tão em conta nos últimos 3 meses.",
+      "bah, menor preço em 90 dias.",
+      "menor preço em 3 meses. pode ir sem medo.",
     ],
     desconto_real: [
-      "Tá {pct}% abaixo do normal. Bah, aproveita.",
-      "Normalmente sai por {normal}, hoje tá tri em conta.",
-      "{pct}% mais barato que o de costume. Baita oportunidade.",
+      "{pct}% abaixo do que costuma custar. esse eu pegaria.",
+      "normalmente sai por {normal}, hoje tá bem mais em conta.",
+      "{pct}% mais barato que o de costume.",
+      "tá {pct}% abaixo do normal. boa hora pra garantir.",
     ],
     achadinho: [
-      "Bah, esse preço tá de graça. Corre que acaba.",
-      "Tri barato, nem pensa muito.",
+      "preço muito abaixo do normal. corre que acaba.",
+      "esse preço não costuma aparecer.",
+      "barato demais pra deixar passar.",
     ],
   },
   zoeiro: {
     menor_preco: [
-      "Menor preço em 90 dias. Nem no GTA tá barato assim.",
-      "Preço de save hackeado. Menor dos últimos 3 meses.",
-      "Menor preço em 90 dias. A loja esqueceu de cobrar.",
+      "menor preço em 90 dias. a loja deve ter esquecido de cobrar.",
+      "o mais barato dos últimos 3 meses.",
+      "menor preço em 90 dias. acontece pouco.",
     ],
     desconto_real: [
-      "{pct}% abaixo do normal. A loja tá de bom humor hoje.",
-      "Costuma sair por {normal}. Hoje veio com {pct}% de nerf no preço.",
+      "{pct}% abaixo do normal. a loja tá de bom humor hoje.",
+      "costuma sair por {normal}. hoje veio com desconto de verdade.",
     ],
     achadinho: [
-      "Preço de bala no mercadinho. Corre que acaba.",
-      "Isso é bug ou presente? Pega antes de corrigirem.",
-      "Mais barato que um pastel na rodoviária.",
-      "Esse preço é easter egg. Garante logo.",
+      "mais barato que o lanche da tarde.",
+      "esse preço parece erro. se for, aproveita antes de corrigirem.",
+      "preço de bala de mercadinho.",
+      "baratinho demais pra pensar muito.",
     ],
   },
 };
