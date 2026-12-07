@@ -23,6 +23,8 @@ export const GANCHOS_TECH: CategoriaGancho[] = [
   {
     id: "jogo",
     palavras: ["jogo!", "midia fisica", "midia digital", "game of the year", "edicao deluxe", "edicao standard"],
+    /** Fork: "jogo de panelas" e "controle remoto" nao sao videogame. */
+    exige: ["ps4!", "ps5!", "playstation", "xbox", "switch!", "nintendo", "pc!", "steam", "midia fisica", "midia digital", "game", "games!", "edicao", "dualsense", "dualshock", "joystick", "gamepad", "gamer"],
     frases: [
       "fãs de save novo, uni-vos 🎮",
       "o backlog que se prepare 📚",
@@ -44,6 +46,8 @@ export const GANCHOS_TECH: CategoriaGancho[] = [
   {
     id: "controle",
     palavras: ["controle", "joystick", "gamepad", "dualsense", "dualshock"],
+    /** Fork: "jogo de panelas" e "controle remoto" nao sao videogame. */
+    exige: ["ps4!", "ps5!", "playstation", "xbox", "switch!", "nintendo", "pc!", "steam", "midia fisica", "midia digital", "game", "games!", "edicao", "dualsense", "dualshock", "joystick", "gamepad", "gamer"],
     frases: [
       "o analógico puxando pra esquerda? acabou 🎮",
       "player 2 entrou no jogo 🕹️",
@@ -1558,9 +1562,82 @@ const arabe = GANCHOS_ESTILO.find((c) => c.id === "perfume-arabe");
 /** Ordem importa: o mais especifico primeiro. */
 const CARREGAR = new Set(["mochila", "mala", "bolsa", "carteira"]);
 
+/** Fork: casa e cozinha, para panela nao cair em game e cafeteira nao cair no gancho geral. */
+export const GANCHOS_CASA: CategoriaGancho[] = [
+  {
+    id: "panelas",
+    palavras: ["panela", "frigideira", "cacarola", "wok!", "assadeira", "jogo de panelas"],
+    frases: [
+      "o ovo que não gruda mais 🍳",
+      "chega de raspar o fundo da panela 🧽",
+      "a panela da vó pode se aposentar 👵",
+      "almoço de domingo garantido 🍝",
+      "a frigideira que o miojo merecia 🍜",
+      "a cozinha nova sem reformar nada 🏠",
+    ],
+    botoes: ["ir pro fogão", "fritar um ovo", "cozinhar"],
+  },
+  {
+    id: "air-fryer",
+    palavras: ["air fryer", "airfryer", "fritadeira eletrica", "fritadeira sem oleo"],
+    frases: [
+      "batata frita sem cheiro de óleo na casa 🍟",
+      "a janta pronta em 15 minutos ⏱️",
+      "o pão de queijo de ontem volta à vida 🧀",
+      "quem tem air fryer não volta atrás 🍗",
+    ],
+    botoes: ["ligar a air fryer", "fritar sem óleo"],
+  },
+  {
+    id: "cafe",
+    palavras: ["cafeteira", "maquina de cafe", "nespresso", "dolce gusto", "moedor de cafe", "tres coracoes"],
+    frases: [
+      "café de cafeteria sem sair de casa ☕",
+      "segunda-feira começa melhor assim ☕",
+      "o home office pediu essa ☕",
+      "o café da manhã agradece 🥐",
+    ],
+    botoes: ["passar um café", "tomar um café"],
+  },
+  {
+    id: "eletro-cozinha",
+    palavras: ["liquidificador", "mixer", "batedeira", "processador de alimentos", "sanduicheira", "grill!"],
+    frases: [
+      "vitamina de banana em 30 segundos 🍌",
+      "o bolo da tia vai sair igualzinho 🎂",
+      "misto quente de padaria em casa 🥪",
+      "a cozinha ganhou uma ajudante 👩‍🍳",
+    ],
+    botoes: ["bater tudo", "cozinhar"],
+  },
+  {
+    id: "cama-banho",
+    palavras: ["jogo de cama", "lencol", "edredom", "toalha", "travesseiro", "cobertor", "manta!"],
+    frases: [
+      "lençol novo, sono melhor 😴",
+      "o pescoço agradece de manhã 🛏️",
+      "toalha que seca de verdade 🛁",
+      "o frio que se cuide, o edredom chegou 🥶",
+    ],
+    botoes: ["ir dormir", "deitar"],
+  },
+  {
+    id: "limpeza",
+    palavras: ["aspirador", "robo aspirador", "mop!", "vassoura eletrica", "lavadora de alta pressao"],
+    frases: [
+      "a faxina de sábado ficou menor 🧹",
+      "o robô limpa, você descansa 🤖",
+      "o pelo do cachorro perdeu a guerra 🐶",
+      "calçada limpa em 10 minutos 💦",
+    ],
+    botoes: ["limpar a casa", "dar um tapa na casa"],
+  },
+];
+
 export const CATEGORIAS_GANCHO: CategoriaGancho[] = [
   // "Mochila para notebook" e mochila, nao notebook
   ...GANCHOS_ESTILO.filter((c) => CARREGAR.has(c.id)),
+  ...GANCHOS_CASA,
   ...GANCHOS_TECH,
   ...GANCHOS_PERFUME.filter((c) => !ehPerfil(c)).map(comExige),
   ...(arabe ? [comExige(arabe)] : []),

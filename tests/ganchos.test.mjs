@@ -45,8 +45,8 @@ test("cada oferta cai no gancho do produto certo", () => {
   };
   for (const [titulo, id] of Object.entries(casos)) assert.equal(categoriaDoGancho(titulo)?.id, id, titulo);
   // "black" de mochila nao vira perfume intenso, e produto sem categoria usa os gerais
-  assert.equal(categoriaDoGancho("Liquidificador Britânia 2,6L"), null);
-  assert.ok(GANCHOS_GERAIS.includes(escolherGancho("Liquidificador Britânia 2,6L")));
+  assert.equal(categoriaDoGancho("Furadeira de Impacto Bosch 650W"), null);
+  assert.ok(GANCHOS_GERAIS.includes(escolherGancho("Furadeira de Impacto Bosch 650W")));
   assert.equal(escolherGancho("Creatina 300g"), escolherGancho("Creatina 300g"));
 });
 
@@ -69,5 +69,12 @@ test("toda categoria tem botao em minusculas, e o botao combina com a categoria"
   const jogo = CATEGORIAS_GANCHO.find((c) => c.id === "jogo");
   const e = escolherGanchoEBotao("Jogo Borderlands 4 PS5 Mídia Física", new Date(2026, 6, 1));
   assert.ok(jogo.frases.includes(e.gancho) && jogo.botoes.includes(e.botao));
-  assert.ok(BOTOES_GERAIS.includes(escolherGanchoEBotao("Liquidificador Britânia").botao));
+  assert.ok(BOTOES_GERAIS.includes(escolherGanchoEBotao("Furadeira de Impacto Bosch").botao));
+});
+
+test("fork: jogo de panelas e controle remoto nao viram videogame", () => {
+  assert.equal(categoriaDoGancho("Brinox - Jogo De Panelas Antiaderente Ceramic Life 6 Peças"), CATEGORIAS_GANCHO.find((c) => c.id === "panelas"));
+  assert.notEqual(categoriaDoGancho("Controle Remoto Universal Para Tv")?.id, "controle");
+  assert.equal(categoriaDoGancho("Jogo Borderlands 4 PS5 Mídia Física")?.id, "jogo");
+  assert.equal(categoriaDoGancho("Controle Sem Fio DualSense PS5")?.id, "controle");
 });
