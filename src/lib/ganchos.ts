@@ -964,6 +964,7 @@ export const GANCHOS_PERFUME: CategoriaGancho[] = [
       "o queridinho das lojas de shopping 🛍️",
       "clássico nacional que fixa 🧴",
       "cheiro de presente bem dado 🎀",
+      "preço bom no boticário é raro 🏷️",
     ],
     botoes: ["borrifar", "presentear"],
   },
@@ -975,6 +976,7 @@ export const GANCHOS_PERFUME: CategoriaGancho[] = [
       "presente que toda mãe ama 💐",
       "clássico nacional que não erra 🌿",
       "a vó também vai elogiar 👵",
+      "o nacional que não decepciona 🇧🇷",
     ],
     botoes: ["borrifar", "presentear"],
   },
@@ -1118,6 +1120,9 @@ export const GANCHOS_ESTILO: CategoriaGancho[] = [
       "o árabe que faz sucesso no elevador 🛗",
       "fixa mais que fofoca de família 😂",
       "o dupe que ninguém percebe 🤫",
+      "árabe que entrega mais do que custa 💸",
+      "o queridinho dos perfumeiros 🤩",
+      "barato, cheiroso e com fixação 🐪",
     ],
     botoes: ["borrifar", "deixar rastro", "ficar cheiroso"],
   },
@@ -1178,6 +1183,9 @@ export const GANCHOS_ESTILO: CategoriaGancho[] = [
       "pra deixar saudade quando sair 💨",
       "cheiro que fica na memória 🧠",
       "o abraço vai ficar cheiroso 🤗",
+      "barato sem parecer barato 💸",
+      "preço de nacional, cheiro de importado ✈️",
+      "precinho raro nesse aqui 🏷️",
     ],
     botoes: ["borrifar", "ficar cheiroso", "um tch aqui"],
   },
@@ -1652,6 +1660,9 @@ export const VIBES_PERFUME: Array<{ palavras: string[]; vibe: string; emoji: str
   { palavras: ["oud for glory"], vibe: "vibe oud for greatness", emoji: "🖤" },
   { palavras: ["amber oud", "gold"], vibe: "vibe erba pura", emoji: "🍬" },
   { palavras: ["mandarin sky"], vibe: "vibe scandal pour homme", emoji: "🍊" },
+  { palavras: ["reyna"], vibe: "vibe oriana, da parfums de marly", emoji: "🍒" },
+  { palavras: ["tag her"], vibe: "vibe light blue", emoji: "🍋" },
+  { palavras: ["sonaty blue"], vibe: "vibe symphony + blue talisman", emoji: "💎" },
 ];
 
 /**
@@ -1659,6 +1670,15 @@ export const VIBES_PERFUME: Array<{ palavras: string[]; vibe: string; emoji: str
  * Mais especifico primeiro (212 vip rose antes de 212 vip men).
  */
 export const PERFIS_PERFUME: Array<{ palavras: string[]; perfil: string; emoji: string }> = [
+  { palavras: ["essencial", "atrai"], perfil: "o nome não é à toa: atrai mesmo", emoji: "🧲" },
+  { palavras: ["essencial", "intenso"], perfil: "o essencial, só que mais intenso", emoji: "🔥" },
+  { palavras: ["golden secret"], perfil: "o segredo dourado do banderas", emoji: "🔑" },
+  { palavras: ["glamour", "secrets black"], perfil: "o glamour na versão noite", emoji: "🌙" },
+  { palavras: ["glamour"], perfil: "doce floral pra arrasar", emoji: "💋" },
+  { palavras: ["boticario", "clash"], perfil: "o nacional que virou febre", emoji: "🇧🇷" },
+  { palavras: ["lilac"], perfil: "floral delicado de lilás", emoji: "💐" },
+  { palavras: ["club de nuit", "elite"], perfil: "o árabe que todo mundo quer provar", emoji: "🤩" },
+  { palavras: ["ameerat al arab"], perfil: "a lattafa caprichou nesse", emoji: "👑" },
   { palavras: ["nautica", "voyage"], perfil: "aquático fresco com maçã verde", emoji: "🌊" },
   { palavras: ["acqua di gio"], perfil: "aquático cítrico de verão", emoji: "🌊" },
   { palavras: ["invictus"], perfil: "aquático fresco com um toque doce", emoji: "🌊" },
