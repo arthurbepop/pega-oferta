@@ -6,6 +6,7 @@
 import { NextResponse } from "next/server";
 import { fetchSeguro } from "@/lib/rede-segura";
 import { extrairMetadadosUrl } from "@/lib/scraper-og";
+import { desencurtarUrl, fotoDaVitrineML } from "@/lib/afiliado";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +38,14 @@ export async function GET(req: Request) {
   } catch (e) {
     pagina = { erro: e instanceof Error ? e.message : String(e) };
   }
-  const meta = await extrairMetadadosUrl(url);
-  return NextResponse.json({ ms: Date.now() - inicio, pagina, foto_encontrada: meta.imagemUrl || null });
+  // Link curto/vitrine (meli.la): segue ate o produto, como o espelho faz
+  const produto = /meli\.la|\/social\//i.test(url) ? await desencurtarUrl(url).catch(() => url) : url;
+  const meta = await extrairMetadadosUrl(produto);
+  return NextResponse.json({
+    ms: Date.now() - inicio,
+    produto,
+    foto_da_vitrine: fotoDaVitrineML(produto) || null,
+    foto_encontrada: meta.imagemUrl || null,
+    pagina,
+  });
 }

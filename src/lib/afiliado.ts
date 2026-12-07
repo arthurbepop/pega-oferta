@@ -249,7 +249,28 @@ function produtoDoHtmlDaVitrineML(htmlBruto: string): string | null {
   const m =
     trecho.match(/"url":"(?:https?:\/\/)?((?:www\.)?mercadolivre\.com\.br\/[^"?#]*\/p\/MLB\d+)/i) ||
     trecho.match(/"url":"(?:https?:\/\/)?((?:produto|www)\.mercadolivre\.com\.br\/MLB-\d+[^"?#]*)/i);
-  return m ? `https://${m[1]}` : null;
+  if (!m) return null;
+  const produto = `https://${m[1]}`;
+  // Fork: a foto oficial do anuncio vem no mesmo cartao (servidor de imagens do ML, sem marca de ninguem)
+  const foto = trecho.match(/https?:\/\/http2\.mlstatic\.com\/D_[A-Za-z0-9_\-]+\.(?:webp|jpg|jpeg|png)/i);
+  if (foto) {
+    const grande = foto[0].replace(/^http:/, "https:").replace(/-[A-Z]\.(webp|jpg|jpeg|png)$/i, "-O.$1");
+    if (FOTOS_VITRINE.size > 500) FOTOS_VITRINE.delete(FOTOS_VITRINE.keys().next().value as string);
+    FOTOS_VITRINE.set(chaveProdutoML(produto), grande);
+  }
+  return produto;
+}
+
+const FOTOS_VITRINE = new Map<string, string>();
+
+function chaveProdutoML(url: string): string {
+  const m = url.match(/MLB-?\d+/i);
+  return m ? m[0].replace("-", "").toUpperCase() : url.split("?")[0];
+}
+
+/** Fork: foto do produto que veio no cartao da vitrine de afiliado, se o bot ja passou por ela. */
+export function fotoDaVitrineML(urlProduto: string): string {
+  return FOTOS_VITRINE.get(chaveProdutoML(urlProduto)) || "";
 }
 
 export async function produtoDaVitrineML(urlVitrine: string): Promise<string | null> {

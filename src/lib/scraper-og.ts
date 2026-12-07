@@ -2,6 +2,7 @@ import { gerarId } from "./db";
 import { fetchSeguro } from "./rede-segura";
 import { getDbV3 } from "./db-v3";
 import { fotoDoML } from "./ml-api";
+import { fotoDaVitrineML } from "./afiliado";
 
 export interface MetadadosProduto {
   imagemUrl: string;
@@ -27,7 +28,7 @@ function parseNumeroPreco(raw: string): number {
 export async function extrairMetadadosUrl(urlStr: string): Promise<MetadadosProduto> {
   // Fork: Mercado Livre bloqueia robo na pagina; com o app do ML configurado, a foto vem da API
   if (/mercadoli(vre|bre)\./i.test(urlStr)) {
-    const foto = await fotoDoML(urlStr);
+    const foto = fotoDaVitrineML(urlStr) || (await fotoDoML(urlStr));
     if (foto) return { imagemUrl: foto, tituloPagina: "", precoAtual: 0, precoAntigo: 0 };
   }
   if (!urlStr || !/^https?:\/\//i.test(urlStr)) {
