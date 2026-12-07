@@ -1663,6 +1663,7 @@ export const VIBES_PERFUME: Array<{ palavras: string[]; vibe: string; emoji: str
   { palavras: ["reyna"], vibe: "vibe oriana, da parfums de marly", emoji: "🍒" },
   { palavras: ["tag her"], vibe: "vibe light blue", emoji: "🍋" },
   { palavras: ["sonaty blue"], vibe: "vibe symphony + blue talisman", emoji: "💎" },
+  { palavras: ["fakhar"], vibe: "vibe y edp", emoji: "⚡" },
 ];
 
 /**
@@ -1670,6 +1671,15 @@ export const VIBES_PERFUME: Array<{ palavras: string[]; vibe: string; emoji: str
  * Mais especifico primeiro (212 vip rose antes de 212 vip men).
  */
 export const PERFIS_PERFUME: Array<{ palavras: string[]; perfil: string; emoji: string }> = [
+  { palavras: ["homem", "identidad"], perfil: "a identidade dele num frasco", emoji: "🖤" },
+  { palavras: ["homem", "nos"], perfil: "especiado e amadeirado, bem masculino", emoji: "🪵" },
+  { palavras: ["212", "nyc"], perfil: "o 212 em spray pro dia todo", emoji: "💚" },
+  { palavras: ["calandre"], perfil: "o clássico metálico da rabanne", emoji: "✨" },
+  { palavras: ["liz"], perfil: "elegância de mulher bem resolvida", emoji: "💛" },
+  { palavras: ["linda", "felicidade"], perfil: "feminino, doce e alegre", emoji: "🌷" },
+  { palavras: ["naya"], perfil: "árabe com cara de nicho", emoji: "💎" },
+  { palavras: ["alhambra", "no 2"], perfil: "perfumaço que surpreende pelo preço", emoji: "💥" },
+  { palavras: ["we are tribe"], perfil: "cítrico fresquinho pros dias quentes", emoji: "☀️" },
   { palavras: ["essencial", "atrai"], perfil: "o nome não é à toa: atrai mesmo", emoji: "🧲" },
   { palavras: ["essencial", "intenso"], perfil: "o essencial, só que mais intenso", emoji: "🔥" },
   { palavras: ["golden secret"], perfil: "o segredo dourado do banderas", emoji: "🔑" },
