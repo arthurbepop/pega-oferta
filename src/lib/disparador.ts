@@ -1,4 +1,5 @@
 import { whatsParaHtmlTelegram, whatsSemMarcacao } from "./telegram-formato";
+import { fotoComMarca } from "./marca-dagua";
 import {
   getConfigOperacao,
   getDb,
@@ -117,6 +118,17 @@ function segundosParaProximoEnvio(intervaloSeg: number): number {
   return falta > 0 ? Math.ceil(falta / 1000) : 0;
 }
 
+/** Fork: campo de foto para o servico do WhatsApp, com a marca d'agua quando der. */
+async function fotoParaWhatsapp(imagemUrl: string): Promise<Record<string, string>> {
+  if (!imagemUrl) return {};
+  const marcada = await fotoComMarca(imagemUrl);
+  return marcada ? { imagem_base64: marcada.toString("base64") } : { imagem_url: imagemUrl };
+}
+
+async function corpoComFoto(base: Record<string, unknown>, imagemUrl: string): Promise<Record<string, unknown>> {
+  return { ...base, ...(await fotoParaWhatsapp(imagemUrl)) };
+}
+
 async function enviarParaConexao(
   conexao: Conexao,
   mensagem: string,
@@ -129,18 +141,30 @@ async function enviarParaConexao(
       }
       // Legenda de foto no Telegram vai ate 1024 caracteres: passou disso, manda so o texto.
       const comFoto = Boolean(imagemUrl) && mensagem.length <= 1024;
+      // Fork: foto com a marca d'agua do dois pila vai como arquivo; sem ela, pela URL
+      const fotoMarcada = comFoto ? await fotoComMarca(imagemUrl) : null;
       const enviarTelegram = async (html: boolean) => {
         const endpoint = `https://api.telegram.org/bot${conexao.token}/${comFoto ? "sendPhoto" : "sendMessage"}`;
         const texto = html ? whatsParaHtmlTelegram(mensagem) : whatsSemMarcacao(mensagem);
-        const body: Record<string, unknown> = comFoto
-          ? { chat_id: conexao.destino, photo: imagemUrl, caption: texto }
-          : { chat_id: conexao.destino, text: texto, disable_web_page_preview: false };
-        if (html) body.parse_mode = "HTML";
-        const res = await fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
+        let res: Response;
+        if (fotoMarcada) {
+          const form = new FormData();
+          form.append("chat_id", String(conexao.destino));
+          form.append("caption", texto);
+          if (html) form.append("parse_mode", "HTML");
+          form.append("photo", new Blob([new Uint8Array(fotoMarcada)], { type: "image/jpeg" }), "oferta.jpg");
+          res = await fetch(endpoint, { method: "POST", body: form });
+        } else {
+          const body: Record<string, unknown> = comFoto
+            ? { chat_id: conexao.destino, photo: imagemUrl, caption: texto }
+            : { chat_id: conexao.destino, text: texto, disable_web_page_preview: false };
+          if (html) body.parse_mode = "HTML";
+          res = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+        }
         const data = (await res.json().catch(() => ({}))) as { ok?: boolean; description?: string };
         return { ok: Boolean(res.ok && data.ok), detalhe: data.description || `Telegram HTTP ${res.status}` };
       };
@@ -202,7 +226,7 @@ async function enviarParaConexao(
           "Content-Type": "application/json",
           ...cabecalhosWhatsapp(conexao.token),
         },
-        body: JSON.stringify({ destino: conexao.destino, texto: mensagem, imagem_url: imagemUrl }),
+        body: JSON.stringify(await corpoComFoto({ destino: conexao.destino, texto: mensagem }, imagemUrl)),
       });
       if (!res.ok) {
         return { ok: false, detalhe: `Servico Baileys retornou HTTP ${res.status}.` };
@@ -569,7 +593,7 @@ export async function dispararOfertaEmGrupos(
             : opcoes.instancia
               ? { instancia: opcoes.instancia }
               : {}),
-          ...(oferta.imagem_url ? { imagem_url: oferta.imagem_url } : {}),
+          ...(await fotoParaWhatsapp(oferta.imagem_url || "")),
         }),
       });
       const d = (await res.json().catch(() => ({}))) as { ok?: boolean; erro?: string };

@@ -7,6 +7,7 @@ import { getDb, type Oferta } from "./db";
 import { gerarArteStory } from "./arte-story";
 import { textoParaRede } from "./texto-redes";
 import { escolherGancho } from "./ganchos";
+import { fotoComMarca } from "./marca-dagua";
 
 const API = "https://api.buffer.com";
 const UPLOADS = "https://uploads.buffer.com/uploads";
@@ -276,7 +277,13 @@ export async function publicarOfertaNoBuffer(
       input.metadata = { instagram: { type: "story", shouldShareToFeed: false } };
     } else {
       input.text = textoParaRede(rede, { ...oferta, gancho: escolherGancho(oferta.titulo) }, mensagem);
-      if (/^https:\/\//i.test(oferta.imagem_url || "")) input.assets = [{ image: { url: oferta.imagem_url } }];
+      if (/^https:\/\//i.test(oferta.imagem_url || "")) {
+        // Fork: foto com a marca d'agua do dois pila; se nao der, a URL original
+        const marcada = await fotoComMarca(oferta.imagem_url);
+        let idFoto = "";
+        if (marcada) idFoto = await subirImagem(conta, marcada).catch(() => "");
+        input.assets = [{ image: idFoto ? { id: idFoto } : { url: oferta.imagem_url } }];
+      }
       if (rede === "facebook") input.metadata = { facebook: { type: "post" } };
     }
 
