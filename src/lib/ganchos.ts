@@ -1654,6 +1654,43 @@ export const VIBES_PERFUME: Array<{ palavras: string[]; vibe: string; emoji: str
   { palavras: ["mandarin sky"], vibe: "vibe scandal pour homme", emoji: "🍊" },
 ];
 
+/**
+ * Fork: o cheiro de perfumes conhecidos, em poucas palavras, com o emoji da familia.
+ * Mais especifico primeiro (212 vip rose antes de 212 vip men).
+ */
+export const PERFIS_PERFUME: Array<{ palavras: string[]; perfil: string; emoji: string }> = [
+  { palavras: ["nautica", "voyage"], perfil: "aquático fresco com maçã verde", emoji: "🌊" },
+  { palavras: ["acqua di gio"], perfil: "aquático cítrico de verão", emoji: "🌊" },
+  { palavras: ["invictus"], perfil: "aquático fresco com um toque doce", emoji: "🌊" },
+  { palavras: ["kaiak"], perfil: "aquático fresco de banho tomado", emoji: "🚿" },
+  { palavras: ["sauvage"], perfil: "cítrico apimentado que todo mundo elogia", emoji: "🌶️" },
+  { palavras: ["bleu de chanel"], perfil: "cítrico amadeirado e elegante", emoji: "🌲" },
+  { palavras: ["zaad"], perfil: "amadeirado aromático e elegante", emoji: "🌲" },
+  { palavras: ["malbec"], perfil: "amadeirado com notas de vinho", emoji: "🍷" },
+  { palavras: ["quasar"], perfil: "cítrico fresco pro dia a dia", emoji: "💧" },
+  { palavras: ["ck one"], perfil: "cítrico fresco e unissex", emoji: "🍋" },
+  { palavras: ["light blue"], perfil: "cítrico de limão siciliano pro calor", emoji: "🍋" },
+  { palavras: ["212", "vip", "rose"], perfil: "frutado espumante de festa", emoji: "🥂" },
+  { palavras: ["212", "vip"], perfil: "refrescante de balada com menta", emoji: "🍸" },
+  { palavras: ["one million"], perfil: "doce especiado com canela", emoji: "🍂" },
+  { palavras: ["phantom"], perfil: "lavanda fresca com baunilha", emoji: "💜" },
+  { palavras: ["ultra male"], perfil: "pera e baunilha, bem doce", emoji: "🍐" },
+  { palavras: ["le male"], perfil: "lavanda e baunilha, o clássico doce", emoji: "⚓" },
+  { palavras: ["eros"], perfil: "menta, maçã verde e baunilha", emoji: "🏛️" },
+  { palavras: ["bad boy"], perfil: "especiado com cacau e pimenta", emoji: "⚡" },
+  { palavras: ["la vie est belle"], perfil: "doce de praliné com íris", emoji: "🍬" },
+  { palavras: ["good girl"], perfil: "floral doce com cacau e tonka", emoji: "🍫" },
+  { palavras: ["scandal"], perfil: "mel com flor de laranjeira", emoji: "🍯" },
+  { palavras: ["olympea"], perfil: "baunilha salgadinha e viciante", emoji: "🧂" },
+  { palavras: ["lily"], perfil: "floral de lírio, cremoso e elegante", emoji: "🌸" },
+  { palavras: ["egeo", "dolce"], perfil: "doce de caramelo e chocolate", emoji: "🍫" },
+  { palavras: ["yara"], perfil: "doce cremoso, frutado e atalcado", emoji: "🍦" },
+  { palavras: ["9pm"], perfil: "baunilha com maçã e canela pra noite", emoji: "🌙" },
+  { palavras: ["khamrah"], perfil: "licoroso de tâmara, canela e baunilha", emoji: "🥃" },
+  { palavras: ["lattafa", "asad"], perfil: "apimentado com tabaco e baunilha", emoji: "🔥" },
+  { palavras: ["club de nuit", "intense"], perfil: "abacaxi defumado, marcante", emoji: "🍍" },
+];
+
 export const CATEGORIAS_GANCHO: CategoriaGancho[] = [
   // "Mochila para notebook" e mochila, nao notebook
   ...GANCHOS_ESTILO.filter((c) => CARREGAR.has(c.id)),
@@ -1718,11 +1755,19 @@ export function escolherGanchoEBotao(titulo: string, data: Date = new Date()): {
     return { gancho: epoca[(h >>> 2) % epoca.length], botao: botoes[(h >>> 5) % botoes.length] };
   }
   // Fork: perfume com referencia conhecida sempre ganha o gancho de "vibe"
+  // Fork: perfume conhecido ganha gancho com o cheiro dele; o que tem referencia famosa
+  // alterna entre o cheiro e a "vibe" do importado (nao e vibe em tudo)
   const t = normalizar(titulo);
-  const vibe = VIBES_PERFUME.find((v) => v.palavras.every((p) => t.includes(` ${normalizar(p).trim()}`)));
-  if (vibe) {
-    const botoesVibe = categoria?.botoes?.length ? categoria.botoes : ["borrifar"];
-    return { gancho: `${vibe.vibe} ${vibe.emoji}`, botao: botoesVibe[(h >>> 3) % botoesVibe.length] };
+  const tem = (palavras: string[]) => palavras.every((p) => t.includes(` ${normalizar(p).trim()}`));
+  const perfil = PERFIS_PERFUME.find((p) => tem(p.palavras));
+  const vibe = VIBES_PERFUME.find((v) => tem(v.palavras));
+  const opcoes = [
+    ...(perfil ? [`${perfil.perfil} ${perfil.emoji}`] : []),
+    ...(vibe ? [`${vibe.vibe} ${vibe.emoji}`] : []),
+  ];
+  if (opcoes.length) {
+    const botoesP = categoria?.botoes?.length ? categoria.botoes : ["borrifar"];
+    return { gancho: opcoes[(h >>> 4) % opcoes.length], botao: botoesP[(h >>> 3) % botoesP.length] };
   }
   const ganchos = categoria ? categoria.frases : GANCHOS_GERAIS;
   const botoes = categoria?.botoes?.length ? categoria.botoes : BOTOES_GERAIS;
