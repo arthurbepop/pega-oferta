@@ -71,10 +71,28 @@ async function selo(altura: number): Promise<Buffer> {
 /** Cola o selo no canto inferior direito de uma foto. Devolve JPEG. */
 export async function aplicarMarca(original: Buffer): Promise<Buffer> {
   // Fundo branco (PNG transparente de loja vira preto no WhatsApp) e no maximo 1280px
-  const base = await sharp(original)
+  let base = await sharp(original)
     .resize({ width: 1280, height: 1280, fit: "inside", withoutEnlargement: true })
     .flatten({ background: "#ffffff" })
     .toBuffer({ resolveWithObject: true });
+  // Foto muito estreita ou muito larga: o Telegram e o WhatsApp completam as laterais e o selo
+  // ficava no meio da tela. Completa com branco ate ficar quadrada, e o selo vai pro canto de verdade.
+  {
+    const w = base.info.width || 800;
+    const h = base.info.height || 800;
+    if (w / h < 0.8 || w / h > 1.25) {
+      const lado = Math.max(w, h);
+      base = await sharp(base.data)
+        .extend({
+          top: Math.floor((lado - h) / 2),
+          bottom: Math.ceil((lado - h) / 2),
+          left: Math.floor((lado - w) / 2),
+          right: Math.ceil((lado - w) / 2),
+          background: "#ffffff",
+        })
+        .toBuffer({ resolveWithObject: true });
+    }
+  }
   const { width = 800, height = 800 } = base.info;
   const menor = Math.min(width, height);
   const altura = Math.max(34, Math.round(menor * 0.075));
