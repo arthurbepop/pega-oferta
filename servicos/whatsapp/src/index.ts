@@ -545,7 +545,7 @@ async function conectarInstancia(id = "principal", nome?: string) {
       ...(version ? { version } : {}),
       auth: state,
       logger,
-      browser: Browsers.macOS(`pega-oferta-${inst.id}`),
+      browser: Browsers.macOS("Desktop"),
       markOnlineOnConnect: false,
       syncFullHistory: false,
     });
