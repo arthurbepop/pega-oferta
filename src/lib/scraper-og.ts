@@ -30,7 +30,8 @@ export async function extrairMetadadosUrl(urlStr: string): Promise<MetadadosProd
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
+    // Fork: pagina do Mercado Livre e pesada; 5s nao dava tempo
+    const timer = setTimeout(() => controller.abort(), 12000);
     const res = await fetchSeguro(urlStr, {
       redirect: "follow",
       signal: controller.signal,
@@ -44,7 +45,7 @@ export async function extrairMetadadosUrl(urlStr: string): Promise<MetadadosProd
     clearTimeout(timer);
 
     if (!res.ok) return { imagemUrl: "", tituloPagina: "", precoAtual: 0, precoAntigo: 0 };
-    const html = (await res.text()).slice(0, 180_000);
+    const html = (await res.text()).slice(0, 600_000);
 
     // 1. Foto (og:image / twitter:image / landingImage / JSON-LD)
     const imgPatterns = [
@@ -53,6 +54,8 @@ export async function extrairMetadadosUrl(urlStr: string): Promise<MetadadosProd
       /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i,
       /<img[^>]+id=["']landingImage["'][^>]+src=["']([^"']+)["']/i,
       /"image"\s*:\s*"(https?:\/\/[^"]+\.(?:jpg|jpeg|png|webp)[^"]*)"/i,
+      // Fork: foto do produto no Mercado Livre, mesmo sem og:image
+      /(https?:\/\/http2\.mlstatic\.com\/D_(?:NQ_)?NP_[^"'\s\\]+?-[OF]\.(?:webp|jpg|jpeg|png))/i,
     ];
 
     let imagemUrl = "";
