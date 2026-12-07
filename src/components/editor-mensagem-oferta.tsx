@@ -28,7 +28,7 @@ const VARIAVEIS: Array<{ chave: string; label: string; exemplo: string }> = [
   { chave: "{{gancho}}", label: "Gancho", exemplo: "som bom sem fio enrolado 🎧" },
   { chave: "{{selo_loja}}", label: "Loja oficial", exemplo: "✅ loja oficial jbl" },
   { chave: "{{botao}}", label: "Botão", exemplo: "dar o play" },
-  { chave: "{{comentario}}", label: "Seu comentário", exemplo: "Menor preço em 90 dias. Nem no GTA tá barato assim." },
+  { chave: "{{comentario}}", label: "Seu comentário", exemplo: "menor preço em 90 dias. se tava esperando baixar, é agora." },
 ];
 
 const PRESETS: Array<{ nome: string; texto: string }> = [
@@ -70,10 +70,10 @@ function renderPreview(template: string, comCupom: boolean, marcaNome: string): 
     "{{parcelas}}": "10x de R$ 17,99 sem juros",
     "{{bloco_cupom}}": comCupom ? "🏷️ cupom: `JBL15`" : "",
     "{{cupom}}": comCupom ? "JBL15" : "",
-    "{{link}}": "https://www.amazon.com.br/dp/B0C1.../?tag=seucanal-20",
+    "{{link}}": "https://www.amazon.com.br/dp/B0C1.../?tag=doispila-20",
     "{{marca}}": marcaNome || "Pega Oferta",
     "{{vitrine}}": "http://localhost:3000/vitrine",
-    "{{comentario}}": "Menor preço em 90 dias. Nem no GTA tá barato assim.",
+    "{{comentario}}": "menor preço em 90 dias. se tava esperando baixar, é agora.",
     "{{preco_pix}}": "R$ 170,90",
     "{{gancho}}": "som bom sem fio enrolado 🎧",
     "{{selo_loja}}": "✅ loja oficial jbl",
