@@ -1932,3 +1932,15 @@ export function totalDeGanchos(): number {
   const epoca = Object.values(GANCHOS_DE_EPOCA).reduce((s, l) => s + l.length, 0);
   return CATEGORIAS_GANCHO.reduce((s, c) => s + c.frases.length, 0) + GANCHOS_GERAIS.length + epoca + GANCHOS_CORRE.length + GANCHOS_COMUNIDADE.length;
 }
+
+/**
+ * Fork: a referencia do perfume (vibe/dupe e perfil olfativo) que o gancho usa, em texto simples,
+ * para o comentario da IA conversar com o gancho. Mesma regra do escolherGanchoEBotao.
+ */
+export function referenciaDoPerfume(titulo: string): { vibe: string; perfil: string } {
+  const t = normalizar(titulo);
+  const tem = (palavras: string[]) => palavras.every((p) => t.includes(` ${normalizar(p).trim()}`));
+  const vibe = VIBES_PERFUME.find((v) => tem(v.palavras) && !(v.sem ?? []).some((x) => tem([x])));
+  const perfil = PERFIS_PERFUME.find((p) => tem(p.palavras));
+  return { vibe: vibe ? vibe.vibe.replace(/^vibe\s+/, "") : "", perfil: perfil?.perfil || "" };
+}

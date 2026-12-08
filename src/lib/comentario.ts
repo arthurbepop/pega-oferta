@@ -9,7 +9,9 @@ import { getDbV3 } from "./db-v3";
 import { contextoDaNota } from "./contexto-nota";
 import { classificarNichos } from "./nichos";
 import { gerarComentario, situacaoDaOferta, tomDaOferta, type DadosComentario } from "./frases";
-import { gerarComentarioIA, iaConfigurada } from "./comentario-ia";
+import { gerarComentarioIA, iaConfigurada, type ContextoIA } from "./comentario-ia";
+import { referenciaDoPerfume } from "./ganchos";
+import { escolhaDaOferta } from "./parser";
 
 interface OfertaComentario {
   id?: string;
@@ -56,6 +58,22 @@ export function comentarioDaOferta(o: OfertaComentario): string {
   }
 }
 
+/** Fork: o que a nossa base sabe da oferta, para a IA escrever no contexto (nicho, perfume, gancho). */
+function contextoParaIA(o: OfertaComentario, nichos: string): ContextoIA {
+  try {
+    const ref = referenciaDoPerfume(o.titulo);
+    const { gancho } = escolhaDaOferta({ titulo: o.titulo, preco: o.preco });
+    return {
+      nichos: nichos ? nichos.split(",").map((n) => n.trim()).filter(Boolean) : [],
+      vibe: ref.vibe,
+      perfil: ref.perfil,
+      gancho,
+    };
+  } catch {
+    return {};
+  }
+}
+
 /**
  * Fork: a IA falhou para esta oferta? Espera 15 min antes de pedir de novo. O envio tenta a mesma
  * oferta a cada 20s enquanto a trava de intervalo segura; sem isso, cada tentativa chamava o Gemini.
@@ -80,7 +98,7 @@ export async function comentarioDaOfertaAsync(o: OfertaComentario): Promise<stri
     const guardado = comentarioGuardado(o.id);
     if (guardado) return guardado;
     if (iaConfigurada() && o.id && !iaFalhouHaPouco(o.id)) {
-      const texto = await gerarComentarioIA(o.titulo, situacao, tomDaOferta(dados, situacao));
+      const texto = await gerarComentarioIA(o.titulo, situacao, tomDaOferta(dados, situacao), contextoParaIA(o, dados.nichos || ""));
       if (texto) {
         db()
           .prepare("INSERT OR REPLACE INTO comentarios_ia (oferta_id, texto, criado_em) VALUES (?, ?, ?)")

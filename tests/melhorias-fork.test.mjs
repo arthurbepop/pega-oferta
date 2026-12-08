@@ -247,7 +247,7 @@ test("IA sem chave nao chama nada; com chave valida a resposta", async () => {
     process.env.GEMINI_API_KEY = "teste";
     const resposta = (texto) => async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: texto }] } }] }), { status: 200 });
     globalThis.fetch = resposta("Placa no menor preço, hora de largar a integrada");
-    assert.equal(await gerarComentarioIA("Placa", "menor_preco", "tecnico"), "Placa no menor preço, hora de largar a integrada");
+    assert.equal(await gerarComentarioIA("Placa", "menor_preco", "tecnico"), "placa no menor preço, hora de largar a integrada");
     globalThis.fetch = resposta("Agora por R$ 1.799, corre");
     assert.equal(await gerarComentarioIA("Placa", "menor_preco", "tecnico"), null);
     globalThis.fetch = async () => new Response("erro", { status: 429 });
@@ -280,4 +280,50 @@ test("riscado e negrito do WhatsApp viram HTML do Telegram sem estragar o link",
   assert.ok(h.includes("De <s>R$ 2.799,00</s> por <b>R$ 1.649,30</b>"));
   assert.ok(h.includes("matt_word=roar_1*x&amp;a=&lt;b&gt;"));
   assert.ok(!whatsSemMarcacao(m).includes("~"));
+});
+
+// ---------- Comentario com IA: contexto da base ----------
+import { repeteGancho } from "../src/lib/comentario-ia.ts";
+import { referenciaDoPerfume } from "../src/lib/ganchos.ts";
+
+test("prompt da IA leva nicho, referencia do perfume, gancho e a voz do dois pila", () => {
+  const p = montarPrompt("Perfume Club de Nuit Intense Man 105ml", "desconto_real", "parceiro", {
+    nichos: ["perfumes"],
+    vibe: "aventus da creed",
+    perfil: "amadeirado e fresco",
+    gancho: "dupe do aventus da creed 🍍",
+  });
+  assert.match(p, /Categoria: perfumes/);
+  assert.match(p, /inspirado em aventus da creed/);
+  assert.match(p, /amadeirado e fresco/);
+  assert.match(p, /primeira linha do post já é: dupe do aventus/);
+  assert.match(p, /letra minúscula/);
+  // Sem contexto continua igual ao de antes
+  assert.doesNotMatch(montarPrompt("Placa RTX 4060", "menor_preco", "tecnico"), /Categoria:/);
+});
+
+test("comentario que repete o gancho e descartado", () => {
+  assert.equal(repeteGancho("dupe do aventus da creed pelo preço de um lanche", "dupe do aventus da creed 🍍"), true);
+  assert.equal(repeteGancho("cheiro de quem chega e todo mundo pergunta qual é", "dupe do aventus da creed 🍍"), false);
+  assert.equal(repeteGancho("qualquer coisa", ""), false);
+});
+
+test("IA com contexto: sai minusculo e descarta quando repete o gancho", async () => {
+  const original = globalThis.fetch;
+  try {
+    process.env.GEMINI_API_KEY = "teste";
+    globalThis.fetch = async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "Cheiro de quem Chega e todo mundo pergunta" }] } }] }), { status: 200 });
+    assert.equal(await gerarComentarioIA("Perfume", "desconto_real", "parceiro", { gancho: "dupe do aventus da creed" }), "cheiro de quem chega e todo mundo pergunta");
+    globalThis.fetch = async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "o dupe do aventus da creed mais barato" }] } }] }), { status: 200 });
+    assert.equal(await gerarComentarioIA("Perfume", "desconto_real", "parceiro", { gancho: "dupe do aventus da creed" }), null);
+  } finally {
+    globalThis.fetch = original;
+    delete process.env.GEMINI_API_KEY;
+  }
+});
+
+test("referencia do perfume vem da mesma base dos ganchos", () => {
+  const r = referenciaDoPerfume("Perfume Qaed Al Fursan Unlimited 90ml");
+  assert.match(r.vibe, /mancera/);
+  assert.deepEqual(referenciaDoPerfume("Mouse Logitech G203"), { vibe: "", perfil: "" });
 });
