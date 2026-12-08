@@ -1085,7 +1085,20 @@ export const GANCHOS_PERFUME: CategoriaGancho[] = [
  * Chave = mes (1 a 12). Categoria "presente" = perfumes, kits, relogios e joias.
  */
 export const GANCHOS_DE_EPOCA: Record<number, string[]> = {
-  12: ["papai noel passou mais cedo 🎅", "amigo secreto resolvido 🤫", "presente de natal sem fila no shopping 🎄", "bom pra colocar embaixo da árvore 🎄", "pra ver o bom velhinho e brindar 2027 🥂", "natal chegando, presente garantido 🎁"],
+  12: [
+    "papai noel passou mais cedo 🎅",
+    "amigo secreto resolvido 🤫",
+    "presente de natal sem fila no shopping 🎄",
+    "bom pra colocar embaixo da árvore 🎄",
+    "pra ver o bom velhinho e brindar 2027 🥂",
+    "natal chegando, presente garantido 🎁",
+    "pra chegar cheiroso na ceia 🎄",
+    "o presente que ninguém vai trocar depois 🎁",
+    "amigo secreto de respeito, sem lembrancinha 🤫",
+    "natal sem estourar o 13º 🎄",
+    "pra se dar de presente também, você merece 😌",
+    "o presente que faz sucesso na troca 🎁",
+  ],
   5: ["dia das mães resolvido 💐", "o presente que faz a mãe chorar 🥹", "mãe merece o melhor 💖"],
   6: ["dia dos namorados resolvido ❤️", "presente pro mozão 💘", "date com cheiro novo 🍷"],
   8: ["dia dos pais resolvido 👔", "o presente que o pai vai usar todo dia 🎁", "pai cheiroso é pai feliz 😄"],
@@ -1774,15 +1787,37 @@ function hash(texto: string): number {
 }
 
 /** Fork: gancho e botao da oferta, juntos (o botao combina com o gancho escolhido). */
-export function escolherGanchoEBotao(titulo: string, data: Date = new Date()): { gancho: string; botao: string } {
+/**
+ * Primeira opcao da lista, a partir de `inicio`, que nao esta em `evitar` (usada ha pouco).
+ * Se todas foram usadas, fica com a de `inicio`.
+ */
+function semRepetir(lista: string[], inicio: number, evitar?: Set<string>): string {
+  if (!evitar?.size) return lista[inicio % lista.length];
+  for (let i = 0; i < lista.length; i++) {
+    const g = lista[(inicio + i) % lista.length];
+    if (!evitar.has(g)) return g;
+  }
+  return lista[inicio % lista.length];
+}
+
+/**
+ * Fork: gancho e botao da oferta, juntos (o botao combina com o gancho escolhido).
+ * `evitar`: ganchos usados ha pouco (lib/ganchos-recentes); o sorteio pula para o proximo da lista.
+ */
+export function escolherGanchoEBotao(
+  titulo: string,
+  data: Date = new Date(),
+  evitar?: Set<string>
+): { gancho: string; botao: string } {
   const categoria = categoriaDoGancho(titulo);
   const h = hash(normalizar(titulo));
   const mes = data.getMonth() + 1;
-  // Datas de presente (natal, maes, pais, namorados): 1 em cada 4 ofertas de presente usa o gancho da epoca
+  // Datas de presente (natal, maes, pais, namorados): 1 em cada 6 ofertas de presente usa o gancho da epoca.
+  // Era 1 em 4: no grupo so de perfume, 1/4 dos posts caia numa lista curta e repetia
   const epoca = GANCHOS_DE_EPOCA[mes];
-  if (categoria && epoca?.length && PRESENTE.test(categoria.id) && h % 4 === 0) {
+  if (categoria && epoca?.length && PRESENTE.test(categoria.id) && h % 6 === 0) {
     const botoes = BOTOES_DE_EPOCA[mes] ?? BOTOES_GERAIS;
-    return { gancho: epoca[(h >>> 2) % epoca.length], botao: botoes[(h >>> 5) % botoes.length] };
+    return { gancho: semRepetir(epoca, h >>> 2, evitar), botao: botoes[(h >>> 5) % botoes.length] };
   }
   // Fork: perfume com referencia conhecida sempre ganha o gancho de "vibe"
   // Fork: perfume conhecido ganha gancho com o cheiro dele; o que tem referencia famosa
@@ -1797,11 +1832,11 @@ export function escolherGanchoEBotao(titulo: string, data: Date = new Date()): {
   ];
   if (opcoes.length) {
     const botoesP = categoria?.botoes?.length ? categoria.botoes : ["borrifar"];
-    return { gancho: opcoes[(h >>> 4) % opcoes.length], botao: botoesP[(h >>> 3) % botoesP.length] };
+    return { gancho: semRepetir(opcoes, h >>> 4, evitar), botao: botoesP[(h >>> 3) % botoesP.length] };
   }
   const ganchos = categoria ? categoria.frases : GANCHOS_GERAIS;
   const botoes = categoria?.botoes?.length ? categoria.botoes : BOTOES_GERAIS;
-  return { gancho: ganchos[h % ganchos.length], botao: botoes[(h >>> 3) % botoes.length] };
+  return { gancho: semRepetir(ganchos, h, evitar), botao: botoes[(h >>> 3) % botoes.length] };
 }
 
 /** O gancho da oferta. Mesmo titulo, mesmo gancho (no mesmo mes). */

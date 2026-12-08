@@ -91,3 +91,30 @@ test("fork: perfume com referencia famosa ganha gancho de vibe", () => {
     assert.ok(`${v.vibe} ${v.emoji}`.length <= 60);
   }
 });
+
+test("gancho nao repete o que foi usado ha pouco (papai noel 3x na manha)", async () => {
+  const { escolherGanchoEBotao, GANCHOS_DE_EPOCA } = await import("../src/lib/ganchos.ts");
+  const dez = new Date(2026, 11, 8);
+  const titulos = Array.from({ length: 300 }, (_, i) => `Perfume Feminino Teste ${i} 75ml O Boticário`);
+  const usados = new Set();
+  const repetidos = [];
+  for (const t of titulos) {
+    const { gancho } = escolherGanchoEBotao(t, dez, usados);
+    if (GANCHOS_DE_EPOCA[12].includes(gancho)) {
+      if (usados.has(gancho)) repetidos.push(gancho);
+      usados.add(gancho);
+      if (usados.size >= GANCHOS_DE_EPOCA[12].length) break;
+    }
+  }
+  assert.equal(repetidos.length, 0, `repetiu: ${repetidos.join(", ")}`);
+});
+
+test("gancho de natal sai em cerca de 1 de cada 6 perfumes (nao 1 de 4)", async () => {
+  const { escolherGancho, GANCHOS_DE_EPOCA } = await import("../src/lib/ganchos.ts");
+  const dez = new Date(2026, 11, 8);
+  let natal = 0;
+  const n = 600;
+  for (let i = 0; i < n; i++) if (GANCHOS_DE_EPOCA[12].includes(escolherGancho(`Perfume Masculino Marca${i} Eau de Parfum 100ml`, dez))) natal++;
+  const fracao = natal / n;
+  assert.ok(fracao > 0.08 && fracao < 0.25, `fracao ${fracao}`);
+});

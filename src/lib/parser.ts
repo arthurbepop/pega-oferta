@@ -12,6 +12,7 @@ import { extrairMetadadosUrl } from "./scraper-og";
 import { finalizarLinkAfiliado } from "./shopee-api";
 import { extrairPrecos, precoNoPix } from "./preco";
 import { escolherGanchoEBotao, seloLojaOficial } from "./ganchos";
+import { ganchosRecentes, registrarGancho } from "./ganchos-recentes";
 import { indiceDoTitulo } from "./titulo-oferta";
 export { seloLojaOficial };
 
@@ -197,7 +198,9 @@ export function formatarMensagemOferta(
   const tituloLimpo = limparTituloOferta(oferta.titulo) || oferta.titulo;
   const linkLimpo = limparUrlPlaceholder(oferta.url_afiliado);
 
-  const escolha = escolherGanchoEBotao(tituloLimpo);
+  // Fork: nao repete o gancho usado nas ultimas horas
+  const escolha = escolherGanchoEBotao(tituloLimpo, new Date(), ganchosRecentes());
+  registrarGancho(escolha.gancho);
   const mapa: Record<string, string> = {
     "{{titulo}}": tituloLimpo,
     "{{preco}}": oferta.preco > 0 ? formatarMoeda(oferta.preco) : "",
