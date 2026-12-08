@@ -1,7 +1,7 @@
 // Rode com: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buscasDaOferta, categoriaDoTitulo, produtoCurto, respostasDaOferta, termosDoProduto, textoDoKit } from "../src/lib/operacao-respostas-texto.ts";
+import { respostasSemOferta, buscasDaOferta, categoriaDoTitulo, produtoCurto, respostasDaOferta, termosDoProduto, textoDoKit } from "../src/lib/operacao-respostas-texto.ts";
 
 const fone = { titulo: "Fone de Ouvido JBL Tune 520BT Bluetooth Preto", preco: 199.9, desconto_pct: 40, loja: "mercadolivre", link: "https://meli.la/abc" };
 
@@ -48,4 +48,19 @@ test("kit: html do telegram, respostas em code, quebra em mensagens de ate 3800"
   assert.match(tudo, /<code>[^<]*\(link de afiliado\)<\/code>/);
   assert.ok(tudo.includes("&lt;b&gt;"), "escapa html do titulo");
   assert.match(tudo, /<a href="https:\/\/x\.com\/search\?q=/);
+});
+
+test("respostas sem oferta: sem link, chamam para seguir, variam e aparecem no kit", () => {
+  const a = respostasSemOferta(0);
+  assert.equal(a.length, 2);
+  assert.notEqual(a[0], a[1]);
+  for (const t of a) {
+    assert.ok(!t.includes("http"));
+    assert.match(t, /segue|perfil|página|aqui/);
+    assert.ok(!t.includes("—"));
+  }
+  assert.notDeepEqual(respostasSemOferta(0), respostasSemOferta(1));
+  const kit = textoDoKit([fone], "19h", 0).join("\n");
+  assert.match(kit, /pediu algo que não saiu hoje\?/);
+  assert.ok(kit.includes(`<code>${a[0]}</code>`));
 });

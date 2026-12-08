@@ -135,6 +135,23 @@ export function respostasDaOferta(o: ItemKit, semente = 0): { comLink: string; s
   };
 }
 
+/**
+ * Respostas para quando o post pede algo que nao saiu hoje: sem link, chamando para seguir a pagina.
+ * Sem link nao sofre penalidade no X e transforma quem pediu em seguidor.
+ */
+const SEM_OFERTA = [
+  "ainda não vi um com preço bom de verdade hoje, mas tô de olho. me segue que eu posto assim que cair 👀",
+  "esse tipo de produto eu acompanho todo dia. quando baixar de verdade sai aqui no perfil, ativa o sininho 🔔",
+  "hoje não apareceu nada que valha, mas quase toda semana aparece. fica ligado aqui na página que logo sai",
+  "segura a compra uns dias: tô monitorando o preço e posto aqui assim que aparecer uma boa",
+];
+
+/** Duas respostas "fica ligado" para a rodada, variando entre rodadas. */
+export function respostasSemOferta(semente = 0): string[] {
+  const i = Math.abs(semente) % SEM_OFERTA.length;
+  return [SEM_OFERTA[i], SEM_OFERTA[(i + 2) % SEM_OFERTA.length]];
+}
+
 function escapar(t: string): string {
   return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
@@ -161,6 +178,12 @@ export function textoDoKit(itens: ItemKit[], hora: string, semente = 0): string[
       `sem link:\n<code>${escapar(r.semLink)}</code>`
     );
   });
+  blocos.push(
+    `🕐 <b>pediu algo que não saiu hoje?</b> responde sem link e chama pra seguir:\n` +
+      respostasSemOferta(semente)
+        .map((t) => `<code>${escapar(t)}</code>`)
+        .join("\n")
+  );
   // Telegram aceita ate 4096 caracteres por mensagem: quebra em blocos inteiros
   const mensagens: string[] = [];
   let atual = topo;
