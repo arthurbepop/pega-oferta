@@ -8,6 +8,9 @@ import { registrarCupomAutomatico } from "@/lib/scraper-og";
 import { registrarPrecoHistorico } from "@/lib/db-v3";
 import { autenticarApiV1 } from "@/lib/api-tokens";
 import { linkBateComTitulo } from "@/lib/titulo-oferta";
+import { inicioDoDiaISO } from "@/lib/disparador";
+import { notaOferta, type DadosNota } from "@/lib/nota-oferta";
+import { contextoDaNota } from "@/lib/contexto-nota";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +19,26 @@ export async function GET(req: Request) {
     return NextResponse.json({ erro: "Token de API invalido ou ausente. Envie Authorization: Bearer po_live_..." }, { status: 401 });
   }
   const db = getDbV4();
+  // Fork: ?melhores=N -> as N melhores (pela nota) que foram postadas hoje em algum grupo/canal.
+  // Feito para agentes (ex.: roteirista de video no OpenBot).
+  const melhores = Number(new URL(req.url).searchParams.get("melhores")) || 0;
+  if (melhores > 0) {
+    const linhas = db
+      .prepare(
+        `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.desconto_pct, o.cupom, o.imagem_url, o.url_afiliado,
+                o.nichos, o.hash_dedup, o.criado_em, COUNT(DISTINCT e.destino) AS destinos, MIN(e.criado_em) AS postada_em
+         FROM envios e JOIN ofertas o ON o.id = e.oferta_id
+         WHERE e.status = 'enviado' AND e.criado_em >= ? AND o.status != 'descartada'
+         GROUP BY o.id`
+      )
+      .all(inicioDoDiaISO()) as unknown as Array<DadosNota & { id: string; nichos: string | null; hash_dedup: string; criado_em: string }>;
+    const ofertas = linhas
+      .map((o) => ({ ...o, nota: notaOferta(o, contextoDaNota(o)).nota }))
+      .sort((a, b) => b.nota - a.nota)
+      .slice(0, Math.min(20, melhores))
+      .map(({ hash_dedup: _h, ...o }) => o);
+    return NextResponse.json({ ofertas });
+  }
   const ofertas = db.prepare("SELECT * FROM ofertas ORDER BY criado_em DESC LIMIT 50").all();
   return NextResponse.json({ ofertas });
 }
