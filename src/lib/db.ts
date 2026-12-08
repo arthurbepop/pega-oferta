@@ -86,7 +86,10 @@ export interface Envio {
 
 export interface ConfigOperacao {
   modo_teste: boolean;
+  /** Limite do dia dos grupos de WhatsApp (protege o numero de banimento). */
   limite_diario: number;
+  /** Fork: limite do dia do Telegram, separado do WhatsApp. O X segue as regras das redes. */
+  limite_telegram: number;
   intervalo_segundos: number;
   janela_dedup_horas: number;
   expirar_ofertas_horas: number;
@@ -102,6 +105,7 @@ export interface ConfigOperacao {
 const DEFAULT_CONFIG: ConfigOperacao = {
   modo_teste: false,
   limite_diario: 80,
+  limite_telegram: 60,
   intervalo_segundos: 45,
   janela_dedup_horas: 24,
   expirar_ofertas_horas: 24,
@@ -254,6 +258,7 @@ export function getConfigOperacao(): ConfigOperacao {
   return {
     modo_teste: map.has("modo_teste") ? map.get("modo_teste") === "true" : DEFAULT_CONFIG.modo_teste,
     limite_diario: numeroSalvo(map.get("limite_diario"), DEFAULT_CONFIG.limite_diario),
+    limite_telegram: numeroSalvo(map.get("limite_telegram"), DEFAULT_CONFIG.limite_telegram),
     intervalo_segundos: numeroSalvo(map.get("intervalo_segundos"), DEFAULT_CONFIG.intervalo_segundos),
     janela_dedup_horas: numeroSalvo(map.get("janela_dedup_horas"), DEFAULT_CONFIG.janela_dedup_horas),
     expirar_ofertas_horas: numeroSalvo(map.get("expirar_ofertas_horas"), DEFAULT_CONFIG.expirar_ofertas_horas),
@@ -291,6 +296,7 @@ export function salvarConfigOperacao(parcial: Partial<ConfigOperacao>): ConfigOp
   const proximo: ConfigOperacao = {
     modo_teste: p.modo_teste === undefined ? atual.modo_teste : p.modo_teste === true || p.modo_teste === "true",
     limite_diario: numeroNaFaixa(p.limite_diario, atual.limite_diario, 0, 100_000),
+    limite_telegram: numeroNaFaixa(p.limite_telegram, atual.limite_telegram, 0, 100_000),
     intervalo_segundos: numeroNaFaixa(p.intervalo_segundos, atual.intervalo_segundos, 0, 86_400),
     janela_dedup_horas: numeroNaFaixa(p.janela_dedup_horas, atual.janela_dedup_horas, 0, 24 * 90),
     expirar_ofertas_horas: numeroNaFaixa(p.expirar_ofertas_horas, atual.expirar_ofertas_horas, 0, 24 * 90),

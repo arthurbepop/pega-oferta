@@ -23,6 +23,7 @@ import {
 interface ConfigOperacao {
   modo_teste: boolean;
   limite_diario: number;
+  limite_telegram: number;
   intervalo_segundos: number;
   janela_dedup_horas: number;
   expirar_ofertas_horas: number;
@@ -733,13 +734,23 @@ export default function FilaPage() {
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-tinta-2">Limite diario</label>
+                <label className="mb-1 block text-xs font-semibold text-tinta-2">Limite diario (WhatsApp)</label>
                 <input
                   type="number"
                   value={config.limite_diario}
                   onChange={(e) => setConfig({ ...config, limite_diario: Number(e.target.value) })}
                   className="campo"
                 />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-tinta-2">Limite diario (Telegram)</label>
+                <input
+                  type="number"
+                  value={config.limite_telegram ?? 60}
+                  onChange={(e) => setConfig({ ...config, limite_telegram: Number(e.target.value) })}
+                  className="campo"
+                />
+                <p className="mt-1 text-[11px] text-tinta-3">O X segue as regras em Redes.</p>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-tinta-2">Intervalo (seg)</label>

@@ -4,6 +4,7 @@ import {
   getConfigOperacao,
   getDb,
   gerarId,
+  type ConfigOperacao,
   type Conexao,
   type Marca,
   type Oferta,
@@ -100,19 +101,47 @@ export function dentroDaJanela(inicio: string, fim: string): boolean {
   return ini < fi ? atual >= ini && atual < fi : atual >= ini || atual < fi;
 }
 
-function contarEnviosHoje(): number {
+/**
+ * Fork: cada canal tem o seu limite e o seu intervalo. Antes era um teto so para tudo
+ * (80 por dia): o X e o Telegram tiravam vaga dos grupos de WhatsApp e vice-versa.
+ * - WhatsApp: limite_diario + intervalo_segundos (anti-ban)
+ * - Telegram: limite_telegram + intervalo_segundos
+ * - X e outras redes (Buffer): sem trava aqui; seguem as regras das redes (posts por dia, horario)
+ */
+export type CanalDoLimite = "whatsapp_baileys" | "telegram" | "buffer";
+
+export function canalDoDestino(destino: string): CanalDoLimite {
+  if (destino.startsWith("buffer:")) return "buffer";
+  if (destino.startsWith("telegram:")) return "telegram";
+  return "whatsapp_baileys";
+}
+
+function contarEnviosHoje(canal?: CanalDoLimite): number {
+  const filtro = canal ? " AND canal = ?" : "";
+  const args: string[] = [inicioDoDiaISO()];
+  if (canal) args.push(canal);
   const row = getDb()
-    .prepare("SELECT COUNT(*) as total FROM envios WHERE status IN ('enviado', 'simulado') AND criado_em >= ?")
-    .get(inicioDoDiaISO()) as { total: number };
+    .prepare(`SELECT COUNT(*) as total FROM envios WHERE status IN ('enviado', 'simulado') AND criado_em >= ?${filtro}`)
+    .get(...args) as { total: number };
   return row.total;
 }
 
-/** Segundos que ainda faltam para respeitar o intervalo minimo entre envios (0 = pode enviar). */
-function segundosParaProximoEnvio(intervaloSeg: number): number {
-  if (!(intervaloSeg > 0)) return 0;
+function limiteDoCanal(cfg: ConfigOperacao, canal: CanalDoLimite): number {
+  if (canal === "buffer") return Number.POSITIVE_INFINITY;
+  return canal === "telegram" ? cfg.limite_telegram : cfg.limite_diario;
+}
+
+/** Vagas que ainda restam hoje no canal. */
+function vagasDoCanal(cfg: ConfigOperacao, canal: CanalDoLimite): number {
+  return Math.max(0, limiteDoCanal(cfg, canal) - contarEnviosHoje(canal));
+}
+
+/** Segundos que ainda faltam para respeitar o intervalo minimo entre envios do canal (0 = pode enviar). */
+function segundosParaProximoEnvio(intervaloSeg: number, canal: CanalDoLimite = "whatsapp_baileys"): number {
+  if (!(intervaloSeg > 0) || canal === "buffer") return 0;
   const row = getDb()
-    .prepare("SELECT MAX(criado_em) as ultimo FROM envios WHERE status IN ('enviado', 'simulado')")
-    .get() as { ultimo: string | null };
+    .prepare("SELECT MAX(criado_em) as ultimo FROM envios WHERE status IN ('enviado', 'simulado') AND canal = ?")
+    .get(canal) as { ultimo: string | null };
   const ultimo = row?.ultimo ? Date.parse(row.ultimo) : 0;
   if (!ultimo) return 0;
   const falta = intervaloSeg * 1000 - (Date.now() - ultimo);
@@ -402,7 +431,7 @@ export async function dispararOferta(
 }
 
 /** Trava anti-ban (limite diario + janela de horario + intervalo entre envios). Devolve o bloqueio ou null. */
-export function checarTravas(ofertaId: string, mensagem: string): ResultadoDisparo | null {
+export function checarTravas(ofertaId: string, mensagem: string, destinos?: string[]): ResultadoDisparo | null {
   const db = getDb();
   const cfg = getConfigOperacao();
   const bloquear = (destino: string, detalhe: string): ResultadoDisparo => {
@@ -411,13 +440,16 @@ export function checarTravas(ofertaId: string, mensagem: string): ResultadoDispa
     ).run(gerarId("env"), ofertaId, destino, detalhe, mensagem, new Date().toISOString());
     return { ok: false, status: "bloqueado", detalhe, mensagem, enviosCriados: 1 };
   };
-  if (contarEnviosHoje() >= cfg.limite_diario) {
-    return bloquear("limite", `Limite diario de ${cfg.limite_diario} envios atingido.`);
+  // Sem destinos (disparo pelas conexoes) vale o limite do WhatsApp
+  const canais = Array.from(new Set((destinos?.length ? destinos : [""]).map(canalDoDestino)));
+  if (canais.every((c) => vagasDoCanal(cfg, c) <= 0)) {
+    const limite = canais.includes("telegram") && !canais.includes("whatsapp_baileys") ? cfg.limite_telegram : cfg.limite_diario;
+    return bloquear("limite", `Limite diario de ${limite} envios atingido.`);
   }
   if (!dentroDaJanela(cfg.horario_inicio, cfg.horario_fim)) {
     return bloquear("horario", `Fora da janela de envio (${cfg.horario_inicio}–${cfg.horario_fim}).`);
   }
-  const falta = segundosParaProximoEnvio(cfg.intervalo_segundos);
+  const falta = Math.min(...canais.map((c) => segundosParaProximoEnvio(cfg.intervalo_segundos, c)));
   if (falta > 0) {
     // Nao grava no historico: o relogio tenta de novo sozinho e isso encheria o log.
     return {
@@ -488,26 +520,32 @@ export async function dispararOfertaEmGrupos(
   }
 
   if (!opcoes.ignorarTravas) {
-    const bloqueio = checarTravas(oferta.id, mensagem);
+    const bloqueio = checarTravas(oferta.id, mensagem, destinos);
     if (bloqueio) return { ...base, ok: false, status: "bloqueado", detalhe: bloqueio.detalhe, enviados: 0, resultados: [] };
   }
 
   const agora = Date.now();
   const resultados: ResultadoDisparoGrupos["resultados"] = [];
-  // Com as travas ligadas, um disparo pra varios grupos nao passa do limite do dia.
-  const vagas = opcoes.ignorarTravas
-    ? destinos.length
-    : Math.max(0, getConfigOperacao().limite_diario - contarEnviosHoje());
+  // Com as travas ligadas, um disparo pra varios grupos nao passa do limite do dia (de cada canal).
+  const cfgTravas = getConfigOperacao();
+  const vagas = new Map<CanalDoLimite, number>();
+  const usadosNoCanal = new Map<CanalDoLimite, number>();
   let usados = 0;
-  const modoTeste = getConfigOperacao().modo_teste;
+  const modoTeste = cfgTravas.modo_teste;
   for (const destino of destinos) {
-    if (usados >= vagas) {
+    const canal = canalDoDestino(destino);
+    const contar = () => {
+      usados++;
+      usadosNoCanal.set(canal, (usadosNoCanal.get(canal) ?? 0) + 1);
+    };
+    if (!vagas.has(canal)) vagas.set(canal, opcoes.ignorarTravas ? Number.POSITIVE_INFINITY : vagasDoCanal(cfgTravas, canal));
+    if ((usadosNoCanal.get(canal) ?? 0) >= (vagas.get(canal) ?? 0)) {
       resultados.push({ destino, ok: false, erro: "Limite diario de envios atingido." });
       continue;
     }
-    // Com as travas ligadas, o intervalo entre envios vale entre um grupo e outro tambem
-    if (!opcoes.ignorarTravas && !opcoes.juntos && usados > 0) {
-      const falta = segundosParaProximoEnvio(getConfigOperacao().intervalo_segundos);
+    // Com as travas ligadas, o intervalo entre envios vale entre um grupo e outro do mesmo canal
+    if (!opcoes.ignorarTravas && !opcoes.juntos && (usadosNoCanal.get(canal) ?? 0) > 0) {
+      const falta = segundosParaProximoEnvio(cfgTravas.intervalo_segundos, canal);
       if (falta > 0) {
         resultados.push({ destino, ok: false, erro: `Intervalo entre envios: tente esse grupo daqui a ${falta}s.` });
         continue;
@@ -543,7 +581,7 @@ export async function dispararOfertaEmGrupos(
         mensagemCanal,
         new Date().toISOString()
       );
-      usados++;
+      contar();
       resultados.push({ destino, ok: true });
       continue;
     }
@@ -564,7 +602,7 @@ export async function dispararOfertaEmGrupos(
       const r = conexao
         ? await enviarParaConexao(conexao, mensagemTg, oferta.imagem_url || "", achadoTg?.arte)
         : { ok: false, detalhe: "Conexão do Telegram não encontrada. Confira em Conexões." };
-      if (r.ok) usados++;
+      if (r.ok) contar();
       else enviosGrupoRecentes.delete(chave);
       resultados.push({ destino, ok: r.ok, erro: r.ok ? undefined : r.detalhe });
       db.prepare(
@@ -576,7 +614,7 @@ export async function dispararOfertaEmGrupos(
     if (viaBuffer) {
       const rede = (db.prepare("SELECT instancia FROM grupos_auto WHERE jid = ?").get(destino) as { instancia: string } | undefined)?.instancia || "";
       const r = await publicarOfertaNoBuffer(destino.slice(PREFIXO_BUFFER.length), rede, ofertaCanal, mensagemCanal);
-      if (r.ok) usados++;
+      if (r.ok) contar();
       else enviosGrupoRecentes.delete(chave);
       resultados.push({ destino, ok: r.ok, erro: r.ok ? undefined : r.detalhe });
       db.prepare(
@@ -607,7 +645,7 @@ export async function dispararOfertaEmGrupos(
       });
       const d = (await res.json().catch(() => ({}))) as { ok?: boolean; erro?: string };
       const ok = Boolean(res.ok && d.ok);
-      if (ok) usados++;
+      if (ok) contar();
       resultados.push({ destino, ok, erro: d.erro });
       db.prepare(
         "INSERT INTO envios (id, oferta_id, conexao_id, canal, destino, status, detalhe, mensagem, criado_em) VALUES (?, ?, NULL, 'whatsapp_baileys', ?, ?, ?, ?, ?)"
