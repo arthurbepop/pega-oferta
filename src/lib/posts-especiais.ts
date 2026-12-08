@@ -11,6 +11,7 @@ import { cabecalhosWhatsapp } from "./segredo-interno";
 import { notaOferta, type DadosNota } from "./nota-oferta";
 import { contextoDaNota } from "./contexto-nota";
 import { linkDaMensagem, textoConvite, textoCorreDoDia, type ItemCorre } from "./posts-especiais-texto";
+import { getDbGrupos } from "./grupos";
 import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
@@ -152,7 +153,8 @@ export async function linkDeConvite(d: Destino): Promise<string> {
 
 /** As melhores ofertas que este destino recebeu hoje, com o link que foi postado nele. */
 export function melhoresDoDia(jid: string, quantidade = 3): ItemCorre[] {
-  const linhas = getDb()
+  // getDbGrupos garante a coluna ofertas.nichos (criada pelo modulo de grupos)
+  const linhas = getDbGrupos()
     .prepare(
       `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.desconto_pct, o.cupom, o.imagem_url, o.nichos, o.hash_dedup,
               o.criado_em, MAX(e.mensagem) AS mensagem

@@ -22,6 +22,14 @@ interface ConfigAchado {
   links: Record<string, string>;
 }
 
+interface ConfigOperacaoX {
+  ligado: boolean;
+  horarios: string[];
+  quantidade: number;
+  nome_chat: string;
+  vinculado: boolean;
+}
+
 interface ConfigCupons {
   ligado: boolean;
   aviso_ligado: boolean;
@@ -68,6 +76,7 @@ export default function PostsEspeciais() {
   const [destinos, setDestinos] = useState<Destino[]>([]);
   const [achado, setAchado] = useState<ConfigAchado | null>(null);
   const [cupons, setCupons] = useState<ConfigCupons | null>(null);
+  const [operacao, setOperacao] = useState<ConfigOperacaoX | null>(null);
   const [cuponsAuto, setCuponsAuto] = useState<string[]>([]);
   const [cuponsVistos, setCuponsVistos] = useState<CupomVisto[]>([]);
   const [previa, setPrevia] = useState<{ jid: string; url: string } | null>(null);
@@ -79,9 +88,11 @@ export default function PostsEspeciais() {
     destinos: Destino[];
     achado?: ConfigAchado;
     cupons?: { config: ConfigCupons; destinos_auto: string[]; recentes: CupomVisto[] };
+    operacao?: ConfigOperacaoX;
     erro?: string;
   }) => {
     if (d.config) setConfig(d.config);
+    if (d.operacao) setOperacao(d.operacao);
     if (d.cupons) {
       setCupons(d.cupons.config);
       setCuponsAuto(d.cupons.destinos_auto);
@@ -115,6 +126,7 @@ export default function PostsEspeciais() {
   const mudar = (parcial: Partial<Config>) => setConfig({ ...config, ...parcial });
   const mudarAchado = (parcial: Partial<ConfigAchado>) => achado && setAchado({ ...achado, ...parcial });
   const mudarCupons = (parcial: Partial<ConfigCupons>) => cupons && setCupons({ ...cupons, ...parcial });
+  const mudarOperacao = (parcial: Partial<ConfigOperacaoX>) => operacao && setOperacao({ ...operacao, ...parcial });
   const destinosCupom = cupons?.destinos.length ? cupons.destinos : cuponsAuto;
 
   return (
@@ -122,7 +134,7 @@ export default function PostsEspeciais() {
       <PageHeader
         subtitulo="Posts que fazem o grupo crescer: o resumo das melhores do dia, um convite por semana, a arte de achado absurdo e os cupons automáticos. Saem sozinhos nos grupos do WhatsApp e no Telegram ligados na esteira."
         acoes={
-          <button type="button" className={botaoForte} disabled={ocupado} onClick={() => enviar({ config, achado, cupons }, "Salvo.")}>
+          <button type="button" className={botaoForte} disabled={ocupado} onClick={() => enviar({ config, achado, cupons, operacao: operacao ? { ligado: operacao.ligado, horarios: operacao.horarios, quantidade: operacao.quantidade } : undefined }, "Salvo.")}>
             Salvar
           </button>
         }
@@ -197,6 +209,48 @@ export default function PostsEspeciais() {
             , no máximo
             <input type="number" min={1} max={10} className={`${campo} w-16`} value={achado.max_dia} onChange={(e) => mudarAchado({ max_dia: Number(e.target.value) })} />
             por grupo por dia
+          </div>
+        </section>
+      )}
+
+      {operacao && (
+        <section className="caixa space-y-3 p-4">
+          <label className="flex items-center gap-2 font-semibold text-tinta">
+            <input type="checkbox" checked={operacao.ligado} onChange={(e) => mudarOperacao({ ligado: e.target.checked })} />
+            🎯 operação respostas no X
+          </label>
+          <p className="text-sm text-tinta-2">
+            Nos horários abaixo, o bot te manda no Telegram (conversa privada com ele) as melhores ofertas do dia, buscas prontas no X de quem está pedindo
+            indicação e duas respostas para copiar. Você responde à mão: resposta automática em post dos outros é contra as regras do X.
+          </p>
+          <div className="flex flex-wrap items-center gap-2 text-sm text-tinta-2">
+            horários
+            {[0, 1, 2].map((i) => (
+              <input
+                key={i}
+                type="time"
+                className={campo}
+                value={operacao.horarios[i] || ""}
+                onChange={(e) => {
+                  const h = [...operacao.horarios];
+                  h[i] = e.target.value;
+                  mudarOperacao({ horarios: h.filter(Boolean) });
+                }}
+              />
+            ))}
+            · ofertas por kit
+            <input type="number" min={2} max={6} className={`${campo} w-16`} value={operacao.quantidade} onChange={(e) => mudarOperacao({ quantidade: Number(e.target.value) })} />
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <span className="text-tinta-2">
+              {operacao.vinculado ? `✅ Telegram vinculado${operacao.nome_chat ? ` (${operacao.nome_chat})` : ""}` : "Telegram ainda não vinculado: mande /start para o bot do dois pila (ele se vincula sozinho em até 1 minuto)"}
+            </span>
+            <button type="button" className={botao} disabled={ocupado} onClick={() => enviar({ vincular: true }, "Telegram vinculado.")}>
+              vincular Telegram
+            </button>
+            <button type="button" className={botao} disabled={ocupado || !operacao.vinculado} onClick={() => enviar({ mandar_kit: true }, "Kit enviado no Telegram.")}>
+              mandar kit agora
+            </button>
           </div>
         </section>
       )}

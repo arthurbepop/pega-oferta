@@ -10,6 +10,7 @@ import {
   type TipoPost,
 } from "@/lib/posts-especiais";
 import { conviteDaArte, lerConfigAchado, salvarConfigAchado, type ConfigAchado } from "@/lib/achado";
+import { lerConfigOperacao, mandarKit, salvarConfigOperacao, vincularTelegram, type ConfigOperacao } from "@/lib/operacao-respostas";
 import { cuponsRecentes, destinosDeCupom, lerConfigCuponsAuto, salvarConfigCuponsAuto, type ConfigCuponsAuto } from "@/lib/cupons-auto";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +39,9 @@ async function estado() {
       detalhe: c.detalhe,
     })),
   };
-  return { config, destinos, achado: lerConfigAchado(), cupons };
+  const { feitos: _f, chat_id, ...op } = lerConfigOperacao();
+  const operacao = { ...op, vinculado: Boolean(chat_id) };
+  return { config, destinos, achado: lerConfigAchado(), cupons, operacao };
 }
 
 export async function GET() {
@@ -50,11 +53,23 @@ export async function POST(req: Request) {
     config?: Parameters<typeof salvarConfigPostsEspeciais>[0];
     achado?: Partial<ConfigAchado>;
     cupons?: Partial<ConfigCuponsAuto>;
+    operacao?: Partial<ConfigOperacao>;
+    vincular?: boolean;
+    mandar_kit?: boolean;
     enviar?: { tipo: TipoPost; jid: string };
   };
   if (b.config) salvarConfigPostsEspeciais(b.config);
   if (b.achado) salvarConfigAchado(b.achado);
   if (b.cupons) salvarConfigCuponsAuto(b.cupons);
+  if (b.operacao) salvarConfigOperacao(b.operacao);
+  if (b.vincular) {
+    const r = await vincularTelegram();
+    if (!r.ok) return NextResponse.json({ erro: r.detalhe }, { status: 422 });
+  }
+  if (b.mandar_kit) {
+    const r = await mandarKit();
+    if (!r.ok) return NextResponse.json({ erro: r.detalhe }, { status: 422 });
+  }
   if (b.enviar) {
     const d = destinosDosPosts().find((x) => x.jid === b.enviar!.jid);
     if (!d) return NextResponse.json({ erro: "Destino não encontrado." }, { status: 404 });

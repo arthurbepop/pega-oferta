@@ -9,6 +9,7 @@ import { registrarPrecoHistorico } from "@/lib/db-v3";
 import { autenticarApiV1 } from "@/lib/api-tokens";
 import { linkBateComTitulo } from "@/lib/titulo-oferta";
 import { receberPostDeCupom } from "@/lib/cupons-auto";
+import { getDbGrupos } from "@/lib/grupos";
 import { inicioDoDiaISO } from "@/lib/disparador";
 import { notaOferta, type DadosNota } from "@/lib/nota-oferta";
 import { contextoDaNota } from "@/lib/contexto-nota";
@@ -24,7 +25,8 @@ export async function GET(req: Request) {
   // Feito para agentes (ex.: roteirista de video no OpenBot).
   const melhores = Number(new URL(req.url).searchParams.get("melhores")) || 0;
   if (melhores > 0) {
-    const linhas = db
+    // getDbGrupos garante a coluna ofertas.nichos (criada pelo modulo de grupos)
+    const linhas = getDbGrupos()
       .prepare(
         `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.desconto_pct, o.cupom, o.imagem_url, o.url_afiliado,
                 o.nichos, o.hash_dedup, o.criado_em, COUNT(DISTINCT e.destino) AS destinos, MIN(e.criado_em) AS postada_em

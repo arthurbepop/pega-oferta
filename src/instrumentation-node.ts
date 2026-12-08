@@ -3,6 +3,7 @@ import { getDbGrupos, rodadaDeEnvios } from "./lib/grupos";
 import { religarLinksSemLoja } from "./lib/religar-links";
 import { tickPostsEspeciais } from "./lib/posts-especiais";
 import { tickCuponsAuto } from "./lib/cupons-auto";
+import { tickOperacaoRespostas } from "./lib/operacao-respostas";
 
 // Prepara grupos/nichos e liga as fontes por nicho na primeira vez
 try {
@@ -54,6 +55,11 @@ if (!g.__postsTimer) {
     tickCuponsAuto()
       .then((notas) => {
         if (notas.length) console.log(`[cupons] ${notas.join(" | ")}`);
+      })
+      .catch(() => {});
+    tickOperacaoRespostas()
+      .then((notas) => {
+        if (notas.length) console.log(`[operacao-respostas] ${notas.join(" | ")}`);
       })
       .catch(() => {});
   }, 60_000);
