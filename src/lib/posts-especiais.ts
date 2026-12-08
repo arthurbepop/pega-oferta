@@ -11,6 +11,9 @@ import { cabecalhosWhatsapp } from "./segredo-interno";
 import { notaOferta, type DadosNota } from "./nota-oferta";
 import { contextoDaNota } from "./contexto-nota";
 import { linkDaMensagem, textoConvite, textoCorreDoDia, type ItemCorre } from "./posts-especiais-texto";
+import fs from "node:fs";
+import path from "node:path";
+import sharp from "sharp";
 
 const WA_URL = (process.env.WHATSAPP_URL || "http://127.0.0.1:4320").replace(/\/+$/, "");
 const FUSO = process.env.PEGA_FUSO || "America/Sao_Paulo";
@@ -207,6 +210,54 @@ export async function enviarTexto(d: Destino, texto: string, imagem?: Buffer): P
   }
 }
 
+let imagemConvite: Buffer | null | undefined;
+
+/**
+ * Imagem do convite semanal: o sticker "dois pila" (maozinha fazendo dois) no papel pontilhado
+ * da marca, 1080x1080. null se o sticker faltar (o convite sai so com texto).
+ */
+export async function imagemDoConvite(): Promise<Buffer | null> {
+  if (imagemConvite !== undefined) return imagemConvite;
+  try {
+    const sticker = fs.readFileSync(path.join(process.cwd(), "public", "marca", "stickers", "maozinha-dois.png"));
+    const pontos = Array.from({ length: 27 * 27 }, (_, i) => {
+      const x = 20 + (i % 27) * 40;
+      const y = 20 + Math.floor(i / 27) * 40;
+      return `<circle cx="${x}" cy="${y}" r="2.4" fill="#111827" fill-opacity="0.13"/>`;
+    }).join("");
+    const fundo = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080"><rect width="1080" height="1080" fill="#f8f6f0"/>${pontos}</svg>`);
+    // 40px de folga transparente em volta: a sombra desfocada nao corta na borda da imagem
+    const meio = await sharp(sticker)
+      .resize(720, 720, { fit: "inside" })
+      .extend({ top: 40, bottom: 40, left: 40, right: 40, background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .png()
+      .toBuffer();
+    const { width = 720, height = 720 } = await sharp(meio).metadata();
+    // Sombra leve do manual (sombra-leve): o contorno branco do adesivo some no papel sem ela
+    const sombra = await sharp(meio)
+      .extractChannel("alpha")
+      .toColourspace("b-w")
+      .linear(0.3, 0)
+      .blur(10)
+      .toBuffer()
+      .then((alfa) =>
+        sharp({ create: { width, height, channels: 3, background: "#111827" } }).joinChannel(alfa).png().toBuffer()
+      );
+    const x = Math.round((1080 - width) / 2);
+    const y = Math.round((1080 - height) / 2);
+    imagemConvite = await sharp(fundo)
+      .composite([
+        { input: sombra, left: x, top: y + 8 },
+        { input: meio, left: x, top: y },
+      ])
+      .jpeg({ quality: 92, chromaSubsampling: "4:4:4" })
+      .toBuffer();
+  } catch {
+    imagemConvite = null;
+  }
+  return imagemConvite;
+}
+
 let rodando = false;
 
 /** Chamado a cada minuto: posta o que venceu agora e ainda nao saiu hoje. */
@@ -236,7 +287,7 @@ export async function tickPostsEspeciais(): Promise<string[]> {
           notas.push(`${tipo} ${d.nome}: pulado (${motivo})`);
           continue;
         }
-        const r = await enviarTexto(d, texto);
+        const r = await enviarTexto(d, texto, tipo === "convite" ? (await imagemDoConvite()) || undefined : undefined);
         notas.push(`${tipo} ${d.nome}: ${r.ok ? "ok" : r.detalhe}`);
       }
     }

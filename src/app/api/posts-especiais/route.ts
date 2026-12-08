@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   destinosDosPosts,
   enviarTexto,
+  imagemDoConvite,
   lerConfigPostsEspeciais,
   linkDeConvite,
   salvarConfigPostsEspeciais,
@@ -59,7 +60,8 @@ export async function POST(req: Request) {
     if (!d) return NextResponse.json({ erro: "Destino não encontrado." }, { status: 404 });
     const { texto, motivo } = await textoDoPost(b.enviar.tipo, d);
     if (!texto) return NextResponse.json({ erro: `Nada para postar: ${motivo}.` }, { status: 422 });
-    const r = await enviarTexto(d, texto);
+    const imagem = b.enviar.tipo === "convite" ? (await imagemDoConvite()) || undefined : undefined;
+    const r = await enviarTexto(d, texto, imagem);
     if (!r.ok) return NextResponse.json({ erro: r.detalhe }, { status: 502 });
   }
   return NextResponse.json(await estado());
