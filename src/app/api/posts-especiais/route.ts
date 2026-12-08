@@ -5,6 +5,8 @@ import {
   imagemDoConvite,
   lerConfigPostsEspeciais,
   linkDeConvite,
+  previaCorreX,
+  publicarCorreX,
   salvarConfigPostsEspeciais,
   textoDoPost,
   type TipoPost,
@@ -41,7 +43,8 @@ async function estado() {
   };
   const { feitos: _f, chat_id, ...op } = lerConfigOperacao();
   const operacao = { ...op, vinculado: Boolean(chat_id) };
-  return { config, destinos, achado: lerConfigAchado(), cupons, operacao };
+  const corre_x = previaCorreX();
+  return { config, destinos, achado: lerConfigAchado(), cupons, operacao, corre_x };
 }
 
 export async function GET() {
@@ -56,6 +59,7 @@ export async function POST(req: Request) {
     operacao?: Partial<ConfigOperacao>;
     vincular?: boolean;
     mandar_kit?: boolean;
+    enviar_corre_x?: boolean;
     enviar?: { tipo: TipoPost; jid: string };
   };
   if (b.config) salvarConfigPostsEspeciais(b.config);
@@ -64,6 +68,10 @@ export async function POST(req: Request) {
   if (b.operacao) salvarConfigOperacao(b.operacao);
   if (b.vincular) {
     const r = await vincularTelegram();
+    if (!r.ok) return NextResponse.json({ erro: r.detalhe }, { status: 422 });
+  }
+  if (b.enviar_corre_x) {
+    const r = await publicarCorreX();
     if (!r.ok) return NextResponse.json({ erro: r.detalhe }, { status: 422 });
   }
   if (b.mandar_kit) {

@@ -47,3 +47,21 @@ test("convite varia por semana e termina com o link", () => {
   assert.ok(a.endsWith("\nhttps://t.me/doispila"));
   assert.match(a, /^📣 \*/);
 });
+
+test("corre do dia no X: post sem link cabe em 280 e cada oferta vira resposta com link", async () => {
+  const { textoCorreDoDiaX, pesoX } = await import("../src/lib/posts-especiais-texto.ts");
+  const itens = [
+    { titulo: "Smartphone Motorola Moto G86 512GB 8GB RAM+12GB Ram Boost, Tela 1.5K pOLED, 50MP Sony", preco: 1609, desconto_pct: 37, link: "https://amzn.to/a" },
+    { titulo: "Caixa De Som JBL Partybox 120 Com 160W RMS Bluetooth", preco: 1545, desconto_pct: 32, link: "https://meli.la/b" },
+    { titulo: "Perfume Banderas The Secret EDT 200ml", preco: 187, desconto_pct: 49, link: "https://meli.la/c" },
+    { titulo: "Conjunto Fitness Roupa Academia Legging Zero Transparência Biocompatível", preco: 73, desconto_pct: 51, link: "https://meli.la/d" },
+    { titulo: "Starlink Mini X Internet Via Satélite Com Antena Mini E Roteador Wi-fi 6", preco: 339, desconto_pct: 34, link: "https://meli.la/e" },
+  ];
+  const { post, respostas } = textoCorreDoDiaX(itens, 0);
+  assert.ok(pesoX(post) <= 280, `peso ${pesoX(post)}`);
+  assert.doesNotMatch(post, /https?:/);
+  assert.match(post, /^🏃 corre do dia/);
+  assert.match(post, /\n1\. .+ · R\$ 1\.609\n/);
+  assert.equal(respostas.length, 5);
+  assert.match(respostas[0], /^1\. .+\nR\$ 1\.609 \(-37%\)\n👉 https:\/\/amzn\.to\/a$/);
+});

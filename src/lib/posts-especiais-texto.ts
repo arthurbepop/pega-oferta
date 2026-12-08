@@ -9,6 +9,8 @@ export interface ItemCorre {
   preco: number;
   desconto_pct: number | null;
   link: string;
+  /** Foto da oferta (o corre do X usa a da primeira). */
+  imagem_url?: string;
 }
 
 const NUMEROS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"];
@@ -71,4 +73,49 @@ const CONVITES = [
 /** Convite semanal para compartilhar o grupo (sem link de convite, nao ha o que postar). */
 export function textoConvite(convite: string, semente = 0): string {
   return `${CONVITES[Math.abs(semente) % CONVITES.length]}\n${convite}`;
+}
+
+/** Como o X conta: ate U+10FF e pontuacao comum valem 1; o resto (emoji) vale 2. Copia de lib/texto-redes. */
+export function pesoX(texto: string): number {
+  let total = 0;
+  for (const c of texto) {
+    const n = c.codePointAt(0)!;
+    const leve = n <= 0x10ff || (n >= 0x2000 && n <= 0x200d) || (n >= 0x2010 && n <= 0x201f) || (n >= 0x2032 && n <= 0x2037);
+    total += leve ? 1 : 2;
+  }
+  return total;
+}
+
+const ABERTURAS_CORRE_X = [
+  "🏃 corre do dia: as melhores de hoje",
+  "🏃 corre do dia: se você perdeu, ainda dá tempo",
+  "🏃 corre do dia: o resumo pra quem tava ocupado",
+];
+
+/**
+ * Fork: corre do dia no X. O post principal vai SEM link (o X distribui mais) e cabe em 280;
+ * cada oferta vira uma resposta logo embaixo, com o link dela.
+ */
+export function textoCorreDoDiaX(itens: ItemCorre[], semente = 0): { post: string; respostas: string[] } {
+  const lista = itens.slice(0, 5);
+  const abertura = ABERTURAS_CORRE_X[Math.abs(semente) % ABERTURAS_CORRE_X.length];
+  const fim = "link de cada uma aqui embaixo 👇";
+  // Corta numa palavra inteira (tituloCurto so faz isso acima de 30 caracteres)
+  const curto = (titulo: string, max: number) => {
+    const t = titulo.replace(/\s+/g, " ").trim();
+    if (t.length <= max) return t;
+    const corte = t.slice(0, max);
+    const espaco = corte.lastIndexOf(" ");
+    return `${(espaco >= max * 0.45 ? corte.slice(0, espaco) : corte).replace(/[\s,.;:+-]+$/, "")}…`;
+  };
+  const montar = (max: number) =>
+    `${abertura}\n\n${lista.map((o, i) => `${i + 1}. ${curto(o.titulo, max)} · ${reaisCurto(o.preco)}`).join("\n")}\n\n${fim}`;
+  let max = 48;
+  let post = montar(max);
+  while (pesoX(post) > 280 && max > 16) post = montar(--max);
+  const respostas = lista.map((o, i) => {
+    const desconto = o.desconto_pct ? ` (-${o.desconto_pct}%)` : "";
+    return `${i + 1}. ${tituloCurto(o.titulo, 90)}\n${reaisCurto(o.preco)}${desconto}\n👉 ${o.link}`;
+  });
+  return { post, respostas };
 }

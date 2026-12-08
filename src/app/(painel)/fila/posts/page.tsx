@@ -12,7 +12,11 @@ interface Config {
   convite_dia: number;
   convite_hora: string;
   convites_manuais: Record<string, string>;
+  corre_x_ligado: boolean;
+  corre_x_horario: string;
 }
+
+type PreviaCorreX = { post: string; respostas: string[]; imagem_url: string } | { motivo: string };
 
 interface ConfigAchado {
   ligado: boolean;
@@ -77,6 +81,7 @@ export default function PostsEspeciais() {
   const [achado, setAchado] = useState<ConfigAchado | null>(null);
   const [cupons, setCupons] = useState<ConfigCupons | null>(null);
   const [operacao, setOperacao] = useState<ConfigOperacaoX | null>(null);
+  const [correX, setCorreX] = useState<PreviaCorreX | null>(null);
   const [cuponsAuto, setCuponsAuto] = useState<string[]>([]);
   const [cuponsVistos, setCuponsVistos] = useState<CupomVisto[]>([]);
   const [previa, setPrevia] = useState<{ jid: string; url: string } | null>(null);
@@ -89,9 +94,11 @@ export default function PostsEspeciais() {
     achado?: ConfigAchado;
     cupons?: { config: ConfigCupons; destinos_auto: string[]; recentes: CupomVisto[] };
     operacao?: ConfigOperacaoX;
+    corre_x?: PreviaCorreX;
     erro?: string;
   }) => {
     if (d.config) setConfig(d.config);
+    if (d.corre_x) setCorreX(d.corre_x);
     if (d.operacao) setOperacao(d.operacao);
     if (d.cupons) {
       setCupons(d.cupons.config);
@@ -168,6 +175,28 @@ export default function PostsEspeciais() {
             <input type="number" min={2} max={5} className={`${campo} w-16`} value={config.corre_minimo} onChange={(e) => mudar({ corre_minimo: Number(e.target.value) })} />
             ofertas no dia
           </label>
+        </section>
+
+        <section className="caixa space-y-3 p-4">
+          <label className="flex items-center gap-2 font-semibold text-tinta">
+            <input type="checkbox" checked={config.corre_x_ligado} onChange={(e) => mudar({ corre_x_ligado: e.target.checked })} />
+            🏃 corre do dia no X
+          </label>
+          <p className="text-sm text-tinta-2">1 por dia: post sem link com as 5 melhores que saíram no X, e o link de cada uma nas respostas logo embaixo.</p>
+          <label className="flex items-center gap-2 text-sm text-tinta-2">
+            horário
+            <input type="time" className={campo} value={config.corre_x_horario} onChange={(e) => mudar({ corre_x_horario: e.target.value })} />
+          </label>
+          {correX && "motivo" in correX && <p className="text-sm text-tinta-3">Agora não sairia: {correX.motivo}.</p>}
+          {correX && "post" in correX && (
+            <div className="space-y-2">
+              <pre className="whitespace-pre-wrap rounded-[10px] border border-linha p-3 text-xs text-tinta">{correX.post}</pre>
+              <p className="text-xs text-tinta-3">+ {correX.respostas.length} respostas com os links</p>
+              <button type="button" className={botao} disabled={ocupado} onClick={() => enviar({ enviar_corre_x: true }, "Corre do dia publicado no X.")}>
+                Postar agora no X
+              </button>
+            </div>
+          )}
         </section>
 
         <section className="caixa space-y-3 p-4">

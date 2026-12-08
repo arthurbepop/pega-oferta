@@ -6,11 +6,11 @@
  */
 import { getConfigOperacao, getDb, type Conexao } from "./db";
 import { enviarParaConexao, inicioDoDiaISO, PREFIXO_TELEGRAM } from "./disparador";
-import { PREFIXO_BUFFER } from "./buffer";
+import { PREFIXO_BUFFER, publicarSequenciaX } from "./buffer";
 import { cabecalhosWhatsapp } from "./segredo-interno";
 import { notaOferta, type DadosNota } from "./nota-oferta";
 import { contextoDaNota } from "./contexto-nota";
-import { linkDaMensagem, textoConvite, textoCorreDoDia, type ItemCorre } from "./posts-especiais-texto";
+import { linkDaMensagem, textoConvite, textoCorreDoDia, textoCorreDoDiaX, type ItemCorre } from "./posts-especiais-texto";
 import { getDbGrupos } from "./grupos";
 import fs from "node:fs";
 import path from "node:path";
@@ -35,6 +35,9 @@ export interface ConfigPostsEspeciais {
   convite_hora: string;
   /** Link de convite por destino, quando o automatico nao consegue (ex.: Telegram com ID numerico). */
   convites_manuais: Record<string, string>;
+  /** Fork: corre do dia tambem no X (1 por dia, post sem link + respostas com os links). */
+  corre_x_ligado: boolean;
+  corre_x_horario: string;
   /** Controle interno: "<tipo>:<horario>:<jid>" -> dia (YYYY-MM-DD) em que ja saiu. */
   feitos: Record<string, string>;
 }
@@ -47,6 +50,8 @@ const PADRAO: ConfigPostsEspeciais = {
   convite_dia: 0,
   convite_hora: "19:00",
   convites_manuais: {},
+  corre_x_ligado: true,
+  corre_x_horario: "20:30",
   feitos: {},
 };
 
@@ -74,6 +79,8 @@ export function salvarConfigPostsEspeciais(novo: Partial<ConfigPostsEspeciais>):
   if (Array.isArray(novo.corre_horarios)) cfg.corre_horarios = novo.corre_horarios.filter((h) => RE_HORA.test(h)).slice(0, 4);
   if (Number.isFinite(novo.corre_minimo)) cfg.corre_minimo = Math.min(5, Math.max(2, Number(novo.corre_minimo)));
   if (typeof novo.convite_ligado === "boolean") cfg.convite_ligado = novo.convite_ligado;
+  if (typeof novo.corre_x_ligado === "boolean") cfg.corre_x_ligado = novo.corre_x_ligado;
+  if (novo.corre_x_horario && RE_HORA.test(novo.corre_x_horario)) cfg.corre_x_horario = novo.corre_x_horario;
   if (Number.isInteger(novo.convite_dia) && novo.convite_dia! >= 0 && novo.convite_dia! <= 6) cfg.convite_dia = novo.convite_dia!;
   if (novo.convite_hora && RE_HORA.test(novo.convite_hora)) cfg.convite_hora = novo.convite_hora;
   if (novo.convites_manuais && typeof novo.convites_manuais === "object") {
@@ -168,7 +175,7 @@ export function melhoresDoDia(jid: string, quantidade = 3): ItemCorre[] {
     .filter((x) => x.link)
     .sort((a, b) => b.nota - a.nota)
     .slice(0, quantidade)
-    .map(({ o, link }) => ({ titulo: o.titulo, preco: o.preco, desconto_pct: o.desconto_pct, link }));
+    .map(({ o, link }) => ({ titulo: o.titulo, preco: o.preco, desconto_pct: o.desconto_pct, link, imagem_url: o.imagem_url || "" }));
 }
 
 /** Texto que sairia agora neste destino (null = nao tem o que postar). */
@@ -263,6 +270,34 @@ export async function imagemDoConvite(): Promise<Buffer | null> {
 let rodando = false;
 
 /** Chamado a cada minuto: posta o que venceu agora e ainda nao saiu hoje. */
+/** Fork: o canal do X na esteira (destino buffer:<id> com a rede twitter). */
+export function destinoDoX(): Destino | null {
+  const d = getDb()
+    .prepare("SELECT jid, nome, instancia FROM grupos_auto WHERE ativo = 1 AND jid LIKE 'buffer:%' AND instancia = 'twitter' LIMIT 1")
+    .get() as Destino | undefined;
+  return d ?? null;
+}
+
+/** Previa do corre do dia no X (null = nao tem o que postar). */
+export function previaCorreX(): { post: string; respostas: string[]; imagem_url: string } | { motivo: string } {
+  const x = destinoDoX();
+  if (!x) return { motivo: "o X não está ligado na esteira" };
+  const itens = melhoresDoDia(x.jid, 5);
+  const cfg = lerConfigPostsEspeciais();
+  if (itens.length < cfg.corre_minimo) return { motivo: `só ${itens.length} oferta(s) postada(s) no X hoje` };
+  const { diaDoAno } = agoraNoFuso();
+  return { ...textoCorreDoDiaX(itens, diaDoAno), imagem_url: itens[0].imagem_url || "" };
+}
+
+/** Publica o corre do dia no X agora. Respeita o modo teste. */
+export async function publicarCorreX(): Promise<{ ok: boolean; detalhe: string }> {
+  const x = destinoDoX();
+  const previa = previaCorreX();
+  if (!x || "motivo" in previa) return { ok: false, detalhe: "motivo" in previa ? previa.motivo : "sem X" };
+  if (getConfigOperacao().modo_teste) return { ok: true, detalhe: "modo teste: não enviado" };
+  return publicarSequenciaX(x.jid.slice(PREFIXO_BUFFER.length), [previa.post, ...previa.respostas], previa.imagem_url);
+}
+
 export async function tickPostsEspeciais(): Promise<string[]> {
   if (rodando) return [];
   rodando = true;
@@ -291,6 +326,19 @@ export async function tickPostsEspeciais(): Promise<string[]> {
         }
         const r = await enviarTexto(d, texto, tipo === "convite" ? (await imagemDoConvite()) || undefined : undefined);
         notas.push(`${tipo} ${d.nome}: ${r.ok ? "ok" : r.detalhe}`);
+      }
+    }
+    // Fork: corre do dia no X, 1 vez por dia
+    if (cfg.corre_x_ligado) {
+      const desde = minuto - minutoDe(cfg.corre_x_horario);
+      const chave = `corre_x:${cfg.corre_x_horario}`;
+      if (desde >= 0 && desde <= TOLERANCIA_MIN && cfg.feitos[chave] !== dia) {
+        const atual = lerConfigPostsEspeciais();
+        atual.feitos = Object.fromEntries(Object.entries(atual.feitos).filter(([, v]) => v === dia));
+        atual.feitos[chave] = dia;
+        gravar(atual);
+        const r = await publicarCorreX();
+        notas.push(`corre X: ${r.ok ? "ok" : r.detalhe}`);
       }
     }
   } finally {

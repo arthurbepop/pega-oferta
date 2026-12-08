@@ -333,3 +333,35 @@ export async function publicarOfertaNoBuffer(
     return { ok: false, detalhe: e instanceof Error ? e.message : "Falha ao falar com o Buffer." };
   }
 }
+
+/**
+ * Fork: publica uma sequencia no X (post principal + respostas), por exemplo o corre do dia.
+ * A foto (opcional) vai no primeiro post, com a marca d'agua do dois pila.
+ */
+export async function publicarSequenciaX(canalId: string, partes: string[], imagemUrl?: string): Promise<{ ok: boolean; detalhe: string }> {
+  try {
+    if (!partes.length) return { ok: false, detalhe: "Nada para postar." };
+    const conta = await contaDoCanal(canalId);
+    const primeiro: Record<string, unknown> = { text: partes[0] };
+    if (imagemUrl && /^https:\/\//i.test(imagemUrl)) {
+      const marcada = await fotoComMarca(imagemUrl);
+      const id = marcada ? await subirImagem(conta, marcada).catch(() => "") : "";
+      primeiro.assets = [{ image: id ? { id } : { url: imagemUrl } }];
+    }
+    const thread = [primeiro, ...partes.slice(1).map((text) => ({ text }))];
+    const input = {
+      channelId: canalId,
+      schedulingType: "automatic",
+      mode: "shareNow",
+      text: partes[0],
+      metadata: { twitter: { thread } },
+    };
+    const d = await graphql<ResultadoPost>(conta.chave, CRIAR_POST, { input });
+    const post = d.createPost?.post;
+    if (!post) return { ok: false, detalhe: d.createPost?.message || "O Buffer não aceitou a sequência." };
+    if (post.status === "error") return { ok: false, detalhe: "O Buffer aceitou, mas o X recusou a sequência." };
+    return { ok: true, detalhe: `Sequência publicada no X (${partes.length} posts).` };
+  } catch (e) {
+    return { ok: false, detalhe: e instanceof Error ? e.message : "Falha ao falar com o Buffer." };
+  }
+}
