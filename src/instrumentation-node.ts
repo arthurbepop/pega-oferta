@@ -5,6 +5,7 @@ import { tickPostsEspeciais } from "./lib/posts-especiais";
 import { tickCuponsAuto } from "./lib/cupons-auto";
 import { tickOperacaoRespostas } from "./lib/operacao-respostas";
 import { aplicarAjustesAssincronos, aplicarAjustesUnicos } from "./lib/ajustes-unicos";
+import { tickPrecoDaLoja } from "./lib/enriquecer-preco";
 
 // Prepara grupos/nichos e liga as fontes por nicho na primeira vez
 try {
@@ -33,6 +34,16 @@ const g = globalThis as typeof globalThis & {
   __linksTimer?: ReturnType<typeof setInterval>;
   __postsTimer?: ReturnType<typeof setInterval>;
 };
+
+// Fork: preco "de" conferido na loja (Amazon; ML com o app) para ofertas que chegaram sem ele
+const gp = globalThis as typeof globalThis & { __precoLojaTimer?: ReturnType<typeof setInterval> };
+if (!gp.__precoLojaTimer) {
+  gp.__precoLojaTimer = setInterval(() => {
+    tickPrecoDaLoja()
+      .then((n) => n.length && console.log(`[preco-loja] ${n.join(" | ")}`))
+      .catch(() => {});
+  }, 20_000);
+}
 
 // Busca de ofertas: no ritmo que a pessoa configurou
 if (!g.__pilotoTimer) {

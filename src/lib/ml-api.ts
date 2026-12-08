@@ -98,3 +98,15 @@ export async function fotoDoML(url: string): Promise<string> {
     return "";
   }
 }
+
+/**
+ * Fork: dados de preco do link do ML pela API (para ler o preco "de" quando a fonte nao manda).
+ * null = sem app configurado ou nao achou.
+ */
+export async function dadosDePrecoML(url: string): Promise<Record<string, unknown> | null> {
+  const alvo = idDoLinkML(url);
+  if (!alvo) return null;
+  const t = await tokenML();
+  if (!t) return null;
+  return api(alvo.tipo === "produto" ? `/products/${alvo.id}` : `/items/${alvo.id}`, t);
+}

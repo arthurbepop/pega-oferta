@@ -1,3 +1,4 @@
+import { sqlAguardandoPrecoDaLoja } from "./enriquecer-preco";
 import { gerarId, getConfigOperacao, expirarOfertasAntigas } from "./db";
 import { getDbV4, salvarConfigAutomacao } from "./db-v4";
 import { FONTES_GERAIS, NICHOS, NICHOS_POR_ID, classificarNichos, lerListaNichos } from "./nichos";
@@ -497,14 +498,18 @@ export function triarGrupo(jid: string): { fila: number; descartadas: number } {
   const g = grupoPorJid(jid);
   if (!g) return { fila: 0, descartadas: 0 };
   classificarOfertasPendentes();
+  // Fork: oferta nova sem preco "de" de loja que o bot confere (Amazon; ML com o app) espera a
+  // conferencia na loja (lib/enriquecer-preco) por ate 30 min, em vez de cair por "desconto 0%"
+  const espera = sqlAguardandoPrecoDaLoja();
   const novas = db
     .prepare(
       `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.imagem_url, o.desconto_pct, o.cupom, o.url_afiliado, o.nichos, o.hash_dedup
        FROM ofertas o
        WHERE o.exemplo = 0 AND o.status != 'descartada'
-         AND NOT EXISTS (SELECT 1 FROM grupo_esteira x WHERE x.jid = ? AND x.oferta_id = o.id)`
+         AND NOT EXISTS (SELECT 1 FROM grupo_esteira x WHERE x.jid = ? AND x.oferta_id = o.id)
+         ${espera.sql}`
     )
-    .all(jid) as unknown as OfertaTriagem[];
+    .all(jid, ...espera.args) as unknown as OfertaTriagem[];
   const jaEnviada = db.prepare(
     "SELECT 1 FROM envios WHERE oferta_id = ? AND destino = ? AND status IN ('enviado', 'simulado') LIMIT 1"
   );
