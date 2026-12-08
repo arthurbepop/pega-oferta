@@ -1,0 +1,195 @@
+/**
+ * Fork: reconhece post de "cupom geral" (sem produto) nas fontes, inclusive aviso antecipado
+ * ("cupom 40% no ML as 17h", "em 5 minutos"), e monta os textos do dois pila.
+ * Puro, sem banco nem rede: testado em tests/cupom-geral.test.mjs.
+ */
+
+// ---------- codigo de cupom no texto (usado tambem por lib/parser) ----------
+
+/** Palavras que aparecem depois de "cupom"/"codigo" e nunca sao o codigo. */
+export const NAO_E_CUPOM = new Set([
+  "DE", "DO", "DA", "POR", "PARA", "COM", "LINK", "LOJA", "OFERTA", "GRATIS", "ABAIXO", "ACIMA", "AQUI",
+  "AGORA", "HOJE", "NO", "NA", "EXCLUSIVO", "EXCLUSIVA", "PROMOCIONAL", "DESCONTO", "DISPONIVEL", "VALIDO",
+  "ATIVO", "APLICADO", "AUTOMATICO", "CARRINHO", "SITE", "APP", "PAGINA", "PRODUTO", "FRETE", "CUPOM",
+  "CUPONS", "CODIGO", "NOVO", "NOVA", "SECRETO", "SECRETA", "ESPECIAL", "MELI", "SHOPEE", "AMAZON",
+]);
+
+/**
+ * O texto capturado tem cara de codigo de cupom? Codigo de verdade e escrito em maiusculas ou tem
+ * numero (MELI20, VALE10). "use o cupom abaixo" nao vira o cupom ABAIXO.
+ */
+export function pareceCodigoCupom(bruto: string): boolean {
+  const c = (bruto || "").trim();
+  if (c.length < 4 || c.length > 22) return false;
+  if (!/^[A-Za-z0-9_-]+$/.test(c)) return false;
+  if (NAO_E_CUPOM.has(c.toUpperCase())) return false;
+  return /\d/.test(c) || c === c.toUpperCase();
+}
+
+export function extrairCupom(texto: string): string {
+  const semUrls = texto.replace(/https?:\/\/\S+/gi, " ");
+  const padroes = [
+    /\b(?:cupom|c[oó]digo|use\s+o\s+cupom|aplicar)\s*[:\-]?\s*[`"'*]?([A-Za-z0-9_-]{4,22})[`"'*]?/gi,
+    /🏷️?\s*(?:cupom:?\s*)?[`*]?([A-Z0-9]{5,18})\b/g,
+  ];
+  for (const r of padroes) {
+    for (const m of semUrls.matchAll(r)) {
+      if (m[1] && pareceCodigoCupom(m[1])) return m[1].toUpperCase();
+    }
+  }
+  // Falou de cupom e tem um codigo em maiusculas com numero na mensagem (ex.: "codigo promocional VALE10")
+  if (/\b(?:cupom|c[oó]digo)\b/i.test(semUrls)) {
+    const m = semUrls.match(/\b([A-Z]{2,}\d+[A-Z0-9]*)\b/);
+    if (m && pareceCodigoCupom(m[1])) return m[1];
+  }
+  return "";
+}
+
+// ---------- cupom geral ----------
+
+export type LojaCupom = "mercadolivre" | "amazon" | "shopee" | "aliexpress";
+
+export interface CupomGeral {
+  loja: LojaCupom;
+  codigo: string;
+  percentual: number | null;
+  valor_off: number | null;
+  teto: number | null;
+  minimo: number | null;
+  /** "HH:MM" quando o post anuncia horario de liberacao. */
+  hora: string | null;
+  /** Minutos ate liberar ("em 5 minutos"). */
+  em_minutos: number | null;
+  /** O cupom e ativado na pagina (sem codigo para digitar). */
+  na_pagina: boolean;
+}
+
+const NOME_LOJA: Record<LojaCupom, string> = {
+  mercadolivre: "mercado livre",
+  amazon: "amazon",
+  shopee: "shopee",
+  aliexpress: "aliexpress",
+};
+
+export function nomeDaLoja(l: LojaCupom): string {
+  return NOME_LOJA[l];
+}
+
+function semAcento(t: string): string {
+  return t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+function numero(t: string | undefined): number | null {
+  if (!t) return null;
+  const n = Number(t.replace(/\./g, "").replace(",", "."));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function lojaDoTexto(texto: string): LojaCupom | null {
+  const t = semAcento(texto);
+  if (/mercado ?livre|\bmeli\b|mercadoli[vb]re\.com|meli\.la/.test(t)) return "mercadolivre";
+  if (/shopee|shope\.ee|shp\.ee/.test(t)) return "shopee";
+  if (/aliexpress|\baliex/.test(t)) return "aliexpress";
+  if (/amazon|amzn\.|link\.amazon/.test(t)) return "amazon";
+  return null;
+}
+
+/** Link que aponta para um produto especifico (ai e oferta com cupom, nao cupom geral). */
+function temLinkDeProduto(texto: string): boolean {
+  return /amazon\.com(\.br)?\/(?:[^\s]*\/)?(?:dp|gp\/product)\/|mercadoli[vb]re\.com\.br\/[^\s]*(?:\/p\/MLB|MLB-\d)|produto\.mercadolivre|shopee\.com\.br\/[^\s]*-i\.\d+\.\d+|aliexpress\.com\/item\//i.test(
+    texto
+  );
+}
+
+/** Linha de produto com preco ("Telha PVC - R$ 85,37", "por R$ 199"). */
+function temPrecoDeProduto(texto: string): boolean {
+  return texto.split("\n").some((linha) => {
+    const l = semAcento(linha);
+    if (!/r\$\s*\d/.test(l)) return false;
+    // Preco que descreve o cupom nao conta
+    if (/(desconto|off|limitad|acima de|a partir de|minimo|ate r\$|max|teto|compras? de|pedidos? de)/.test(l)) return false;
+    return /(\s-\s*r\$|por\s+r\$|^\s*r\$|💰|pix)/.test(l);
+  });
+}
+
+/**
+ * Le o post e devolve o cupom geral, ou null se nao for (oferta de produto, recado, outra loja).
+ * `agora` so serve para testes.
+ */
+export function analisarCupomGeral(texto: string): CupomGeral | null {
+  const bruto = (texto || "").trim();
+  if (!bruto) return null;
+  const t = semAcento(bruto);
+  if (!/\bcupo(m|ns)\b/.test(t)) return null;
+  if (temLinkDeProduto(bruto) || temPrecoDeProduto(bruto)) return null;
+  const loja = lojaDoTexto(bruto);
+  if (!loja) return null;
+
+  const percentual = numero(t.match(/(\d{1,2})\s*%/)?.[1]);
+  const teto = numero(
+    t.match(/(?:limitad[oa]|maximo|max\.?|teto|ate)\s*(?:a|de)?\s*r\$\s*([\d.,]+)\s*(?:de desconto|off)?/)?.[1]
+  );
+  const valorOff = percentual
+    ? null
+    : numero(t.match(/r\$\s*([\d.,]+)\s*(?:de desconto|off|de volta)/)?.[1]);
+  const minimo = numero(
+    t.match(/(?:acima de|a partir de|compras? (?:acima )?de|pedidos? (?:acima )?de|minimo de)\s*r\$\s*([\d.,]+)/)?.[1]
+  );
+  if (!percentual && !valorOff) return null;
+
+  const mHora = t.match(/\bas\s*(\d{1,2})\s*(?:h|:)\s*(\d{2})?\b/) || t.match(/\b(\d{1,2})h(\d{2})?\b/);
+  let hora: string | null = null;
+  if (/meia[- ]?noite/.test(t)) hora = "00:00";
+  else if (mHora) {
+    const h = Number(mHora[1]);
+    const m = Number(mHora[2] || 0);
+    if (h <= 23 && m <= 59) hora = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+  const emMin = numero(t.match(/em\s*(\d{1,2})\s*min/)?.[1]);
+
+  return {
+    loja,
+    codigo: extrairCupom(bruto),
+    percentual,
+    valor_off: valorOff,
+    teto,
+    minimo,
+    hora,
+    em_minutos: emMin,
+    na_pagina: /(ativ|resgat|peg)(a|ar|e)\s+(o\s+)?cupom|na pagina|no site|cupom no site/.test(t),
+  };
+}
+
+function reais(v: number): string {
+  return `R$ ${Number.isInteger(v) ? v : v.toFixed(2).replace(".", ",")}`;
+}
+
+/** "40% off (até R$ 40)" ou "R$ 30 off". */
+export function resumoDoCupom(c: CupomGeral): string {
+  const base = c.percentual ? `${c.percentual}% off` : `${reais(c.valor_off || 0)} off`;
+  const teto = c.teto && c.percentual ? ` (até ${reais(c.teto)})` : "";
+  return `${base}${teto}`;
+}
+
+/** Chave para nao postar o mesmo cupom duas vezes (fontes diferentes, aviso e liberacao). */
+export function chaveDoCupom(c: CupomGeral): string {
+  return [c.loja, c.percentual || "", c.valor_off || "", c.teto || "", c.minimo || ""].join(":");
+}
+
+/** `hora`: "HH:MM" da liberacao. Com `c.em_minutos`, o aviso diz "em N minutos". */
+export function textoAvisoCupom(c: CupomGeral, hora: string): string {
+  const quando = c.em_minutos
+    ? `em ${c.em_minutos} minuto${c.em_minutos > 1 ? "s" : ""}`
+    : hora === "00:00"
+      ? "à meia-noite"
+      : `às ${hora.replace(/:00$/, "h").replace(":", "h")}`;
+  const minimo = c.minimo ? `\nem compras acima de ${reais(c.minimo)}` : "";
+  return `⏰ *${quando}: cupom de ${resumoDoCupom(c)} no ${nomeDaLoja(c.loja)}*${minimo}\n\nprepara o carrinho que a gente posta aqui na hora 👀`;
+}
+
+export function textoCupom(c: CupomGeral, link: string): string {
+  const minimo = c.minimo ? `\nem compras acima de ${reais(c.minimo)}` : "";
+  const codigo = c.codigo ? `\n\ncódigo: *${c.codigo}*` : "\n\nativa o cupom direto na página";
+  const acao = c.codigo ? "👉 usa aqui" : "👉 ativa aqui";
+  return `🎟️ *cupom no ${nomeDaLoja(c.loja)}: ${resumoDoCupom(c)}*${minimo}${codigo}\n${acao}: ${link}\n\n_cupom costuma acabar rápido_`;
+}

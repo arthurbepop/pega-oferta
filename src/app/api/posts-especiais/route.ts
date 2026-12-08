@@ -9,6 +9,7 @@ import {
   type TipoPost,
 } from "@/lib/posts-especiais";
 import { conviteDaArte, lerConfigAchado, salvarConfigAchado, type ConfigAchado } from "@/lib/achado";
+import { cuponsRecentes, destinosDeCupom, lerConfigCuponsAuto, salvarConfigCuponsAuto, type ConfigCuponsAuto } from "@/lib/cupons-auto";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +23,21 @@ async function estado() {
     })
   );
   const { feitos: _feitos, ...config } = cfg;
-  return { config, destinos, achado: lerConfigAchado() };
+  const cupons = {
+    config: lerConfigCuponsAuto(),
+    destinos_auto: destinosDeCupom("mercadolivre").map((d) => d.jid),
+    recentes: cuponsRecentes(12).map((c) => ({
+      loja: c.loja,
+      resumo: c.resumo,
+      codigo: c.codigo,
+      status: c.status,
+      fonte: c.fonte,
+      libera_em: c.libera_em,
+      criado_em: c.criado_em,
+      detalhe: c.detalhe,
+    })),
+  };
+  return { config, destinos, achado: lerConfigAchado(), cupons };
 }
 
 export async function GET() {
@@ -33,10 +48,12 @@ export async function POST(req: Request) {
   const b = (await req.json().catch(() => ({}))) as {
     config?: Parameters<typeof salvarConfigPostsEspeciais>[0];
     achado?: Partial<ConfigAchado>;
+    cupons?: Partial<ConfigCuponsAuto>;
     enviar?: { tipo: TipoPost; jid: string };
   };
   if (b.config) salvarConfigPostsEspeciais(b.config);
   if (b.achado) salvarConfigAchado(b.achado);
+  if (b.cupons) salvarConfigCuponsAuto(b.cupons);
   if (b.enviar) {
     const d = destinosDosPosts().find((x) => x.jid === b.enviar!.jid);
     if (!d) return NextResponse.json({ erro: "Destino não encontrado." }, { status: 404 });

@@ -8,6 +8,7 @@ import { registrarCupomAutomatico } from "@/lib/scraper-og";
 import { registrarPrecoHistorico } from "@/lib/db-v3";
 import { autenticarApiV1 } from "@/lib/api-tokens";
 import { linkBateComTitulo } from "@/lib/titulo-oferta";
+import { receberPostDeCupom } from "@/lib/cupons-auto";
 import { inicioDoDiaISO } from "@/lib/disparador";
 import { notaOferta, type DadosNota } from "@/lib/nota-oferta";
 import { contextoDaNota } from "@/lib/contexto-nota";
@@ -69,6 +70,11 @@ export async function POST(req: Request) {
 
   if (!marca) {
     return NextResponse.json({ erro: "Marca nao encontrada." }, { status: 404 });
+  }
+
+  // Fork: cupom geral ou aviso de cupom vai para os cupons automaticos, nao vira oferta
+  if (await receberPostDeCupom(body.texto, body.origem_label || "API")) {
+    return NextResponse.json({ ok: true, cupom: true }, { status: 202 });
   }
 
   const parseada = await parsearTextoOferta(body.texto, marca);

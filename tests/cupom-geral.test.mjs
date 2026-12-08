@@ -1,0 +1,54 @@
+// Rode com: npm test
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { analisarCupomGeral, chaveDoCupom, resumoDoCupom, textoAvisoCupom, textoCupom } from "../src/lib/cupom-geral.ts";
+
+test("cupom geral do ML com teto, minimo e codigo", () => {
+  const c = analisarCupomGeral("🔥 Cupom Mercado Livre em Selecionados\n\n45% OFF acima de R$ 99, limitado a R$ 70 de desconto\n\nCupom: QUEIMADEESTOQUE\n\nhttps://mercadolivre.com/sec/2QQiu2B");
+  assert.equal(c.loja, "mercadolivre");
+  assert.equal(c.percentual, 45);
+  assert.equal(c.teto, 70);
+  assert.equal(c.minimo, 99);
+  assert.equal(c.codigo, "QUEIMADEESTOQUE");
+  assert.equal(c.hora, null);
+  assert.equal(resumoDoCupom(c), "45% off (até R$ 70)");
+});
+
+test("aviso antecipado: horario e em minutos", () => {
+  const a = analisarCupomGeral("⏰ Cupom 40% Mercado Livre às 17:00\nLimitado a R$ 40\nhttps://mercadolivre.com/sec/2QQiu2B");
+  assert.equal(a.hora, "17:00");
+  assert.equal(a.codigo, "");
+  const b = analisarCupomGeral("Cupom 40% Mercado Livre em 5 minutos! prepara o carrinho");
+  assert.equal(b.em_minutos, 5);
+  const m = analisarCupomGeral("Cupom de R$ 30 OFF na Shopee à meia-noite, acima de R$ 150");
+  assert.equal(m.hora, "00:00");
+  assert.equal(m.valor_off, 30);
+  assert.equal(m.loja, "shopee");
+  assert.equal(chaveDoCupom(a), chaveDoCupom(analisarCupomGeral("CUPOM 40% MERCADO LIVRE liberado! limitado a R$ 40. codigo SITE40PORCENTO")));
+});
+
+test("oferta de produto com cupom nao e cupom geral", () => {
+  assert.equal(analisarCupomGeral("Mouse Logitech G203 - R$ 99,90\nCupom: MELI10\nhttps://www.mercadolivre.com.br/mouse/p/MLB123456"), null);
+  assert.equal(analisarCupomGeral("Telha Colonial PVC - R$ 85,37\ncupom 10% OFF na amazon\nhttps://link.amazon/B0gTHUIIx"), null);
+});
+
+test("recado, outra loja ou sem valor nao viram cupom", () => {
+  assert.equal(analisarCupomGeral("Bom dia pessoal! hoje tem muita oferta"), null);
+  assert.equal(analisarCupomGeral("Cupom 20% na Época Cosméticos acima de R$ 200"), null);
+  assert.equal(analisarCupomGeral("Fiquem de olho nos cupons do Mercado Livre hoje"), null);
+});
+
+test("textos na voz do dois pila, sem travessao", () => {
+  const c = analisarCupomGeral("Cupom 40% Mercado Livre às 17:00, limitado a R$ 40, acima de R$ 99");
+  const aviso = textoAvisoCupom(c, "17:00");
+  assert.match(aviso, /^⏰ \*às 17h: cupom de 40% off \(até R\$ 40\) no mercado livre\*/);
+  assert.match(aviso, /acima de R\$ 99/);
+  const cup = textoCupom({ ...c, codigo: "SITE40" }, "https://meli.la/x");
+  assert.match(cup, /código: \*SITE40\*\n👉 usa aqui: https:\/\/meli\.la\/x/);
+  const pag = textoCupom(c, "https://meli.la/x");
+  assert.match(pag, /ativa o cupom direto na página\n👉 ativa aqui/);
+  for (const t of [aviso, cup, pag]) assert.ok(!t.includes("—"));
+  assert.match(textoAvisoCupom(c, "00:00"), /à meia-noite/);
+  assert.match(textoAvisoCupom(c, "09:30"), /às 09h30/);
+  assert.match(textoAvisoCupom({ ...c, em_minutos: 5 }, "07:58"), /^⏰ \*em 5 minutos: cupom/);
+});

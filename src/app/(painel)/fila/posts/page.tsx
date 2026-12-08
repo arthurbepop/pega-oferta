@@ -22,6 +22,33 @@ interface ConfigAchado {
   links: Record<string, string>;
 }
 
+interface ConfigCupons {
+  ligado: boolean;
+  aviso_ligado: boolean;
+  max_dia: number;
+  destinos: string[];
+}
+
+interface CupomVisto {
+  loja: string;
+  resumo: string;
+  codigo: string;
+  status: string;
+  fonte: string;
+  libera_em: string | null;
+  criado_em: string;
+  detalhe: string;
+}
+
+const STATUS_CUPOM: Record<string, string> = {
+  postado: "postado",
+  agendado: "agendado",
+  aviso: "visto",
+  ignorado: "não postado",
+};
+const LOJA_CUPOM: Record<string, string> = { mercadolivre: "mercado livre", amazon: "amazon", shopee: "shopee", aliexpress: "aliexpress" };
+const hora = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
+
 interface Destino {
   jid: string;
   nome: string;
@@ -40,12 +67,26 @@ export default function PostsEspeciais() {
   const [config, setConfig] = useState<Config | null>(null);
   const [destinos, setDestinos] = useState<Destino[]>([]);
   const [achado, setAchado] = useState<ConfigAchado | null>(null);
+  const [cupons, setCupons] = useState<ConfigCupons | null>(null);
+  const [cuponsAuto, setCuponsAuto] = useState<string[]>([]);
+  const [cuponsVistos, setCuponsVistos] = useState<CupomVisto[]>([]);
   const [previa, setPrevia] = useState<{ jid: string; url: string } | null>(null);
   const [aviso, setAviso] = useState("");
   const [ocupado, setOcupado] = useState(false);
 
-  const aplicar = (d: { config: Config; destinos: Destino[]; achado?: ConfigAchado; erro?: string }) => {
+  const aplicar = (d: {
+    config: Config;
+    destinos: Destino[];
+    achado?: ConfigAchado;
+    cupons?: { config: ConfigCupons; destinos_auto: string[]; recentes: CupomVisto[] };
+    erro?: string;
+  }) => {
     if (d.config) setConfig(d.config);
+    if (d.cupons) {
+      setCupons(d.cupons.config);
+      setCuponsAuto(d.cupons.destinos_auto);
+      setCuponsVistos(d.cupons.recentes);
+    }
     if (d.achado) setAchado(d.achado);
     if (d.destinos) setDestinos(d.destinos);
   };
@@ -73,13 +114,15 @@ export default function PostsEspeciais() {
   if (!config) return <p className="text-sm text-tinta-3">{aviso || "Carregando..."}</p>;
   const mudar = (parcial: Partial<Config>) => setConfig({ ...config, ...parcial });
   const mudarAchado = (parcial: Partial<ConfigAchado>) => achado && setAchado({ ...achado, ...parcial });
+  const mudarCupons = (parcial: Partial<ConfigCupons>) => cupons && setCupons({ ...cupons, ...parcial });
+  const destinosCupom = cupons?.destinos.length ? cupons.destinos : cuponsAuto;
 
   return (
     <div className="space-y-5">
       <PageHeader
-        subtitulo="Posts que fazem o grupo crescer: o resumo das melhores do dia, um convite por semana e a arte de achado absurdo para compartilhar. Saem sozinhos nos grupos do WhatsApp e no Telegram ligados na esteira."
+        subtitulo="Posts que fazem o grupo crescer: o resumo das melhores do dia, um convite por semana, a arte de achado absurdo e os cupons automáticos. Saem sozinhos nos grupos do WhatsApp e no Telegram ligados na esteira."
         acoes={
-          <button type="button" className={botaoForte} disabled={ocupado} onClick={() => enviar({ config, achado }, "Salvo.")}>
+          <button type="button" className={botaoForte} disabled={ocupado} onClick={() => enviar({ config, achado, cupons }, "Salvo.")}>
             Salvar
           </button>
         }
@@ -155,6 +198,78 @@ export default function PostsEspeciais() {
             <input type="number" min={1} max={10} className={`${campo} w-16`} value={achado.max_dia} onChange={(e) => mudarAchado({ max_dia: Number(e.target.value) })} />
             por grupo por dia
           </div>
+        </section>
+      )}
+
+      {cupons && (
+        <section className="caixa space-y-3 p-4">
+          <label className="flex items-center gap-2 font-semibold text-tinta">
+            <input type="checkbox" checked={cupons.ligado} onChange={(e) => mudarCupons({ ligado: e.target.checked })} />
+            🎟️ cupons automáticos
+          </label>
+          <p className="text-sm text-tinta-2">
+            Quando uma fonte posta cupom geral (sem produto) do Mercado Livre, Amazon, Shopee ou AliExpress, o bot posta com o seu link de afiliado da página de cupons
+            da loja. Cupom de meia-noite pode sair entre 23h30 e 1h, mesmo fora do horário de envio.
+          </p>
+          <label className="flex items-center gap-2 text-sm text-tinta-2">
+            <input type="checkbox" checked={cupons.aviso_ligado} onChange={(e) => mudarCupons({ aviso_ligado: e.target.checked })} />
+            postar aviso antecipado (&quot;às 17h: cupom de 40% no mercado livre&quot;) e o cupom na hora
+          </label>
+          <label className="flex items-center gap-2 text-sm text-tinta-2">
+            no máximo
+            <input type="number" min={1} max={30} className={`${campo} w-16`} value={cupons.max_dia} onChange={(e) => mudarCupons({ max_dia: Number(e.target.value) })} />
+            posts de cupom por grupo por dia
+          </label>
+          <div className="flex flex-wrap items-center gap-3 text-sm text-tinta-2">
+            vai para:
+            {destinos.map((d) => (
+              <label key={d.jid} className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={destinosCupom.includes(d.jid)}
+                  onChange={(e) => {
+                    const base = new Set(destinosCupom);
+                    if (e.target.checked) base.add(d.jid);
+                    else base.delete(d.jid);
+                    mudarCupons({ destinos: Array.from(base) });
+                  }}
+                />
+                {d.nome || d.jid}
+              </label>
+            ))}
+          </div>
+          {cuponsVistos.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[13px] text-tinta-2">
+                <thead>
+                  <tr className="text-xs text-tinta-3">
+                    <th className="py-1 pr-3 font-semibold">quando</th>
+                    <th className="py-1 pr-3 font-semibold">cupom</th>
+                    <th className="py-1 pr-3 font-semibold">código</th>
+                    <th className="py-1 pr-3 font-semibold">fonte</th>
+                    <th className="py-1 font-semibold">situação</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cuponsVistos.map((c, i) => (
+                    <tr key={i} className="border-t border-linha">
+                      <td className="py-1.5 pr-3">{hora(c.criado_em)}</td>
+                      <td className="py-1.5 pr-3 text-tinta">
+                        {LOJA_CUPOM[c.loja] || c.loja}: {c.resumo}
+                      </td>
+                      <td className="py-1.5 pr-3 font-mono">{c.codigo || "na página"}</td>
+                      <td className="py-1.5 pr-3">{c.fonte}</td>
+                      <td className="py-1.5">
+                        {STATUS_CUPOM[c.status] || c.status}
+                        {c.status === "agendado" && c.libera_em ? ` para ${hora(c.libera_em)}` : ""}
+                        {c.status === "ignorado" && c.detalhe ? ` (${c.detalhe})` : ""}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       )}
 

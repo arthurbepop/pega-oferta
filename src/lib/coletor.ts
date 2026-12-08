@@ -1,3 +1,4 @@
+import { receberPostDeCupom } from "./cupons-auto";
 import {
   getConfigOperacao,
   getDb,
@@ -747,6 +748,11 @@ async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string)
     `);
 
     for (const post of novos) {
+      // Fork: cupom geral ou aviso de cupom ("cupom 40% no ML as 17h") vai para os cupons automaticos
+      if (await receberPostDeCupom(post.texto, fonte.nome)) {
+        res.cupons = (res.cupons || 0) + 1;
+        continue;
+      }
       const oferta = await parsearTextoOferta(post.texto, marca);
       // Recado, enquete, sorteio: sem preco e sem cupom nao e oferta
       if (oferta.preco <= 0 && !oferta.cupom) {
