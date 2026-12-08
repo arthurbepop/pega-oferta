@@ -260,10 +260,12 @@ export function produtoDoHtmlDaVitrineML(htmlBruto: string): string | null {
   const card = cardDestaque;
   const fotoUrl = card.match(/https?:\/\/http2\.mlstatic\.com\/D_[A-Za-z0-9_\-]+\.(?:webp|jpg|jpeg|png)/i);
   const fotoId = card.match(/(\d{5,7}-ML[A-Z]{1,3}\d{6,}_\d{6})/);
-  const grande = fotoUrl
-    ? fotoUrl[0].replace(/^http:/, "https:").replace(/-[A-Z]{1,2}\.(webp|jpg|jpeg|png)$/i, "-O.$1")
-    : fotoId
-      ? `https://http2.mlstatic.com/D_NQ_NP_${fotoId[1]}-O.webp`
+  // Fork: maior resolucao do ML (D_NQ_NP_2X_ + -F); a marca d'agua cai para -O se nao existir
+  const idDaFoto = fotoId?.[1] || fotoUrl?.[0].match(/(\d{5,7}-ML[A-Z]{1,3}\d{6,}_\d{6})/)?.[1] || "";
+  const grande = idDaFoto
+    ? `https://http2.mlstatic.com/D_NQ_NP_2X_${idDaFoto}-F.webp`
+    : fotoUrl
+      ? fotoUrl[0].replace(/^http:/, "https:").replace(/-[A-Z]{1,2}\.(webp|jpg|jpeg|png)$/i, "-O.$1")
       : "";
   if (grande) {
     if (FOTOS_VITRINE.size > 500) FOTOS_VITRINE.delete(FOTOS_VITRINE.keys().next().value as string);

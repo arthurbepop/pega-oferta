@@ -101,7 +101,7 @@ export async function aplicarMarca(original: Buffer): Promise<Buffer> {
   const margem = Math.round(menor * 0.03);
   const left = Math.max(0, width - (meta.width || 0) - margem);
   const top = Math.max(0, height - altura - margem);
-  return sharp(base.data).composite([{ input: marca, left, top }]).jpeg({ quality: 88 }).toBuffer();
+  return sharp(base.data).composite([{ input: marca, left, top }]).jpeg({ quality: 92, chromaSubsampling: "4:4:4" }).toBuffer();
 }
 
 /**
@@ -114,7 +114,12 @@ export async function fotoComMarca(url: string): Promise<Buffer | null> {
   const emCache = cache.get(chave);
   if (emCache) return emCache;
   try {
-    const res = await fetchSeguro(url, { signal: AbortSignal.timeout(15_000), headers: { Accept: "image/*" } });
+    let res = await fetchSeguro(url, { signal: AbortSignal.timeout(15_000), headers: { Accept: "image/*" } });
+    // Foto do ML em resolucao maxima (-F) as vezes nao existe: tenta a media (-O)
+    if (!res.ok && /mlstatic\.com\/.*-F\.webp$/i.test(url)) {
+      const media = url.replace("D_NQ_NP_2X_", "D_NQ_NP_").replace(/-F\.webp$/i, "-O.webp");
+      res = await fetchSeguro(media, { signal: AbortSignal.timeout(15_000), headers: { Accept: "image/*" } });
+    }
     if (!res.ok) return null;
     const original = Buffer.from(await res.arrayBuffer());
     if (original.length < 1000 || original.length > 15_000_000) return null;
