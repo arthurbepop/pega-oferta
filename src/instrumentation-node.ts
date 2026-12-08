@@ -4,12 +4,21 @@ import { religarLinksSemLoja } from "./lib/religar-links";
 import { tickPostsEspeciais } from "./lib/posts-especiais";
 import { tickCuponsAuto } from "./lib/cupons-auto";
 import { tickOperacaoRespostas } from "./lib/operacao-respostas";
+import { aplicarAjustesUnicos } from "./lib/ajustes-unicos";
 
 // Prepara grupos/nichos e liga as fontes por nicho na primeira vez
 try {
   getDbGrupos();
 } catch {
   /* banco ainda nao pronto: tenta no proximo uso */
+}
+
+// Fork: ajustes de configuracao combinados com o dono (rodam uma vez so)
+try {
+  const feitos = aplicarAjustesUnicos();
+  if (feitos.length) console.log(`[ajustes] aplicados: ${feitos.join(", ")}`);
+} catch {
+  /* tenta de novo no proximo inicio */
 }
 
 const g = globalThis as typeof globalThis & {
