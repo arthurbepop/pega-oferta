@@ -32,6 +32,8 @@ test("sem preco riscado, ou riscado absurdo, nao inventa desconto", () => {
 test("pagina de captcha da Amazon e reconhecida", () => {
   assert.equal(paginaBloqueada("<html><form action='/errors/validateCaptcha'>Digite os caracteres</form></html>"), true);
   assert.equal(paginaBloqueada("<html><div id='corePrice_feature_div'></div></html>"), false);
+  // script de pagina normal com a palavra captcha nao conta
+  assert.equal(paginaBloqueada("<span id=\"productTitle\">Mouse</span><script>var captchaCfg={}</script>"), false);
 });
 
 test("Mercado Livre pela API: original_price do anuncio e do buy_box_winner", () => {

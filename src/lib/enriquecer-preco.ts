@@ -10,6 +10,8 @@
  * Enquanto a conferencia nao roda (ate 30 min depois de chegar), a esteira espera em vez de
  * descartar (lib/grupos: ofertaAguardandoPrecoDaLoja).
  */
+import fs from "node:fs";
+import path from "node:path";
 import { getDb } from "./db";
 import { fetchSeguro } from "./rede-segura";
 import { appMLConfigurado, dadosDePrecoML } from "./ml-api";
@@ -54,6 +56,16 @@ function marcar(id: string, status: string, anterior: number | null, detalhe: st
     .run(id, status, anterior, detalhe.slice(0, 200), new Date().toISOString());
 }
 
+/** Guarda a ultima pagina recebida da Amazon (dados/preco-loja-amostra.html) para conferir os padroes. */
+function amostraParaConferir(html: string) {
+  try {
+    const dir = process.env.PEGA_DADOS_DIR?.trim() || path.join(process.cwd(), "dados");
+    fs.writeFileSync(path.join(dir, "preco-loja-amostra.html"), html.slice(0, 2_000_000));
+  } catch {
+    /* so diagnostico */
+  }
+}
+
 async function anteriorNaAmazon(o: Pendente): Promise<{ anterior: number | null; status: string; detalhe: string }> {
   const asin = asinDaUrl(o.url_original) || asinDaUrl(o.url_afiliado);
   if (!asin) return { anterior: null, status: "sem_id", detalhe: "link sem ASIN" };
@@ -67,6 +79,7 @@ async function anteriorNaAmazon(o: Pendente): Promise<{ anterior: number | null;
   });
   if (!res.ok) return { anterior: null, status: "erro", detalhe: `HTTP ${res.status}` };
   const html = (await res.text()).slice(0, 1_500_000);
+  amostraParaConferir(html);
   if (paginaBloqueada(html)) return { anterior: null, status: "bloqueado", detalhe: "amazon pediu verificação" };
   const anterior = precoAnteriorAmazon(html, o.preco);
   return { anterior, status: anterior ? "achou" : "sem_desconto", detalhe: anterior ? `de R$ ${anterior}` : "página sem preço riscado" };

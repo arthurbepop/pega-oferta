@@ -32,6 +32,14 @@ const AJUSTES: Array<{ chave: string; aplicar: () => void }> = [
         .run(desde);
     },
   },
+  {
+    // 08/12/2026: o detector de captcha marcou paginas normais da Amazon como bloqueadas; reconfere
+    chave: "preco_loja_reconferir_2026_12_08",
+    aplicar: () => {
+      getDb().exec("CREATE TABLE IF NOT EXISTS preco_loja (oferta_id TEXT PRIMARY KEY, status TEXT NOT NULL, anterior REAL, detalhe TEXT NOT NULL DEFAULT '', checado_em TEXT NOT NULL)");
+      getDb().prepare("DELETE FROM preco_loja WHERE status = 'bloqueado'").run();
+    },
+  },
 ];
 
 export function aplicarAjustesUnicos(): string[] {

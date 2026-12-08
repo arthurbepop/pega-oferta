@@ -30,7 +30,10 @@ export function asinDaUrl(url: string): string | null {
 
 /** A Amazon mostrou captcha/verificacao no lugar da pagina? */
 export function paginaBloqueada(html: string): boolean {
-  return /captcha|validateCaptcha|Digite os caracteres|Type the characters|api-services-support@amazon/i.test(html.slice(0, 200_000));
+  // Pagina de produto de verdade tem o titulo; a de verificacao nao (a palavra "captcha" aparece
+  // em script de pagina normal, entao nao basta)
+  if (/id=["']productTitle["']/i.test(html)) return false;
+  return /\/errors\/validateCaptcha|Digite os caracteres|Type the characters you see|api-services-support@amazon/i.test(html.slice(0, 200_000));
 }
 
 /**
