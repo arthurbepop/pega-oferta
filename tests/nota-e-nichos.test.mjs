@@ -22,7 +22,7 @@ test("desconto pesa metade da nota e para de crescer em 60%", () => {
   assert.equal(notaOferta({ ...base, desconto_pct: 90 }).nota, 100);
   // Fork (08/12/2026): sem preco "de" o desconto e desconhecido e conta como neutro (metade)
   const sem = notaOferta({ ...base, desconto_pct: 0, preco_antigo: null });
-  assert.equal(sem.partes.find((p) => p.nome === "Desconto (fonte não informou)").pontos, 25);
+  assert.equal(sem.partes.find((p) => p.nome === "Desconto").pontos, 25);
   assert.equal(sem.nota, 65);
 });
 

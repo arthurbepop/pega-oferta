@@ -67,7 +67,7 @@ export function notaOferta(o: DadosNota, contexto?: ContextoNota): Nota {
   const neutro = descontoDesconhecido(o);
   const partes = [
     // 60% ou mais de desconto ja vale os 50 pontos; desconhecido fica no meio
-    { nome: neutro ? "Desconto (fonte não informou)" : "Desconto", pontos: neutro ? 25 : Math.round((Math.min(desconto, 60) / 60) * 50), max: 50 },
+    { nome: "Desconto", pontos: neutro ? 25 : Math.round((Math.min(desconto, 60) / 60) * 50), max: 50 },
     { nome: "Preço antigo confirmado", pontos: o.preco_antigo && o.preco > 0 && o.preco_antigo > o.preco ? 10 : 0, max: 10 },
     { nome: "Cupom", pontos: (o.cupom || "").trim() ? 10 : 0, max: 10 },
     { nome: "Foto", pontos: /^https:\/\//i.test(o.imagem_url || "") ? 10 : 0, max: 10 },
@@ -93,7 +93,7 @@ function notaComContexto(o: DadosNota, { historico, comissao }: ContextoNota): N
   const pontosHistorico = !historico.suficiente ? 5 : historico.menor_preco ? 10 : historico.acima_do_normal ? 0 : 5;
   const partes = [
     {
-      nome: historico.suficiente ? "Desconto real (90 dias)" : neutro ? "Desconto (fonte não informou)" : "Desconto",
+      nome: historico.suficiente ? "Desconto real (90 dias)" : "Desconto",
       pontos: neutro ? 18 : Math.round((Math.min(desconto, 50) / 50) * 35),
       max: 35,
     },
