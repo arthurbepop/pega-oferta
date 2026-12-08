@@ -53,6 +53,17 @@ export function textoCurto(oferta: OfertaTexto, limite: number, tamanhoLink: num
   return `${inicio}${titulo}${resto}${oferta.url_afiliado}`;
 }
 
+/**
+ * Fork: no X, link no post derruba o alcance. O post principal sai sem link (gancho, produto,
+ * preco) e o link vai numa resposta logo embaixo.
+ */
+export function threadX(oferta: OfertaTexto): { post: string; resposta: string } {
+  const aviso = "\n👇 link na resposta";
+  // "link" de tamanho 0: textoCurto reserva espaco para o aviso no lugar dele
+  const corpo = textoCurto({ ...oferta, url_afiliado: "" }, 280 - [...aviso].length, 0).replace(/\n(👉|🛒) $/, "");
+  return { post: `${corpo}${aviso}`, resposta: `👉 pega aqui: ${oferta.url_afiliado}` };
+}
+
 export function textoParaRede(rede: string, oferta: OfertaTexto, mensagem: string): string {
   if (rede === "twitter") return textoCurto(oferta, 280, 23);
   if (rede === "bluesky") return textoCurto(oferta, 300, oferta.url_afiliado.length);

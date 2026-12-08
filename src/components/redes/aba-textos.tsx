@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { textoParaRede } from "@/lib/texto-redes";
+import { textoParaRede, threadX } from "@/lib/texto-redes";
 import { escolherGancho } from "@/lib/ganchos";
 import { REDES, SeloRede, Vazio, botao, reais, type Estado } from "./comum";
 
@@ -29,6 +29,15 @@ function TextoComLinks({ texto }: { texto: string }) {
 /** Como a mesma oferta sai em cada rede de texto: tamanho certo para cada uma, link inteiro com a tag. */
 export function AbaTextos({ estado }: { estado: Estado }) {
   const [indice, setIndice] = useState(0);
+  // Fork: X com o link numa resposta
+  const [linkNaResposta, setLinkNaResposta] = useState(true);
+  useEffect(() => {
+    fetch("/api/config/x").then((r) => r.json()).then((d) => setLinkNaResposta(d.link_na_resposta !== false)).catch(() => {});
+  }, []);
+  const trocarLinkNaResposta = (ligado: boolean) => {
+    setLinkNaResposta(ligado);
+    fetch("/api/config/x", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ link_na_resposta: ligado }) }).catch(() => {});
+  };
   const exemplo = estado.exemplos[indice];
   const ligadas = useMemo(() => new Set(estado.destinos.map((d) => d.rede)), [estado.destinos]);
   const redes = ORDEM.slice().sort((a, b) => Number(ligadas.has(b)) - Number(ligadas.has(a)));
@@ -65,7 +74,9 @@ export function AbaTextos({ estado }: { estado: Estado }) {
 
       <div className="columns-1 gap-4 md:columns-2 xl:columns-3 [&>*]:mb-4">
         {redes.map((rede) => {
-          const texto = textoParaRede(rede, { ...exemplo, gancho: escolherGancho(exemplo.titulo) }, exemplo.mensagem);
+          const comGancho = { ...exemplo, gancho: escolherGancho(exemplo.titulo) };
+          const thread = rede === "twitter" && linkNaResposta ? threadX(comGancho) : null;
+          const texto = thread ? thread.post : textoParaRede(rede, comGancho, exemplo.mensagem);
           const canal = estado.canais.find((c) => c.rede === rede && ligadas.has(rede)) || estado.canais.find((c) => c.rede === rede);
           // O X conta qualquer link como 23 caracteres
           const tamanho = rede === "twitter" ? [...texto.replace(exemplo.url_afiliado, "")].length + (texto.includes(exemplo.url_afiliado) ? 23 : 0) : [...texto].length;
@@ -88,6 +99,20 @@ export function AbaTextos({ estado }: { estado: Estado }) {
               <div className="mt-3 flex h-40 items-center justify-center overflow-hidden rounded-[12px] bg-white ring-1 ring-linha">
                 <img src={exemplo.imagem_url} alt="" className="h-full object-contain p-3" loading="lazy" />
               </div>
+              {rede === "twitter" && (
+                <>
+                  {thread && (
+                    <p className="mt-3 border-l-2 border-linha pl-3 text-[14px] leading-relaxed text-tinta">
+                      <span className="block text-xs text-tinta-3">resposta automática</span>
+                      <TextoComLinks texto={thread.resposta} />
+                    </p>
+                  )}
+                  <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-tinta-2">
+                    <input type="checkbox" checked={linkNaResposta} onChange={(e) => trocarLinkNaResposta(e.target.checked)} />
+                    link na resposta (o X corta o alcance de post com link)
+                  </label>
+                </>
+              )}
             </article>
           );
         })}

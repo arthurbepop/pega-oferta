@@ -52,3 +52,14 @@ test("fork: com gancho, o X sai na voz do dois pila e cabe em 280", () => {
   const longo = textoCurto({ titulo: "x".repeat(400), preco: 10, desconto_pct: null, cupom: "A", url_afiliado: LINK_ML, gancho: "achado do dia 🔎" }, 280, 23);
   assert.ok([...longo.replace(LINK_ML, "")].length + 23 <= 280);
 });
+
+test("X com link na resposta: post sem link, resposta com o link inteiro", async () => {
+  const { threadX } = await import("../src/lib/texto-redes.ts");
+  const { post, resposta } = threadX({ ...longa, gancho: "seu carro agradece 🚗" });
+  assert.ok(!post.includes("http"), "post principal sem link");
+  assert.ok([...post].length <= 280, `post com ${[...post].length}`);
+  assert.ok(post.endsWith("👇 link na resposta"));
+  assert.match(post, /^seu carro agradece 🚗\n\n/);
+  assert.match(post, /R\$ 133 \(-17%\) · cupom LAVA10/);
+  assert.equal(resposta, `👉 pega aqui: ${LINK_ML}`);
+});

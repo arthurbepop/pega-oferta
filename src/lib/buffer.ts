@@ -5,7 +5,7 @@
  */
 import { getDb, type Oferta } from "./db";
 import { gerarArteStory } from "./arte-story";
-import { textoParaRede } from "./texto-redes";
+import { textoParaRede, threadX } from "./texto-redes";
 import { escolherGancho } from "./ganchos";
 import { fotoComMarca } from "./marca-dagua";
 
@@ -224,6 +224,15 @@ async function contaDoCanal(canalId: string): Promise<ContaBuffer> {
   return conta;
 }
 
+/** Fork: no X, o link vai numa resposta (link no post derruba o alcance). "0" desliga. */
+export const CFG_X_LINK_NA_RESPOSTA = "x_link_na_resposta";
+export function xLinkNaResposta(): boolean {
+  return lerCfg(CFG_X_LINK_NA_RESPOSTA) !== "0";
+}
+export function definirXLinkNaResposta(ligado: boolean) {
+  gravarCfg(CFG_X_LINK_NA_RESPOSTA, ligado ? "1" : "0");
+}
+
 export function nomeDestinoBuffer(c: Pick<CanalBuffer, "nome" | "rede">): string {
   return `${REDES_BUFFER[c.rede] || c.rede} · ${c.nome}`;
 }
@@ -276,7 +285,8 @@ export async function publicarOfertaNoBuffer(
       input.assets = [{ image: { id: await subirImagem(conta, arte) } }];
       input.metadata = { instagram: { type: "story", shouldShareToFeed: false } };
     } else {
-      input.text = textoParaRede(rede, { ...oferta, gancho: escolherGancho(oferta.titulo) }, mensagem);
+      const comGancho = { ...oferta, gancho: escolherGancho(oferta.titulo) };
+      input.text = textoParaRede(rede, comGancho, mensagem);
       if (/^https:\/\//i.test(oferta.imagem_url || "")) {
         // Fork: foto com a marca d'agua do dois pila; se nao der, a URL original
         const marcada = await fotoComMarca(oferta.imagem_url);
@@ -285,6 +295,21 @@ export async function publicarOfertaNoBuffer(
         input.assets = [{ image: idFoto ? { id: idFoto } : { url: oferta.imagem_url } }];
       }
       if (rede === "facebook") input.metadata = { facebook: { type: "post" } };
+      if (rede === "twitter" && xLinkNaResposta()) {
+        // Fork: thread de 2 posts. O 1o (com foto) e o que o X distribui; o link fica no 2o
+        const { post, resposta } = threadX(comGancho);
+        const primeiro: Record<string, unknown> = { text: post };
+        if (input.assets) primeiro.assets = input.assets;
+        const emThread = { ...input, text: post, metadata: { twitter: { thread: [primeiro, { text: resposta }] } } };
+        delete (emThread as Record<string, unknown>).assets;
+        try {
+          const d = await graphql<ResultadoPost>(conta.chave, CRIAR_POST, { input: emThread });
+          const p = d.createPost?.post;
+          if (p && p.status !== "error") return { ok: true, detalhe: "Publicado pelo Buffer (X, link na resposta)." };
+        } catch {
+          // segue para o post normal, com o link no proprio post
+        }
+      }
     }
 
     const d = await graphql<ResultadoPost>(conta.chave, CRIAR_POST, { input });
