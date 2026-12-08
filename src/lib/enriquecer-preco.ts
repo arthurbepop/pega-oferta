@@ -10,8 +10,6 @@
  * Enquanto a conferencia nao roda (ate 30 min depois de chegar), a esteira espera em vez de
  * descartar (lib/grupos: ofertaAguardandoPrecoDaLoja).
  */
-import fs from "node:fs";
-import path from "node:path";
 import { getDb } from "./db";
 import { fetchSeguro } from "./rede-segura";
 import { appMLConfigurado, dadosDePrecoML } from "./ml-api";
@@ -34,10 +32,18 @@ export function garantirTabelaPrecoLoja() {
   tabelaPronta = true;
 }
 
-/** Lojas que o bot consegue conferir agora (ML so com o app configurado). */
+/**
+ * Lojas que o bot consegue conferir agora. Amazon fica de fora: a pagina devolve captcha para o
+ * bot (testado em 08/12/2026, 100% das tentativas); o caminho certo la e a API de afiliados
+ * (PA-API), liberada depois das primeiras vendas. ML so com o app configurado.
+ */
+export const CONFERIR_AMAZON_PELA_PAGINA = false;
 export function lojasConferiveis(): string[] {
   const app = appMLConfigurado();
-  return app.client_id && app.tem_secret ? ["amazon", "mercadolivre"] : ["amazon"];
+  const lojas: string[] = [];
+  if (CONFERIR_AMAZON_PELA_PAGINA) lojas.push("amazon");
+  if (app.client_id && app.tem_secret) lojas.push("mercadolivre");
+  return lojas;
 }
 
 interface Pendente {
@@ -56,16 +62,6 @@ function marcar(id: string, status: string, anterior: number | null, detalhe: st
     .run(id, status, anterior, detalhe.slice(0, 200), new Date().toISOString());
 }
 
-/** Guarda a ultima pagina recebida da Amazon (dados/preco-loja-amostra.html) para conferir os padroes. */
-function amostraParaConferir(html: string) {
-  try {
-    const dir = process.env.PEGA_DADOS_DIR?.trim() || path.join(process.cwd(), "dados");
-    fs.writeFileSync(path.join(dir, "preco-loja-amostra.html"), html.slice(0, 2_000_000));
-  } catch {
-    /* so diagnostico */
-  }
-}
-
 async function anteriorNaAmazon(o: Pendente): Promise<{ anterior: number | null; status: string; detalhe: string }> {
   const asin = asinDaUrl(o.url_original) || asinDaUrl(o.url_afiliado);
   if (!asin) return { anterior: null, status: "sem_id", detalhe: "link sem ASIN" };
@@ -79,7 +75,6 @@ async function anteriorNaAmazon(o: Pendente): Promise<{ anterior: number | null;
   });
   if (!res.ok) return { anterior: null, status: "erro", detalhe: `HTTP ${res.status}` };
   const html = (await res.text()).slice(0, 1_500_000);
-  amostraParaConferir(html);
   if (paginaBloqueada(html)) return { anterior: null, status: "bloqueado", detalhe: "amazon pediu verificação" };
   const anterior = precoAnteriorAmazon(html, o.preco);
   return { anterior, status: anterior ? "achou" : "sem_desconto", detalhe: anterior ? `de R$ ${anterior}` : "página sem preço riscado" };
@@ -97,6 +92,7 @@ export async function tickPrecoDaLoja(): Promise<string[]> {
   garantirTabelaPrecoLoja();
   const db = getDb();
   const lojas = lojasConferiveis();
+  if (!lojas.length) return [];
   const desde = new Date(Date.now() - 6 * 3600_000).toISOString();
   const pendentes = db
     .prepare(
@@ -132,6 +128,7 @@ export async function tickPrecoDaLoja(): Promise<string[]> {
 export function sqlAguardandoPrecoDaLoja(): { sql: string; args: string[] } {
   garantirTabelaPrecoLoja();
   const lojas = lojasConferiveis();
+  if (!lojas.length) return { sql: "", args: [] };
   return {
     sql: `AND NOT (o.loja IN (${lojas.map(() => "?").join(",")}) AND o.preco > 0
             AND (o.preco_antigo IS NULL OR o.preco_antigo <= o.preco) AND COALESCE(o.desconto_pct, 0) = 0
