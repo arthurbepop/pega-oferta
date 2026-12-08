@@ -1,0 +1,242 @@
+/**
+ * Fork: posts especiais do dois pila nos grupos do WhatsApp e no Telegram.
+ * - corre do dia: nos horarios escolhidos, um resumo com as melhores ofertas que o grupo recebeu hoje
+ * - convite: uma vez por semana, um post pedindo para compartilhar o grupo, com o link de convite
+ * Config em `configuracoes` (chave posts_especiais). Roda pelo relogio do servidor (instrumentation-node).
+ */
+import { getConfigOperacao, getDb, type Conexao } from "./db";
+import { enviarParaConexao, inicioDoDiaISO, PREFIXO_TELEGRAM } from "./disparador";
+import { PREFIXO_BUFFER } from "./buffer";
+import { cabecalhosWhatsapp } from "./segredo-interno";
+import { notaOferta, type DadosNota } from "./nota-oferta";
+import { contextoDaNota } from "./contexto-nota";
+import { linkDaMensagem, textoConvite, textoCorreDoDia, type ItemCorre } from "./posts-especiais-texto";
+
+const WA_URL = (process.env.WHATSAPP_URL || "http://127.0.0.1:4320").replace(/\/+$/, "");
+const FUSO = process.env.PEGA_FUSO || "America/Sao_Paulo";
+const CHAVE = "posts_especiais";
+/** Passou disso do horario marcado (PC estava desligado), pula: resumo das 12h as 18h nao faz sentido. */
+const TOLERANCIA_MIN = 60;
+
+export type TipoPost = "corre" | "convite";
+
+export interface ConfigPostsEspeciais {
+  corre_ligado: boolean;
+  corre_horarios: string[];
+  /** Minimo de ofertas postadas no dia para sair o resumo. */
+  corre_minimo: number;
+  convite_ligado: boolean;
+  /** 0 = domingo ... 6 = sabado */
+  convite_dia: number;
+  convite_hora: string;
+  /** Link de convite por destino, quando o automatico nao consegue (ex.: Telegram com ID numerico). */
+  convites_manuais: Record<string, string>;
+  /** Controle interno: "<tipo>:<horario>:<jid>" -> dia (YYYY-MM-DD) em que ja saiu. */
+  feitos: Record<string, string>;
+}
+
+const PADRAO: ConfigPostsEspeciais = {
+  corre_ligado: true,
+  corre_horarios: ["12:30", "20:30"],
+  corre_minimo: 3,
+  convite_ligado: true,
+  convite_dia: 0,
+  convite_hora: "19:00",
+  convites_manuais: {},
+  feitos: {},
+};
+
+export function lerConfigPostsEspeciais(): ConfigPostsEspeciais {
+  const row = getDb().prepare("SELECT valor FROM configuracoes WHERE chave = ?").get(CHAVE) as { valor: string } | undefined;
+  try {
+    return { ...PADRAO, ...(row ? (JSON.parse(row.valor) as Partial<ConfigPostsEspeciais>) : {}) };
+  } catch {
+    return { ...PADRAO };
+  }
+}
+
+function gravar(cfg: ConfigPostsEspeciais) {
+  getDb()
+    .prepare("INSERT INTO configuracoes (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor")
+    .run(CHAVE, JSON.stringify(cfg));
+}
+
+const RE_HORA = /^([01]?\d|2[0-3]):[0-5]\d$/;
+
+export function salvarConfigPostsEspeciais(novo: Partial<ConfigPostsEspeciais>): ConfigPostsEspeciais {
+  const atual = lerConfigPostsEspeciais();
+  const cfg: ConfigPostsEspeciais = { ...atual };
+  if (typeof novo.corre_ligado === "boolean") cfg.corre_ligado = novo.corre_ligado;
+  if (Array.isArray(novo.corre_horarios)) cfg.corre_horarios = novo.corre_horarios.filter((h) => RE_HORA.test(h)).slice(0, 4);
+  if (Number.isFinite(novo.corre_minimo)) cfg.corre_minimo = Math.min(5, Math.max(2, Number(novo.corre_minimo)));
+  if (typeof novo.convite_ligado === "boolean") cfg.convite_ligado = novo.convite_ligado;
+  if (Number.isInteger(novo.convite_dia) && novo.convite_dia! >= 0 && novo.convite_dia! <= 6) cfg.convite_dia = novo.convite_dia!;
+  if (novo.convite_hora && RE_HORA.test(novo.convite_hora)) cfg.convite_hora = novo.convite_hora;
+  if (novo.convites_manuais && typeof novo.convites_manuais === "object") {
+    cfg.convites_manuais = Object.fromEntries(
+      Object.entries(novo.convites_manuais)
+        .map(([k, v]) => [k, String(v || "").trim()] as const)
+        .filter(([, v]) => /^https:\/\/(chat\.whatsapp\.com|t\.me)\//.test(v))
+    );
+  }
+  gravar(cfg);
+  return cfg;
+}
+
+/** Data (YYYY-MM-DD), dia da semana e minuto do dia no fuso do painel. */
+function agoraNoFuso(): { dia: string; semana: number; minuto: number; diaDoAno: number } {
+  const partes = new Intl.DateTimeFormat("en-CA", {
+    timeZone: FUSO,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    weekday: "short",
+    hourCycle: "h23",
+  }).formatToParts(new Date());
+  const v = (t: string) => partes.find((p) => p.type === t)?.value || "";
+  const dia = `${v("year")}-${v("month")}-${v("day")}`;
+  const semana = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(v("weekday"));
+  const diaDoAno = Math.floor((Date.parse(dia) - Date.parse(`${v("year")}-01-01`)) / 86_400_000);
+  return { dia, semana, minuto: Number(v("hour")) * 60 + Number(v("minute")), diaDoAno };
+}
+
+function minutoDe(hhmm: string): number {
+  const [h, m] = hhmm.split(":").map(Number);
+  return h * 60 + m;
+}
+
+interface Destino {
+  jid: string;
+  nome: string;
+  instancia: string;
+}
+
+/** Grupos do WhatsApp e canais do Telegram ligados na esteira (as redes do Buffer ficam de fora). */
+export function destinosDosPosts(): Destino[] {
+  return (
+    getDb().prepare("SELECT jid, nome, instancia FROM grupos_auto WHERE ativo = 1 ORDER BY nome").all() as unknown as Destino[]
+  ).filter((d) => !d.jid.startsWith(PREFIXO_BUFFER));
+}
+
+const cacheConvite = new Map<string, { link: string; em: number }>();
+
+/** Link de convite do destino: o manual salvo, o do WhatsApp (o numero precisa ser admin) ou o @ publico do Telegram. */
+export async function linkDeConvite(d: Destino): Promise<string> {
+  const manual = lerConfigPostsEspeciais().convites_manuais[d.jid];
+  if (manual) return manual;
+  const cache = cacheConvite.get(d.jid);
+  if (cache && Date.now() - cache.em < 6 * 3600_000) return cache.link;
+  let link = "";
+  if (d.jid.startsWith(PREFIXO_TELEGRAM)) {
+    const c = getDb().prepare("SELECT destino FROM conexoes WHERE id = ?").get(d.jid.slice(PREFIXO_TELEGRAM.length)) as { destino: string } | undefined;
+    const usuario = (c?.destino || "").trim();
+    if (/^@\w{4,}$/.test(usuario)) link = `https://t.me/${usuario.slice(1)}`;
+  } else if (d.jid.endsWith("@g.us")) {
+    try {
+      const qs = new URLSearchParams({ jid: d.jid, ...(d.instancia ? { instancia: d.instancia } : {}) });
+      const res = await fetch(`${WA_URL}/convite?${qs}`, { headers: cabecalhosWhatsapp(), signal: AbortSignal.timeout(15_000) });
+      const r = (await res.json().catch(() => ({}))) as { link?: string };
+      link = r.link || "";
+    } catch {
+      link = "";
+    }
+  }
+  if (link) cacheConvite.set(d.jid, { link, em: Date.now() });
+  return link;
+}
+
+/** As melhores ofertas que este destino recebeu hoje, com o link que foi postado nele. */
+export function melhoresDoDia(jid: string, quantidade = 3): ItemCorre[] {
+  const linhas = getDb()
+    .prepare(
+      `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.desconto_pct, o.cupom, o.imagem_url, o.nichos, o.hash_dedup,
+              o.criado_em, MAX(e.mensagem) AS mensagem
+       FROM envios e JOIN ofertas o ON o.id = e.oferta_id
+       WHERE e.destino = ? AND e.status = 'enviado' AND e.criado_em >= ? AND o.status != 'descartada'
+       GROUP BY o.id`
+    )
+    .all(jid, inicioDoDiaISO()) as unknown as Array<DadosNota & { id: string; mensagem: string; nichos: string | null; hash_dedup: string; criado_em: string }>;
+  return linhas
+    .map((o) => ({ o, nota: notaOferta(o, contextoDaNota(o)).nota, link: linkDaMensagem(o.mensagem) }))
+    .filter((x) => x.link)
+    .sort((a, b) => b.nota - a.nota)
+    .slice(0, quantidade)
+    .map(({ o, link }) => ({ titulo: o.titulo, preco: o.preco, desconto_pct: o.desconto_pct, link }));
+}
+
+/** Texto que sairia agora neste destino (null = nao tem o que postar). */
+export async function textoDoPost(tipo: TipoPost, d: Destino): Promise<{ texto: string | null; motivo: string }> {
+  const cfg = lerConfigPostsEspeciais();
+  const { diaDoAno } = agoraNoFuso();
+  const convite = await linkDeConvite(d);
+  if (tipo === "convite") {
+    if (!convite) return { texto: null, motivo: "sem link de convite (cole um em Posts especiais)" };
+    return { texto: textoConvite(convite, Math.floor(diaDoAno / 7)), motivo: "" };
+  }
+  const itens = melhoresDoDia(d.jid);
+  if (itens.length < cfg.corre_minimo) return { texto: null, motivo: `só ${itens.length} oferta(s) postada(s) hoje` };
+  return { texto: textoCorreDoDia(itens, convite, diaDoAno), motivo: "" };
+}
+
+/** Manda um texto (sem foto) para o destino. Respeita o modo teste. */
+export async function enviarTexto(d: Destino, texto: string): Promise<{ ok: boolean; detalhe: string }> {
+  if (getConfigOperacao().modo_teste) return { ok: true, detalhe: "modo teste: não enviado" };
+  if (d.jid.startsWith(PREFIXO_TELEGRAM)) {
+    const conexao = getDb().prepare("SELECT * FROM conexoes WHERE id = ? AND tipo = 'telegram'").get(d.jid.slice(PREFIXO_TELEGRAM.length)) as Conexao | undefined;
+    if (!conexao) return { ok: false, detalhe: "conexão do Telegram não encontrada" };
+    return enviarParaConexao(conexao, texto, "");
+  }
+  try {
+    const res = await fetch(`${WA_URL}/enviar`, {
+      method: "POST",
+      signal: AbortSignal.timeout(100_000),
+      headers: { "Content-Type": "application/json", ...cabecalhosWhatsapp() },
+      body: JSON.stringify({ destino: d.jid, texto, ...(d.instancia ? { instancia: d.instancia } : {}) }),
+    });
+    const r = (await res.json().catch(() => ({}))) as { ok?: boolean; erro?: string };
+    return res.ok && r.ok ? { ok: true, detalhe: "enviado" } : { ok: false, detalhe: r.erro || `HTTP ${res.status}` };
+  } catch {
+    return { ok: false, detalhe: "WhatsApp não respondeu" };
+  }
+}
+
+let rodando = false;
+
+/** Chamado a cada minuto: posta o que venceu agora e ainda nao saiu hoje. */
+export async function tickPostsEspeciais(): Promise<string[]> {
+  if (rodando) return [];
+  rodando = true;
+  const notas: string[] = [];
+  try {
+    const cfg = lerConfigPostsEspeciais();
+    const { dia, semana, minuto } = agoraNoFuso();
+    const vencidos: Array<{ tipo: TipoPost; horario: string }> = [];
+    if (cfg.corre_ligado) for (const h of cfg.corre_horarios) vencidos.push({ tipo: "corre", horario: h });
+    if (cfg.convite_ligado && semana === cfg.convite_dia) vencidos.push({ tipo: "convite", horario: cfg.convite_hora });
+    for (const { tipo, horario } of vencidos) {
+      const desde = minuto - minutoDe(horario);
+      if (desde < 0 || desde > TOLERANCIA_MIN) continue;
+      for (const d of destinosDosPosts()) {
+        const chave = `${tipo}:${horario}:${d.jid}`;
+        if (cfg.feitos[chave] === dia) continue;
+        const { texto, motivo } = await textoDoPost(tipo, d);
+        // Marca o dia mesmo sem texto: nao fica tentando o minuto todo
+        const atual = lerConfigPostsEspeciais();
+        atual.feitos = Object.fromEntries(Object.entries(atual.feitos).filter(([, v]) => v === dia));
+        atual.feitos[chave] = dia;
+        gravar(atual);
+        if (!texto) {
+          notas.push(`${tipo} ${d.nome}: pulado (${motivo})`);
+          continue;
+        }
+        const r = await enviarTexto(d, texto);
+        notas.push(`${tipo} ${d.nome}: ${r.ok ? "ok" : r.detalhe}`);
+      }
+    }
+  } finally {
+    rodando = false;
+  }
+  return notas;
+}

@@ -129,7 +129,7 @@ async function corpoComFoto(base: Record<string, unknown>, imagemUrl: string): P
   return { ...base, ...(await fotoParaWhatsapp(imagemUrl)) };
 }
 
-async function enviarParaConexao(
+export async function enviarParaConexao(
   conexao: Conexao,
   mensagem: string,
   imagemUrl: string

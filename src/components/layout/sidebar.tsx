@@ -32,6 +32,7 @@ import {
   Share2,
   UserCog,
   X,
+  Megaphone,
 } from "lucide-react";
 
 export interface StatusSaude {
@@ -367,6 +368,7 @@ export function Sidebar({
           filhos: [
             { href: "/fila", label: "Esteira dos grupos", icon: MessageCircle },
             { href: "/fila/redes", label: "Regras das redes", icon: SlidersHorizontal },
+            { href: "/fila/posts", label: "Posts especiais", icon: Megaphone, novo: true },
           ],
         },
       ],

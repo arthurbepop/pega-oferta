@@ -13,6 +13,7 @@ const TELAS: Array<[string, string]> = [
   ["/ofertas", "Ofertas"],
   ["/fila", "Esteira & Fila"],
   ["/fila/redes", "Regras das redes"],
+  ["/fila/posts", "Posts especiais"],
   ["/cascata", "Meus Grupos"],
   ["/redes", "Outras Redes"],
   ["/rastreamento", "Rastreamento"],

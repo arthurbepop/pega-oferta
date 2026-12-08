@@ -1,6 +1,7 @@
 import { tickPilotoAutomatico } from "./lib/automacao";
 import { getDbGrupos, rodadaDeEnvios } from "./lib/grupos";
 import { religarLinksSemLoja } from "./lib/religar-links";
+import { tickPostsEspeciais } from "./lib/posts-especiais";
 
 // Prepara grupos/nichos e liga as fontes por nicho na primeira vez
 try {
@@ -13,6 +14,7 @@ const g = globalThis as typeof globalThis & {
   __pilotoTimer?: ReturnType<typeof setInterval>;
   __enviosTimer?: ReturnType<typeof setInterval>;
   __linksTimer?: ReturnType<typeof setInterval>;
+  __postsTimer?: ReturnType<typeof setInterval>;
 };
 
 // Busca de ofertas: no ritmo que a pessoa configurou
@@ -37,5 +39,16 @@ if (!g.__enviosTimer) {
 if (!g.__linksTimer) {
   g.__linksTimer = setInterval(() => {
     religarLinksSemLoja().catch(() => {});
+  }, 60_000);
+}
+
+// Fork: corre do dia e convite semanal nos grupos do WhatsApp e no Telegram
+if (!g.__postsTimer) {
+  g.__postsTimer = setInterval(() => {
+    tickPostsEspeciais()
+      .then((notas) => {
+        if (notas.length) console.log(`[posts-especiais] ${notas.join(" | ")}`);
+      })
+      .catch(() => {});
   }, 60_000);
 }
