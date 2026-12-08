@@ -106,13 +106,18 @@ export function dadosDoDia(): DadosRelatorio {
     .slice(0, 5)
     .map(({ o }) => ({ titulo: o.titulo, preco: o.preco, desconto_pct: o.desconto_pct }));
 
+  // Fila "viva": so o que ainda pode sair (antes contava oferta velha e descartada, numero inflado)
+  const horasFila = Number(cfg.expirar_ofertas_horas) || 24;
+  const filaDesde = new Date(Date.now() - horasFila * 3600_000).toISOString();
   const filas = (
     db
       .prepare(
         `SELECT g.nome, COUNT(*) AS total FROM grupo_esteira x JOIN grupos_auto g ON g.jid = x.jid
-         WHERE x.status = 'fila' AND g.ativo = 1 GROUP BY g.jid ORDER BY g.nome`
+         JOIN ofertas o ON o.id = x.oferta_id
+         WHERE x.status = 'fila' AND g.ativo = 1 AND o.status != 'descartada' AND o.criado_em >= ?
+         GROUP BY g.jid ORDER BY g.nome`
       )
-      .all() as Array<{ nome: string; total: number }>
+      .all(filaDesde) as Array<{ nome: string; total: number }>
   ).map((f) => ({ nome: f.nome.replace(/^dois pila · /, "").replace(/^Telegram · /, "").replace(/^X · .*/, "x"), total: f.total }));
 
   // Rastreio por canal: quais destinos ativos ainda nao tem tag da Amazon nem etiqueta do ML
@@ -161,8 +166,10 @@ export async function tickRelatorioDiario(): Promise<string[]> {
     const [hh, mm] = cfg.hora.split(":").map(Number);
     const desde = minuto - (hh * 60 + mm);
     if (desde < 0 || desde > 9 || cfg.feito === dia) return [];
-    gravar({ ...cfg, feito: dia });
     const r = await mandarRelatorio();
+    // Fork: so marca como feito se chegou (antes marcava antes: Telegram fora = resumo perdido).
+    // Erro tenta de novo no minuto seguinte, dentro da tolerancia de 9 min.
+    if (r.ok || desde >= 9) gravar({ ...cfg, feito: dia });
     return [`relatório ${dia}: ${r.detalhe}`];
   } finally {
     rodando = false;

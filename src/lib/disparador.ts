@@ -169,6 +169,12 @@ async function corpoComFoto(base: Record<string, unknown>, imagemUrl: string): P
   return { ...base, ...(await fotoParaWhatsapp(imagemUrl)) };
 }
 
+/**
+ * Fork: tempo maximo de uma chamada ao Telegram. Sem isso, uma chamada que nunca responde
+ * prendia a rodada de envios (rodadaEmAndamento ficava true) e nada mais saia ate reiniciar.
+ */
+const TEMPO_TELEGRAM_MS = 60_000;
+
 export async function enviarParaConexao(
   conexao: Conexao,
   mensagem: string,
@@ -195,7 +201,7 @@ export async function enviarParaConexao(
           form.append("caption", texto);
           if (html) form.append("parse_mode", "HTML");
           form.append("photo", new Blob([new Uint8Array(fotoMarcada)], { type: "image/jpeg" }), "oferta.jpg");
-          res = await fetch(endpoint, { method: "POST", body: form });
+          res = await fetch(endpoint, { method: "POST", body: form, signal: AbortSignal.timeout(TEMPO_TELEGRAM_MS) });
         } else {
           const body: Record<string, unknown> = comFoto
             ? { chat_id: conexao.destino, photo: imagemUrl, caption: texto }
@@ -205,6 +211,7 @@ export async function enviarParaConexao(
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
+            signal: AbortSignal.timeout(TEMPO_TELEGRAM_MS),
           });
         }
         const data = (await res.json().catch(() => ({}))) as { ok?: boolean; description?: string };
@@ -264,6 +271,7 @@ export async function enviarParaConexao(
       }
       const res = await fetch(`${base}/enviar`, {
         method: "POST",
+        signal: AbortSignal.timeout(100_000),
         headers: {
           "Content-Type": "application/json",
           ...cabecalhosWhatsapp(conexao.token),
@@ -494,6 +502,12 @@ function telegramNaEsteira(conexaoId: string): boolean {
 }
 const enviosGrupoRecentes = new Map<string, number>();
 
+/** Fork: a trava anti-duplicado so precisa dos ultimos segundos; sem limpar, o mapa crescia para sempre. */
+function limparEnviosRecentes(agora: number) {
+  if (enviosGrupoRecentes.size < 300) return;
+  for (const [k, em] of enviosGrupoRecentes) if (agora - em > 60_000) enviosGrupoRecentes.delete(k);
+}
+
 export interface ResultadoDisparoGrupos {
   ok: boolean;
   status: "enviado" | "simulado" | "erro" | "bloqueado";
@@ -543,6 +557,7 @@ export async function dispararOfertaEmGrupos(
   registrarGanchoDaOferta(oferta);
 
   const agora = Date.now();
+  limparEnviosRecentes(agora);
   const resultados: ResultadoDisparoGrupos["resultados"] = [];
   // Com as travas ligadas, um disparo pra varios grupos nao passa do limite do dia (de cada canal).
   const cfgTravas = getConfigOperacao();
@@ -668,6 +683,8 @@ export async function dispararOfertaEmGrupos(
       const d = (await res.json().catch(() => ({}))) as { ok?: boolean; erro?: string };
       const ok = Boolean(res.ok && d.ok);
       if (ok) contar();
+      // Falhou: libera a trava anti-duplicado para a proxima tentativa nao ser ignorada
+      else enviosGrupoRecentes.delete(chave);
       resultados.push({ destino, ok, erro: d.erro });
       db.prepare(
         "INSERT INTO envios (id, oferta_id, conexao_id, canal, destino, status, detalhe, mensagem, criado_em) VALUES (?, ?, NULL, 'whatsapp_baileys', ?, ?, ?, ?, ?)"

@@ -56,6 +56,21 @@ export function comentarioDaOferta(o: OfertaComentario): string {
   }
 }
 
+/**
+ * Fork: a IA falhou para esta oferta? Espera 15 min antes de pedir de novo. O envio tenta a mesma
+ * oferta a cada 20s enquanto a trava de intervalo segura; sem isso, cada tentativa chamava o Gemini.
+ */
+const falhasIA = new Map<string, number>();
+function iaFalhouHaPouco(id: string): boolean {
+  const em = falhasIA.get(id);
+  return Boolean(em && Date.now() - em < 15 * 60_000);
+}
+function marcarFalhaIA(id: string) {
+  const agora = Date.now();
+  falhasIA.set(id, agora);
+  if (falhasIA.size > 500) for (const [k, em] of falhasIA) if (agora - em > 15 * 60_000) falhasIA.delete(k);
+}
+
 /** Versao do envio: com GEMINI_API_KEY, pede a linha para a IA (uma vez por oferta). */
 export async function comentarioDaOfertaAsync(o: OfertaComentario): Promise<string> {
   try {
@@ -64,7 +79,7 @@ export async function comentarioDaOfertaAsync(o: OfertaComentario): Promise<stri
     if (!situacao) return "";
     const guardado = comentarioGuardado(o.id);
     if (guardado) return guardado;
-    if (iaConfigurada() && o.id) {
+    if (iaConfigurada() && o.id && !iaFalhouHaPouco(o.id)) {
       const texto = await gerarComentarioIA(o.titulo, situacao, tomDaOferta(dados, situacao));
       if (texto) {
         db()
@@ -72,6 +87,7 @@ export async function comentarioDaOfertaAsync(o: OfertaComentario): Promise<stri
           .run(o.id, texto, new Date().toISOString());
         return texto;
       }
+      marcarFalhaIA(o.id);
     }
     return gerarComentario(dados);
   } catch {

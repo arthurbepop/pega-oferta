@@ -272,6 +272,25 @@ export async function imagemDoConvite(): Promise<Buffer | null> {
 
 let rodando = false;
 
+/** Marca o post como feito hoje (e limpa as marcas de dias anteriores). */
+function marcarFeito(chave: string, dia: string) {
+  const atual = lerConfigPostsEspeciais();
+  atual.feitos = Object.fromEntries(Object.entries(atual.feitos).filter(([, v]) => v === dia));
+  atual.feitos[chave] = dia;
+  gravar(atual);
+}
+
+/** Tentativas que falharam hoje, por post. Na 3a falha desiste (nao fica tentando a hora inteira). */
+const tentativas = new Map<string, number>();
+const MAX_TENTATIVAS = 3;
+function desistir(chave: string, dia: string): boolean {
+  const k = `${dia}|${chave}`;
+  const n = (tentativas.get(k) ?? 0) + 1;
+  tentativas.set(k, n);
+  if (tentativas.size > 200) for (const key of tentativas.keys()) if (!key.startsWith(dia)) tentativas.delete(key);
+  return n >= MAX_TENTATIVAS;
+}
+
 /** Chamado a cada minuto: posta o que venceu agora e ainda nao saiu hoje. */
 /** Fork: o canal do X na esteira (destino buffer:<id> com a rede twitter). */
 export function destinoDoX(): Destino | null {
@@ -285,7 +304,8 @@ export function destinoDoX(): Destino | null {
 export function previaCorreX(): { post: string; respostas: string[]; imagem_url: string } | { motivo: string } {
   const x = destinoDoX();
   if (!x) return { motivo: "o X não está ligado na esteira" };
-  const itens = melhoresDoDia(x.jid, 5);
+  // Mesma lista da arte (antes o texto do X tinha 5 e a arte 4: a nº 5 ficava fora da imagem)
+  const itens = melhoresDoDia(x.jid, ITENS_DO_CORRE);
   const cfg = lerConfigPostsEspeciais();
   if (itens.length < cfg.corre_minimo) return { motivo: `só ${itens.length} oferta(s) postada(s) no X hoje` };
   const { diaDoAno } = agoraNoFuso();
@@ -373,19 +393,19 @@ export async function tickPostsEspeciais(): Promise<string[]> {
         const chave = `${tipo}:${horario}:${d.jid}`;
         if (cfg.feitos[chave] === dia) continue;
         const { texto, motivo } = await textoDoPost(tipo, d);
-        // Marca o dia mesmo sem texto: nao fica tentando o minuto todo
-        const atual = lerConfigPostsEspeciais();
-        atual.feitos = Object.fromEntries(Object.entries(atual.feitos).filter(([, v]) => v === dia));
-        atual.feitos[chave] = dia;
-        gravar(atual);
         if (!texto) {
+          // Sem texto: marca o dia e nao fica tentando o minuto todo
+          marcarFeito(chave, dia);
           notas.push(`${tipo} ${d.nome}: pulado (${motivo})`);
           continue;
         }
         // Fork: o corre do dia vai com a arte das melhores do dia (sem arte, so o texto)
         const imagem = tipo === "convite" ? await imagemDoConvite() : await arteDoCorre(d.jid);
         const r = await enviarTexto(d, texto, imagem || undefined);
-        notas.push(`${tipo} ${d.nome}: ${r.ok ? "ok" : r.detalhe}`);
+        // Fork: so marca como feito se saiu (ou depois de 3 tentativas). Antes marcava antes de
+        // mandar: WhatsApp fora do ar as 20h30 = corre perdido no dia.
+        if (r.ok || desistir(chave, dia)) marcarFeito(chave, dia);
+        notas.push(`${tipo} ${d.nome}: ${r.ok ? "ok" : `${r.detalhe} (tenta de novo no próximo minuto)`}`);
       }
     }
     // Fork: corre do dia no X, 1 vez por dia
@@ -393,11 +413,10 @@ export async function tickPostsEspeciais(): Promise<string[]> {
       const desde = minuto - minutoDe(cfg.corre_x_horario);
       const chave = `corre_x:${cfg.corre_x_horario}`;
       if (desde >= 0 && desde <= TOLERANCIA_MIN && cfg.feitos[chave] !== dia) {
-        const atual = lerConfigPostsEspeciais();
-        atual.feitos = Object.fromEntries(Object.entries(atual.feitos).filter(([, v]) => v === dia));
-        atual.feitos[chave] = dia;
-        gravar(atual);
         const r = await publicarCorreX();
+        // Sem o que postar (poucas ofertas) nao adianta tentar de novo; erro de envio tenta ate 3 vezes
+        const semConteudo = !r.ok && /oferta\(s\) postada|não está ligado/.test(r.detalhe);
+        if (r.ok || semConteudo || desistir(chave, dia)) marcarFeito(chave, dia);
         notas.push(`corre X: ${r.ok ? "ok" : r.detalhe}`);
       }
     }
