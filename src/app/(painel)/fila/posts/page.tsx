@@ -14,6 +14,14 @@ interface Config {
   convites_manuais: Record<string, string>;
 }
 
+interface ConfigAchado {
+  ligado: boolean;
+  desconto_min: number;
+  preco_min: number;
+  max_dia: number;
+  links: Record<string, string>;
+}
+
 interface Destino {
   jid: string;
   nome: string;
@@ -21,6 +29,7 @@ interface Destino {
   manual: string;
   corre: { texto: string | null; motivo: string };
   convite: { texto: string | null; motivo: string };
+  convite_arte: string;
 }
 
 const DIAS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
@@ -30,11 +39,14 @@ const campo = "rounded-[10px] border border-linha bg-transparent px-2.5 py-1.5 t
 export default function PostsEspeciais() {
   const [config, setConfig] = useState<Config | null>(null);
   const [destinos, setDestinos] = useState<Destino[]>([]);
+  const [achado, setAchado] = useState<ConfigAchado | null>(null);
+  const [previa, setPrevia] = useState<{ jid: string; url: string } | null>(null);
   const [aviso, setAviso] = useState("");
   const [ocupado, setOcupado] = useState(false);
 
-  const aplicar = (d: { config: Config; destinos: Destino[]; erro?: string }) => {
+  const aplicar = (d: { config: Config; destinos: Destino[]; achado?: ConfigAchado; erro?: string }) => {
     if (d.config) setConfig(d.config);
+    if (d.achado) setAchado(d.achado);
     if (d.destinos) setDestinos(d.destinos);
   };
 
@@ -60,13 +72,14 @@ export default function PostsEspeciais() {
 
   if (!config) return <p className="text-sm text-tinta-3">{aviso || "Carregando..."}</p>;
   const mudar = (parcial: Partial<Config>) => setConfig({ ...config, ...parcial });
+  const mudarAchado = (parcial: Partial<ConfigAchado>) => achado && setAchado({ ...achado, ...parcial });
 
   return (
     <div className="space-y-5">
       <PageHeader
-        subtitulo="Posts que fazem o grupo crescer: o resumo das melhores do dia e um convite por semana para compartilhar o grupo. Saem sozinhos nos grupos do WhatsApp e no Telegram ligados na esteira."
+        subtitulo="Posts que fazem o grupo crescer: o resumo das melhores do dia, um convite por semana e a arte de achado absurdo para compartilhar. Saem sozinhos nos grupos do WhatsApp e no Telegram ligados na esteira."
         acoes={
-          <button type="button" className={botaoForte} disabled={ocupado} onClick={() => enviar({ config }, "Salvo.")}>
+          <button type="button" className={botaoForte} disabled={ocupado} onClick={() => enviar({ config, achado }, "Salvo.")}>
             Salvar
           </button>
         }
@@ -123,6 +136,28 @@ export default function PostsEspeciais() {
         </section>
       </div>
 
+      {achado && (
+        <section className="caixa space-y-3 p-4">
+          <label className="flex items-center gap-2 font-semibold text-tinta">
+            <input type="checkbox" checked={achado.ligado} onChange={(e) => mudarAchado({ ligado: e.target.checked })} />
+            🚨 achado absurdo
+          </label>
+          <p className="text-sm text-tinta-2">
+            Oferta com desconto real muito alto sai com uma arte para compartilhar no lugar da foto, com o link do grupo, e a legenda pede para encaminhar.
+            Quem encaminha leva a oferta e o convite junto.
+          </p>
+          <div className="flex flex-wrap items-center gap-2 text-sm text-tinta-2">
+            desconto real de pelo menos
+            <input type="number" min={40} max={90} className={`${campo} w-16`} value={achado.desconto_min} onChange={(e) => mudarAchado({ desconto_min: Number(e.target.value) })} />
+            %, preço a partir de R$
+            <input type="number" min={0} className={`${campo} w-20`} value={achado.preco_min} onChange={(e) => mudarAchado({ preco_min: Number(e.target.value) })} />
+            , no máximo
+            <input type="number" min={1} max={10} className={`${campo} w-16`} value={achado.max_dia} onChange={(e) => mudarAchado({ max_dia: Number(e.target.value) })} />
+            por grupo por dia
+          </div>
+        </section>
+      )}
+
       {aviso && <p className="text-sm font-semibold text-tinta">{aviso}</p>}
 
       {destinos.map((d) => (
@@ -140,6 +175,33 @@ export default function PostsEspeciais() {
               onChange={(e) => mudar({ convites_manuais: { ...config.convites_manuais, [d.jid]: e.target.value } })}
             />
           </label>
+          {achado && (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-tinta-2">
+              link na arte do achado
+              <input
+                className={`${campo} w-[240px]`}
+                placeholder={d.convite_arte}
+                value={achado.links[d.jid] || ""}
+                onChange={(e) => mudarAchado({ links: { ...achado.links, [d.jid]: e.target.value } })}
+              />
+              <button
+                type="button"
+                className={botao}
+                onClick={() =>
+                  setPrevia(
+                    previa?.jid === d.jid
+                      ? null
+                      : { jid: d.jid, url: `/api/achado/previa?jid=${encodeURIComponent(d.jid)}&nome=${encodeURIComponent(d.nome)}&t=${Date.now()}` }
+                  )
+                }
+              >
+                {previa?.jid === d.jid ? "fechar prévia" : "ver arte do achado"}
+              </button>
+            </div>
+          )}
+          {previa?.jid === d.jid && (
+            <img src={previa.url} alt="Prévia da arte do achado absurdo" className="w-full max-w-[360px] rounded-[12px] ring-1 ring-linha" />
+          )}
           <div className="grid gap-3 md:grid-cols-2">
             {(["corre", "convite"] as const).map((tipo) => {
               const p = d[tipo];

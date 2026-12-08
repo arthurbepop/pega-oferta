@@ -55,6 +55,26 @@ export function fotoEmAltaResolucao(url: string): string {
   return url;
 }
 
+/** Baixa a foto na maior resolucao que der (grande, media do ML, original). Null se nao der. */
+export async function baixarFotoAlta(url: string): Promise<Buffer | null> {
+  if (!url || !/^https?:\/\//i.test(url)) return null;
+  try {
+    const pedir = (u: string) => fetchSeguro(u, { signal: AbortSignal.timeout(15_000), headers: { Accept: "image/*" } });
+    const alta = fotoEmAltaResolucao(url);
+    let res = await pedir(alta).catch(() => null);
+    // Resolucao maxima as vezes nao existe: volta para a media do ML e, por fim, a original
+    if ((!res || !res.ok) && /mlstatic\.com\/.*-F\.webp$/i.test(alta)) {
+      res = await pedir(alta.replace("D_NQ_NP_2X_", "D_NQ_NP_").replace(/-F\.webp$/i, "-O.webp")).catch(() => null);
+    }
+    if ((!res || !res.ok) && alta !== url) res = await pedir(url).catch(() => null);
+    if (!res || !res.ok) return null;
+    const bytes = Buffer.from(await res.arrayBuffer());
+    return bytes.length < 1000 || bytes.length > 15_000_000 ? null : bytes;
+  } catch {
+    return null;
+  }
+}
+
 /** O selo em PNG, na altura pedida: pilula branca, avatar redondo e o @. */
 async function selo(altura: number): Promise<Buffer> {
   const texto = textoDaMarca();
@@ -132,18 +152,8 @@ export async function fotoComMarca(url: string): Promise<Buffer | null> {
   const emCache = cache.get(chave);
   if (emCache) return emCache;
   try {
-    const pedir = (u: string) => fetchSeguro(u, { signal: AbortSignal.timeout(15_000), headers: { Accept: "image/*" } });
-    const alta = fotoEmAltaResolucao(url);
-    let res = await pedir(alta).catch(() => null);
-    // Resolucao maxima as vezes nao existe: volta para a media do ML e, por fim, a original
-    if ((!res || !res.ok) && /mlstatic\.com\/.*-F\.webp$/i.test(alta)) {
-      res = await pedir(alta.replace("D_NQ_NP_2X_", "D_NQ_NP_").replace(/-F\.webp$/i, "-O.webp")).catch(() => null);
-    }
-    if ((!res || !res.ok) && alta !== url) res = await pedir(url).catch(() => null);
-    if (!res) return null;
-    if (!res.ok) return null;
-    const original = Buffer.from(await res.arrayBuffer());
-    if (original.length < 1000 || original.length > 15_000_000) return null;
+    const original = await baixarFotoAlta(url);
+    if (!original) return null;
     const final = await aplicarMarca(original);
     if (cache.size > 200) cache.delete(cache.keys().next().value as string);
     cache.set(chave, final);

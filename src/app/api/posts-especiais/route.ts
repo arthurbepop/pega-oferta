@@ -8,6 +8,7 @@ import {
   textoDoPost,
   type TipoPost,
 } from "@/lib/posts-especiais";
+import { conviteDaArte, lerConfigAchado, salvarConfigAchado, type ConfigAchado } from "@/lib/achado";
 
 export const dynamic = "force-dynamic";
 
@@ -17,11 +18,11 @@ async function estado() {
   const destinos = await Promise.all(
     destinosDosPosts().map(async (d) => {
       const [corre, convite, link] = await Promise.all([textoDoPost("corre", d), textoDoPost("convite", d), linkDeConvite(d)]);
-      return { jid: d.jid, nome: d.nome, link_convite: link, manual: cfg.convites_manuais[d.jid] || "", corre, convite };
+      return { jid: d.jid, nome: d.nome, link_convite: link, manual: cfg.convites_manuais[d.jid] || "", corre, convite, convite_arte: conviteDaArte(d.jid, d.nome) };
     })
   );
   const { feitos: _feitos, ...config } = cfg;
-  return { config, destinos };
+  return { config, destinos, achado: lerConfigAchado() };
 }
 
 export async function GET() {
@@ -31,9 +32,11 @@ export async function GET() {
 export async function POST(req: Request) {
   const b = (await req.json().catch(() => ({}))) as {
     config?: Parameters<typeof salvarConfigPostsEspeciais>[0];
+    achado?: Partial<ConfigAchado>;
     enviar?: { tipo: TipoPost; jid: string };
   };
   if (b.config) salvarConfigPostsEspeciais(b.config);
+  if (b.achado) salvarConfigAchado(b.achado);
   if (b.enviar) {
     const d = destinosDosPosts().find((x) => x.jid === b.enviar!.jid);
     if (!d) return NextResponse.json({ erro: "Destino não encontrado." }, { status: 404 });

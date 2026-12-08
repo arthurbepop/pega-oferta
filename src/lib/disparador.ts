@@ -16,6 +16,7 @@ import { linkComTagDoUsuario, linkDeLojaOficial } from "./afiliado";
 import { credenciaisShopee } from "./shopee-api";
 import { cabecalhosWhatsapp } from "./segredo-interno";
 import { PREFIXO_BUFFER, publicarOfertaNoBuffer } from "./buffer";
+import { achadoParaDestino } from "./achado";
 
 export interface ResultadoDisparo {
   ok: boolean;
@@ -132,7 +133,9 @@ async function corpoComFoto(base: Record<string, unknown>, imagemUrl: string): P
 export async function enviarParaConexao(
   conexao: Conexao,
   mensagem: string,
-  imagemUrl: string
+  imagemUrl: string,
+  /** Fork: imagem ja pronta (ex.: arte do achado absurdo), no lugar da foto com marca d'agua. */
+  fotoPronta?: Buffer
 ): Promise<{ ok: boolean; detalhe: string }> {
   try {
     if (conexao.tipo === "telegram") {
@@ -140,9 +143,9 @@ export async function enviarParaConexao(
         return { ok: false, detalhe: "Token ou Chat ID do Telegram nao configurado." };
       }
       // Legenda de foto no Telegram vai ate 1024 caracteres: passou disso, manda so o texto.
-      const comFoto = Boolean(imagemUrl) && mensagem.length <= 1024;
+      const comFoto = (Boolean(imagemUrl) || Boolean(fotoPronta)) && mensagem.length <= 1024;
       // Fork: foto com a marca d'agua do dois pila vai como arquivo; sem ela, pela URL
-      const fotoMarcada = comFoto ? await fotoComMarca(imagemUrl) : null;
+      const fotoMarcada = comFoto ? fotoPronta || (await fotoComMarca(imagemUrl)) : null;
       const enviarTelegram = async (html: boolean) => {
         const endpoint = `https://api.telegram.org/bot${conexao.token}/${comFoto ? "sendPhoto" : "sendMessage"}`;
         const texto = html ? whatsParaHtmlTelegram(mensagem) : whatsSemMarcacao(mensagem);
@@ -555,15 +558,18 @@ export async function dispararOfertaEmGrupos(
       const conexao = db
         .prepare("SELECT * FROM conexoes WHERE id = ? AND tipo = 'telegram'")
         .get(destino.slice(PREFIXO_TELEGRAM.length)) as Conexao | undefined;
+      // Fork: achado absurdo sai com a arte para compartilhar e a linha "encaminha"
+      const achadoTg = conexao ? await achadoParaDestino(oferta, destino, infoDestino?.nome || "", inicioDoDiaISO()) : null;
+      const mensagemTg = achadoTg ? mensagemCanal + achadoTg.linha : mensagemCanal;
       const r = conexao
-        ? await enviarParaConexao(conexao, mensagemCanal, oferta.imagem_url || "")
+        ? await enviarParaConexao(conexao, mensagemTg, oferta.imagem_url || "", achadoTg?.arte)
         : { ok: false, detalhe: "Conexão do Telegram não encontrada. Confira em Conexões." };
       if (r.ok) usados++;
       else enviosGrupoRecentes.delete(chave);
       resultados.push({ destino, ok: r.ok, erro: r.ok ? undefined : r.detalhe });
       db.prepare(
         "INSERT INTO envios (id, oferta_id, conexao_id, canal, destino, status, detalhe, mensagem, criado_em) VALUES (?, ?, ?, 'telegram', ?, ?, ?, ?, ?)"
-      ).run(gerarId("env"), oferta.id, conexao?.id || null, destino, r.ok ? "enviado" : "erro", r.detalhe, mensagemCanal, new Date().toISOString());
+      ).run(gerarId("env"), oferta.id, conexao?.id || null, destino, r.ok ? "enviado" : "erro", r.detalhe, mensagemTg, new Date().toISOString());
       continue;
     }
     // Outras redes (Buffer): a rede do canal fica salva no destino da esteira (campo instancia)
@@ -578,6 +584,9 @@ export async function dispararOfertaEmGrupos(
       ).run(gerarId("env"), oferta.id, destino, r.ok ? "enviado" : "erro", r.detalhe, mensagemCanal, new Date().toISOString());
       continue;
     }
+    // Fork: achado absurdo (grupos do WhatsApp; canal do WhatsApp nao, la nao da pra encaminhar igual)
+    const achadoWa = destino.endsWith("@g.us") ? await achadoParaDestino(oferta, destino, infoDestino?.nome || "", inicioDoDiaISO()) : null;
+    const mensagemWa = achadoWa ? mensagemCanal + achadoWa.linha : mensagemCanal;
     try {
       const res = await fetch(`${WA_URL}/enviar`, {
         method: "POST",
@@ -586,14 +595,14 @@ export async function dispararOfertaEmGrupos(
         headers: { "Content-Type": "application/json", ...cabecalhosWhatsapp() },
         body: JSON.stringify({
           destino,
-          texto: mensagemCanal,
+          texto: mensagemWa,
           // Postar junto: cada grupo/canal do WhatsApp sai pelo numero dele
           ...(opcoes.juntos && infoDestino?.instancia
             ? { instancia: infoDestino.instancia }
             : opcoes.instancia
               ? { instancia: opcoes.instancia }
               : {}),
-          ...(await fotoParaWhatsapp(oferta.imagem_url || "")),
+          ...(achadoWa ? { imagem_base64: achadoWa.arte.toString("base64") } : await fotoParaWhatsapp(oferta.imagem_url || "")),
         }),
       });
       const d = (await res.json().catch(() => ({}))) as { ok?: boolean; erro?: string };
@@ -608,7 +617,7 @@ export async function dispararOfertaEmGrupos(
         destino,
         ok ? "enviado" : "erro",
         ok ? "Enviado direto para grupo via WhatsApp QR." : d.erro || "Falha no envio.",
-        mensagemCanal,
+        mensagemWa,
         new Date().toISOString()
       );
     } catch (e) {
