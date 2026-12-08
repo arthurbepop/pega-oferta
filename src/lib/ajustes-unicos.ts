@@ -40,6 +40,20 @@ const AJUSTES: Array<{ chave: string; aplicar: () => void }> = [
       getDb().prepare("DELETE FROM preco_loja WHERE status = 'bloqueado'").run();
     },
   },
+  {
+    // 08/12/2026: desconto desconhecido passou a contar como neutro na nota; as ofertas das ultimas
+    // 6h que cairam no X so pela nota voltam para a esteira
+    chave: "retriar_nota_desconto_desconhecido_2026_12_08",
+    aplicar: () => {
+      const desde = new Date(Date.now() - 6 * 3600_000).toISOString();
+      getDb()
+        .prepare(
+          `DELETE FROM grupo_esteira WHERE status = 'descartada' AND motivo LIKE 'Nota%' AND criado_em >= ?
+             AND oferta_id IN (SELECT id FROM ofertas WHERE (preco_antigo IS NULL OR preco_antigo <= preco) AND COALESCE(desconto_pct, 0) = 0)`
+        )
+        .run(desde);
+    },
+  },
 ];
 
 export function aplicarAjustesUnicos(): string[] {

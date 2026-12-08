@@ -43,6 +43,15 @@ export function descontoDaOferta(o: Pick<DadosNota, "preco" | "preco_antigo" | "
   return 0;
 }
 
+/**
+ * Fork: a fonte nao deu o preco "de" (so "Preço: R$ 287") e nao ha historico: o desconto e
+ * DESCONHECIDO, nao zero. Decisao do dono (08/12/2026): melhor passar uma oferta cara de vez em
+ * quando do que perder uma boa. Desconhecido conta como neutro (metade dos pontos de desconto).
+ */
+export function descontoDesconhecido(o: Pick<DadosNota, "preco" | "preco_antigo" | "desconto_pct">): boolean {
+  return !(Number(o.desconto_pct) > 0) && !(o.preco_antigo && o.preco > 0 && o.preco_antigo > o.preco);
+}
+
 function pontosLoja(loja: string, max: number): number {
   return LOJAS_GRANDES.has(loja) ? max : LOJAS_MEDIAS.has(loja) ? Math.round(max / 2) : 0;
 }
@@ -55,9 +64,10 @@ function tituloClaro(titulo: string): boolean {
 export function notaOferta(o: DadosNota, contexto?: ContextoNota): Nota {
   if (contexto) return notaComContexto(o, contexto);
   const desconto = descontoDaOferta(o);
+  const neutro = descontoDesconhecido(o);
   const partes = [
-    // 60% ou mais de desconto ja vale os 50 pontos
-    { nome: "Desconto", pontos: Math.round((Math.min(desconto, 60) / 60) * 50), max: 50 },
+    // 60% ou mais de desconto ja vale os 50 pontos; desconhecido fica no meio
+    { nome: neutro ? "Desconto (fonte não informou)" : "Desconto", pontos: neutro ? 25 : Math.round((Math.min(desconto, 60) / 60) * 50), max: 50 },
     { nome: "Preço antigo confirmado", pontos: o.preco_antigo && o.preco > 0 && o.preco_antigo > o.preco ? 10 : 0, max: 10 },
     { nome: "Cupom", pontos: (o.cupom || "").trim() ? 10 : 0, max: 10 },
     { nome: "Foto", pontos: /^https:\/\//i.test(o.imagem_url || "") ? 10 : 0, max: 10 },
@@ -76,11 +86,17 @@ export const PENALIDADE_MAQUIADO = 20;
  * menos a penalidade de desconto maquiado.
  */
 function notaComContexto(o: DadosNota, { historico, comissao }: ContextoNota): Nota {
-  const desconto = historico.suficiente && historico.desconto_real !== null ? historico.desconto_real : descontoDaOferta(o);
+  const comHistorico = historico.suficiente && historico.desconto_real !== null;
+  const desconto = comHistorico ? historico.desconto_real! : descontoDaOferta(o);
+  const neutro = !comHistorico && descontoDesconhecido(o);
   // Sem historico ainda, o produto fica no meio da escala: nem premia nem pune
   const pontosHistorico = !historico.suficiente ? 5 : historico.menor_preco ? 10 : historico.acima_do_normal ? 0 : 5;
   const partes = [
-    { nome: historico.suficiente ? "Desconto real (90 dias)" : "Desconto", pontos: Math.round((Math.min(desconto, 50) / 50) * 35), max: 35 },
+    {
+      nome: historico.suficiente ? "Desconto real (90 dias)" : neutro ? "Desconto (fonte não informou)" : "Desconto",
+      pontos: neutro ? 18 : Math.round((Math.min(desconto, 50) / 50) * 35),
+      max: 35,
+    },
     { nome: historico.menor_preco ? "Menor preço em 90 dias" : "Histórico de preço", pontos: pontosHistorico, max: 10 },
     { nome: "Comissão estimada", pontos: Math.round((Math.min(comissao.valor, COMISSAO_TETO_NOTA) / COMISSAO_TETO_NOTA) * 15), max: 15 },
     { nome: "Cupom", pontos: (o.cupom || "").trim() ? 10 : 0, max: 10 },

@@ -20,9 +20,10 @@ test("oferta completa com 60% de desconto tira 100", () => {
 
 test("desconto pesa metade da nota e para de crescer em 60%", () => {
   assert.equal(notaOferta({ ...base, desconto_pct: 90 }).nota, 100);
+  // Fork (08/12/2026): sem preco "de" o desconto e desconhecido e conta como neutro (metade)
   const sem = notaOferta({ ...base, desconto_pct: 0, preco_antigo: null });
-  assert.equal(sem.partes.find((p) => p.nome === "Desconto").pontos, 0);
-  assert.equal(sem.nota, 40);
+  assert.equal(sem.partes.find((p) => p.nome === "Desconto (fonte não informou)").pontos, 25);
+  assert.equal(sem.nota, 65);
 });
 
 test("sem desconto informado, usa o preco antigo", () => {
@@ -46,4 +47,14 @@ test("nicho Brinquedos pega brinquedo e continua em Bebes", () => {
   assert.ok(classificarNichos("Brinquedo educativo infantil").includes("bebes"));
   assert.ok(!classificarNichos("Controle remoto para ar condicionado").includes("brinquedos"));
   assert.ok(!classificarNichos("Pistola Fixação Finca Pino").includes("brinquedos"));
+});
+
+test("desconto desconhecido (fonte so mandou o preco final) conta como neutro, nao zero", async () => {
+  const { notaOferta } = await import("../src/lib/nota-oferta.ts");
+  const base = { titulo: "Controle Sem Fio Sony DualSense para PlayStation 5", loja: "mercadolivre", preco: 287, cupom: "", imagem_url: "https://x/f.jpg" };
+  const desconhecido = notaOferta({ ...base, preco_antigo: null, desconto_pct: null }).nota;
+  const comDesconto = notaOferta({ ...base, preco_antigo: 562, desconto_pct: 49 }).nota;
+  const semDesconto = notaOferta({ ...base, preco_antigo: 290, desconto_pct: 1 }).nota;
+  assert.ok(desconhecido > semDesconto, `desconhecido ${desconhecido} vs quase sem desconto ${semDesconto}`);
+  assert.ok(desconhecido < comDesconto, `desconhecido ${desconhecido} vs desconto real ${comDesconto}`);
 });
