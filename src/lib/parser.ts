@@ -101,7 +101,9 @@ export async function urlDaLojaNaMensagem(texto: string): Promise<{ encontrada: 
 export function limparTituloOferta(raw: string): string {
   return (raw || "")
     .replace(/[\uFE0F\u200D]/g, "")
+    // Fork: todo emoji (antes escapava "⏰", "⭐"... que vinham colados no nome pela fonte)
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
+    .replace(/\p{Extended_Pictographic}/gu, "")
     .replace(/[*_~`]/g, "")
     .replace(/^[\s•\-–—|\]>]+|[\s•\-–—|\[]+$/g, "")
     .replace(/\s+/g, " ")
