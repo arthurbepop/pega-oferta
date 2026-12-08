@@ -251,10 +251,18 @@ function produtoDoHtmlDaVitrineML(htmlBruto: string): string | null {
     trecho.match(/"url":"(?:https?:\/\/)?((?:produto|www)\.mercadolivre\.com\.br\/MLB-\d+[^"?#]*)/i);
   if (!m) return null;
   const produto = `https://${m[1]}`;
-  // Fork: a foto oficial do anuncio vem no mesmo cartao (servidor de imagens do ML, sem marca de ninguem)
-  const foto = trecho.match(/https?:\/\/http2\.mlstatic\.com\/D_[A-Za-z0-9_\-]+\.(?:webp|jpg|jpeg|png)/i);
-  if (foto) {
-    const grande = foto[0].replace(/^http:/, "https:").replace(/-[A-Z]\.(webp|jpg|jpeg|png)$/i, "-O.$1");
+  // Fork: a foto oficial do anuncio vem no mesmo cartao (servidor de imagens do ML, sem marca de ninguem).
+  // So dentro do cartao em destaque (ate o proximo card), como link completo ou so o codigo da foto.
+  const fimCard = trecho.indexOf('"id":"card-', 20);
+  const card = fimCard > 0 ? trecho.slice(0, fimCard) : trecho.slice(0, 15000);
+  const fotoUrl = card.match(/https?:\/\/http2\.mlstatic\.com\/D_[A-Za-z0-9_\-]+\.(?:webp|jpg|jpeg|png)/i);
+  const fotoId = card.match(/(\d{5,7}-ML[A-Z]{1,3}\d{6,}_\d{6})/);
+  const grande = fotoUrl
+    ? fotoUrl[0].replace(/^http:/, "https:").replace(/-[A-Z]{1,2}\.(webp|jpg|jpeg|png)$/i, "-O.$1")
+    : fotoId
+      ? `https://http2.mlstatic.com/D_NQ_NP_${fotoId[1]}-O.webp`
+      : "";
+  if (grande) {
     if (FOTOS_VITRINE.size > 500) FOTOS_VITRINE.delete(FOTOS_VITRINE.keys().next().value as string);
     FOTOS_VITRINE.set(chaveProdutoML(produto), grande);
   }
@@ -266,6 +274,13 @@ const FOTOS_VITRINE = new Map<string, string>();
 function chaveProdutoML(url: string): string {
   const m = url.match(/MLB-?\d+/i);
   return m ? m[0].replace("-", "").toUpperCase() : url.split("?")[0];
+}
+
+/** Fork: diagnostico, o comeco do cartao em destaque da vitrine. */
+export function cartaoDaVitrineML(htmlBruto: string): string {
+  const html = htmlBruto.replace(/\\u002F/gi, "/");
+  const i = html.indexOf('"id":"card-featured"');
+  return i < 0 ? "" : html.slice(i, i + 4000);
 }
 
 /** Fork: foto do produto que veio no cartao da vitrine de afiliado, se o bot ja passou por ela. */

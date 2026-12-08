@@ -6,7 +6,7 @@
 import { NextResponse } from "next/server";
 import { fetchSeguro } from "@/lib/rede-segura";
 import { extrairMetadadosUrl } from "@/lib/scraper-og";
-import { desencurtarUrl, fotoDaVitrineML } from "@/lib/afiliado";
+import { cartaoDaVitrineML, desencurtarUrl, fotoDaVitrineML } from "@/lib/afiliado";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +34,7 @@ export async function GET(req: Request) {
       tem_og_image: /og:image/i.test(html),
       fotos_mlstatic: Array.from(new Set(html.match(/https?:\/\/http2\.mlstatic\.com\/D_[^"'\s\\]+/gi) || [])).slice(0, 3),
       inicio_html: html.slice(0, 300),
+      cartao_destaque: cartaoDaVitrineML(html).slice(0, 2500),
     };
   } catch (e) {
     pagina = { erro: e instanceof Error ? e.message : String(e) };

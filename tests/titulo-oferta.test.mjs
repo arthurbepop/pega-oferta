@@ -26,3 +26,10 @@ test("fork: link de vitrine com outro produto e barrado", () => {
   assert.equal(linkBateComTitulo("Natura Homem Nós Deo Parfum 100ml", "https://www.mercadolivre.com.br/deo-parfum-natura-homem-nos-100-ml/p/MLB37406429"), true);
   assert.equal(linkBateComTitulo("Smart TV LG 55 4K", "https://www.mercadolivre.com.br/geladeira-brastemp-frost-free/p/MLB1"), false);
 });
+
+test("fork: palavra de categoria nao prova que e o mesmo produto", () => {
+  assert.equal(linkBateComTitulo("Perfume O Boticário Arbo 100ml", "https://www.mercadolivre.com.br/natura-deo-parfum-essencial-masculino-100ml/p/MLB1"), false);
+  assert.equal(linkBateComTitulo("Kit 2 Body Splash Amber Royale + Baccarah Rosé 100ml", "https://www.mercadolivre.com.br/body-splash-rosental-vibrant-200ml/p/MLB2"), false);
+  assert.equal(linkBateComTitulo("Kit 4 Body Splash de Luxo Iza Colônia Feminino 200ml", "https://www.mercadolivre.com.br/kit-4-body-splash-feminino-iza-200ml/p/MLB3"), true);
+  assert.equal(linkBateComTitulo("Club de Nuit Elite Armaf Masculino EDP 100ml", "https://www.mercadolivre.com.br/perfume-armaf-club-de-nuit-elite-edp-100ml/p/MLB4"), true);
+});

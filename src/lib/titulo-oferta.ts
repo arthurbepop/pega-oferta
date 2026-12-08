@@ -45,6 +45,11 @@ export function indiceDoTitulo(linhas: string[]): number {
   return melhor.i;
 }
 
+/** Palavras de categoria: aparecem em qualquer perfume, entao nao provam que e o mesmo produto. */
+const GENERICAS = new Set(
+  "perfume perfumes body splash colonia deo parfum eau toilette parfum edp edt kit kits masculino masculina feminino feminina unissex original importado presente luxo intense intenso desodorante fragrancia spray caixa itens smartphone celular".split(" "),
+);
+
 const MASC = /\b(man|men|homme|homem|masculino|masculina|male|pour homme|him)\b/;
 const FEM = /\b(woman|women|femme|mulher|feminino|feminina|female|pour femme|her)\b/;
 
@@ -70,7 +75,7 @@ export function linkBateComTitulo(titulo: string, url: string): boolean {
   const t = norm(titulo);
   const s = norm(slug.replace(/-/g, " "));
   if ((MASC.test(t) && FEM.test(s) && !MASC.test(s)) || (FEM.test(t) && MASC.test(s) && !FEM.test(s))) return false;
-  const fortes = t.split(" ").filter((w) => w.length >= 4 && !/^\d+$/.test(w));
+  const fortes = t.split(" ").filter((w) => w.length >= 4 && !/\d/.test(w) && !GENERICAS.has(w));
   if (!fortes.length) return true;
   return fortes.some((w) => s.includes(` ${w} `));
 }
