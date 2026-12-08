@@ -338,12 +338,17 @@ export async function publicarOfertaNoBuffer(
  * Fork: publica uma sequencia no X (post principal + respostas), por exemplo o corre do dia.
  * A foto (opcional) vai no primeiro post, com a marca d'agua do dois pila.
  */
-export async function publicarSequenciaX(canalId: string, partes: string[], imagemUrl?: string): Promise<{ ok: boolean; detalhe: string }> {
+export async function publicarSequenciaX(canalId: string, partes: string[], imagem?: string | Buffer): Promise<{ ok: boolean; detalhe: string }> {
   try {
     if (!partes.length) return { ok: false, detalhe: "Nada para postar." };
     const conta = await contaDoCanal(canalId);
     const primeiro: Record<string, unknown> = { text: partes[0] };
-    if (imagemUrl && /^https:\/\//i.test(imagemUrl)) {
+    const imagemUrl = typeof imagem === "string" ? imagem : "";
+    if (Buffer.isBuffer(imagem)) {
+      // Arte pronta (ex.: arte do corre do dia)
+      const id = await subirImagem(conta, imagem).catch(() => "");
+      if (id) primeiro.assets = [{ image: { id } }];
+    } else if (imagemUrl && /^https:\/\//i.test(imagemUrl)) {
       const marcada = await fotoComMarca(imagemUrl);
       const id = marcada ? await subirImagem(conta, marcada).catch(() => "") : "";
       primeiro.assets = [{ image: id ? { id } : { url: imagemUrl } }];

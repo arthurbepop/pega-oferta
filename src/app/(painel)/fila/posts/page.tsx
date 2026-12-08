@@ -175,6 +175,9 @@ export default function PostsEspeciais() {
             <input type="number" min={2} max={5} className={`${campo} w-16`} value={config.corre_minimo} onChange={(e) => mudar({ corre_minimo: Number(e.target.value) })} />
             ofertas no dia
           </label>
+          <button type="button" className={botao} disabled={ocupado} onClick={() => enviar({ previa_corre: true }, "Prévia mandada no seu Telegram.")}>
+            Mandar prévia (arte + texto) no meu Telegram
+          </button>
         </section>
 
         <section className="caixa space-y-3 p-4">

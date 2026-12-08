@@ -106,6 +106,31 @@ async function enviarMensagens(mensagens: string[]): Promise<{ ok: boolean; deta
   return { ok: true, detalhe: "enviado" };
 }
 
+/** Fork: manda uma imagem (JPEG) com legenda no Telegram privado do dono (prévias de arte). */
+export async function enviarFotoPrivada(jpeg: Buffer, legenda: string): Promise<{ ok: boolean; detalhe: string }> {
+  const bot = botTelegram();
+  const { chat_id } = lerConfigOperacao();
+  if (!bot?.token) return { ok: false, detalhe: "nenhum bot do Telegram em Conexões" };
+  if (!chat_id) return { ok: false, detalhe: "Telegram ainda não vinculado" };
+  const form = new FormData();
+  form.append("chat_id", String(chat_id));
+  form.append("caption", legenda.slice(0, 1024));
+  form.append("photo", new Blob([new Uint8Array(jpeg)], { type: "image/jpeg" }), "previa.jpg");
+  const res = await fetch(`https://api.telegram.org/bot${bot.token}/sendPhoto`, {
+    method: "POST",
+    signal: AbortSignal.timeout(30_000),
+    body: form,
+  }).catch(() => null);
+  const d = (await res?.json().catch(() => null)) as { ok?: boolean; description?: string } | null;
+  return d?.ok ? { ok: true, detalhe: "enviado" } : { ok: false, detalhe: d?.description || "o Telegram não respondeu" };
+}
+
+/** Fork: texto simples no Telegram privado do dono. */
+export async function enviarTextoPrivado(texto: string): Promise<{ ok: boolean; detalhe: string }> {
+  const esc = texto.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return enviarMensagens([esc]);
+}
+
 /** As melhores ofertas postadas hoje em qualquer grupo ou canal (uma vez cada). */
 export function ofertasDoKit(quantidade: number): ItemKit[] {
   // getDbGrupos garante a coluna ofertas.nichos (criada pelo modulo de grupos)

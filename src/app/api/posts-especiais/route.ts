@@ -5,6 +5,7 @@ import {
   imagemDoConvite,
   lerConfigPostsEspeciais,
   linkDeConvite,
+  enviarPreviaCorre,
   previaCorreX,
   publicarCorreX,
   salvarConfigPostsEspeciais,
@@ -60,6 +61,7 @@ export async function POST(req: Request) {
     vincular?: boolean;
     mandar_kit?: boolean;
     enviar_corre_x?: boolean;
+    previa_corre?: boolean;
     enviar?: { tipo: TipoPost; jid: string };
   };
   if (b.config) salvarConfigPostsEspeciais(b.config);
@@ -68,6 +70,10 @@ export async function POST(req: Request) {
   if (b.operacao) salvarConfigOperacao(b.operacao);
   if (b.vincular) {
     const r = await vincularTelegram();
+    if (!r.ok) return NextResponse.json({ erro: r.detalhe }, { status: 422 });
+  }
+  if (b.previa_corre) {
+    const r = await enviarPreviaCorre();
     if (!r.ok) return NextResponse.json({ erro: r.detalhe }, { status: 422 });
   }
   if (b.enviar_corre_x) {

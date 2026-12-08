@@ -12,6 +12,8 @@ import { notaOferta, type DadosNota } from "./nota-oferta";
 import { contextoDaNota } from "./contexto-nota";
 import { linkDaMensagem, textoConvite, textoCorreDoDia, textoCorreDoDiaX, type ItemCorre } from "./posts-especiais-texto";
 import { getDbGrupos } from "./grupos";
+import { gerarArteCorre } from "./arte-corre";
+import { enviarFotoPrivada, enviarTextoPrivado } from "./operacao-respostas";
 import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
@@ -289,13 +291,60 @@ export function previaCorreX(): { post: string; respostas: string[]; imagem_url:
   return { ...textoCorreDoDiaX(itens, diaDoAno), imagem_url: itens[0].imagem_url || "" };
 }
 
-/** Publica o corre do dia no X agora. Respeita o modo teste. */
+/**
+ * Fork: arte do corre do dia com as melhores que ESTE destino recebeu hoje (fotos baixadas na hora).
+ * E a mesma funcao para o post de verdade e para a previa no Telegram privado.
+ */
+export async function arteDoCorre(jid: string): Promise<Buffer | null> {
+  try {
+    return await gerarArteCorre(melhoresDoDia(jid, 5));
+  } catch (e) {
+    console.error("[corre] arte falhou:", e);
+    return null;
+  }
+}
+
+/** Publica o corre do dia no X agora (com a arte; sem arte, a foto da nº 1). Respeita o modo teste. */
 export async function publicarCorreX(): Promise<{ ok: boolean; detalhe: string }> {
   const x = destinoDoX();
   const previa = previaCorreX();
   if (!x || "motivo" in previa) return { ok: false, detalhe: "motivo" in previa ? previa.motivo : "sem X" };
   if (getConfigOperacao().modo_teste) return { ok: true, detalhe: "modo teste: não enviado" };
-  return publicarSequenciaX(x.jid.slice(PREFIXO_BUFFER.length), [previa.post, ...previa.respostas], previa.imagem_url);
+  const arte = await arteDoCorre(x.jid);
+  return publicarSequenciaX(x.jid.slice(PREFIXO_BUFFER.length), [previa.post, ...previa.respostas], arte ?? previa.imagem_url);
+}
+
+/**
+ * Fork: previa REAL do corre do dia, no Telegram privado do dono: para cada destino, a arte e o
+ * texto que sairiam agora (mesmas funcoes do post de verdade). Nao publica nada.
+ */
+export async function enviarPreviaCorre(): Promise<{ ok: boolean; detalhe: string }> {
+  const cfg = lerConfigPostsEspeciais();
+  const notas: string[] = [];
+  const x = destinoDoX();
+  if (x) {
+    const p = previaCorreX();
+    if ("motivo" in p) notas.push(`X: ${p.motivo}`);
+    else {
+      const arte = await arteDoCorre(x.jid);
+      const legenda = `prévia · corre do dia no X (sai às ${cfg.corre_x_horario})\n\n${p.post}`;
+      const r = arte ? await enviarFotoPrivada(arte, legenda) : await enviarTextoPrivado(`${legenda}\n\n(sem arte: menos de 2 ofertas com foto)`);
+      notas.push(`X: ${r.ok ? "ok" : r.detalhe}`);
+    }
+  }
+  for (const d of destinosDosPosts()) {
+    const { texto, motivo } = await textoDoPost("corre", d);
+    if (!texto) {
+      notas.push(`${d.nome}: ${motivo}`);
+      continue;
+    }
+    const arte = await arteDoCorre(d.jid);
+    const legenda = `prévia · corre do dia em ${d.nome} (sai às ${cfg.corre_horarios.join(" e ")})`;
+    const r = arte ? await enviarFotoPrivada(arte, legenda) : await enviarTextoPrivado(`${legenda}\n(sem arte: menos de 2 ofertas com foto)`);
+    notas.push(`${d.nome}: ${r.ok ? "ok" : r.detalhe}`);
+  }
+  const ok = notas.some((n) => n.endsWith(": ok"));
+  return { ok, detalhe: notas.join(" | ") || "nenhum destino" };
 }
 
 export async function tickPostsEspeciais(): Promise<string[]> {
@@ -324,7 +373,9 @@ export async function tickPostsEspeciais(): Promise<string[]> {
           notas.push(`${tipo} ${d.nome}: pulado (${motivo})`);
           continue;
         }
-        const r = await enviarTexto(d, texto, tipo === "convite" ? (await imagemDoConvite()) || undefined : undefined);
+        // Fork: o corre do dia vai com a arte das melhores do dia (sem arte, so o texto)
+        const imagem = tipo === "convite" ? await imagemDoConvite() : await arteDoCorre(d.jid);
+        const r = await enviarTexto(d, texto, imagem || undefined);
         notas.push(`${tipo} ${d.nome}: ${r.ok ? "ok" : r.detalhe}`);
       }
     }

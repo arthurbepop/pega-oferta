@@ -4,7 +4,7 @@ import { religarLinksSemLoja } from "./lib/religar-links";
 import { tickPostsEspeciais } from "./lib/posts-especiais";
 import { tickCuponsAuto } from "./lib/cupons-auto";
 import { tickOperacaoRespostas } from "./lib/operacao-respostas";
-import { aplicarAjustesUnicos } from "./lib/ajustes-unicos";
+import { aplicarAjustesAssincronos, aplicarAjustesUnicos } from "./lib/ajustes-unicos";
 
 // Prepara grupos/nichos e liga as fontes por nicho na primeira vez
 try {
@@ -20,6 +20,12 @@ try {
 } catch {
   /* tenta de novo no proximo inicio */
 }
+// Os que precisam de rede rodam 1 minuto depois (WhatsApp e Telegram ja de pe)
+setTimeout(() => {
+  aplicarAjustesAssincronos()
+    .then((n) => n.length && console.log(`[ajustes] ${n.join(" | ")}`))
+    .catch(() => {});
+}, 60_000);
 
 const g = globalThis as typeof globalThis & {
   __pilotoTimer?: ReturnType<typeof setInterval>;

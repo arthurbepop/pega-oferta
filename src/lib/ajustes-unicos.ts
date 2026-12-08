@@ -5,6 +5,7 @@
  */
 import { getDb, getConfigOperacao, salvarConfigOperacao } from "./db";
 import { lerRegrasRedes, salvarRegrasRedes } from "./regras-redes";
+import { enviarPreviaCorre } from "./posts-especiais";
 
 const AJUSTES: Array<{ chave: string; aplicar: () => void }> = [
   {
@@ -34,4 +35,25 @@ export function aplicarAjustesUnicos(): string[] {
     }
   }
   return feitos;
+}
+
+/**
+ * Ajustes que precisam de rede (ex.: mandar uma previa no Telegram). Rodam 1 vez, um pouco
+ * depois de o bot subir; so ficam marcados como feitos se deram certo.
+ */
+const AJUSTES_ASSINCRONOS: Array<{ chave: string; aplicar: () => Promise<{ ok: boolean; detalhe: string }> }> = [
+  // 08/12/2026: primeira previa da arte do corre do dia, pelo fluxo real
+  { chave: "previa_corre_2026_12_08", aplicar: enviarPreviaCorre },
+];
+
+export async function aplicarAjustesAssincronos(): Promise<string[]> {
+  const db = getDb();
+  const notas: string[] = [];
+  for (const a of AJUSTES_ASSINCRONOS) {
+    if (db.prepare("SELECT 1 FROM configuracoes WHERE chave = ?").get(a.chave)) continue;
+    const r = await a.aplicar().catch((e) => ({ ok: false, detalhe: e instanceof Error ? e.message : String(e) }));
+    notas.push(`${a.chave}: ${r.detalhe}`);
+    if (r.ok) db.prepare("INSERT INTO configuracoes (chave, valor) VALUES (?, ?)").run(a.chave, new Date().toISOString());
+  }
+  return notas;
 }
