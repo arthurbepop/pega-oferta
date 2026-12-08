@@ -180,20 +180,25 @@ export async function textoDoPost(tipo: TipoPost, d: Destino): Promise<{ texto: 
   return { texto: textoCorreDoDia(itens, convite, diaDoAno), motivo: "" };
 }
 
-/** Manda um texto (sem foto) para o destino. Respeita o modo teste. */
-export async function enviarTexto(d: Destino, texto: string): Promise<{ ok: boolean; detalhe: string }> {
+/** Manda um texto para o destino, com imagem opcional (ex.: arte do cupom). Respeita o modo teste. */
+export async function enviarTexto(d: Destino, texto: string, imagem?: Buffer): Promise<{ ok: boolean; detalhe: string }> {
   if (getConfigOperacao().modo_teste) return { ok: true, detalhe: "modo teste: não enviado" };
   if (d.jid.startsWith(PREFIXO_TELEGRAM)) {
     const conexao = getDb().prepare("SELECT * FROM conexoes WHERE id = ? AND tipo = 'telegram'").get(d.jid.slice(PREFIXO_TELEGRAM.length)) as Conexao | undefined;
     if (!conexao) return { ok: false, detalhe: "conexão do Telegram não encontrada" };
-    return enviarParaConexao(conexao, texto, "");
+    return enviarParaConexao(conexao, texto, "", imagem);
   }
   try {
     const res = await fetch(`${WA_URL}/enviar`, {
       method: "POST",
       signal: AbortSignal.timeout(100_000),
       headers: { "Content-Type": "application/json", ...cabecalhosWhatsapp() },
-      body: JSON.stringify({ destino: d.jid, texto, ...(d.instancia ? { instancia: d.instancia } : {}) }),
+      body: JSON.stringify({
+        destino: d.jid,
+        texto,
+        ...(d.instancia ? { instancia: d.instancia } : {}),
+        ...(imagem ? { imagem_base64: imagem.toString("base64") } : {}),
+      }),
     });
     const r = (await res.json().catch(() => ({}))) as { ok?: boolean; erro?: string };
     return res.ok && r.ok ? { ok: true, detalhe: "enviado" } : { ok: false, detalhe: r.erro || `HTTP ${res.status}` };

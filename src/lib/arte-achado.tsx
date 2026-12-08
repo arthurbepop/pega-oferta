@@ -69,6 +69,20 @@ function avatarDaMarca(): string {
   return avatar || "";
 }
 
+const cacheSticker = new Map<string, string>();
+/** Sticker do manual da marca (public/marca/stickers/<nome>.png) como data URL; "" se faltar. */
+export function stickerDaMarca(nome: string): string {
+  if (!cacheSticker.has(nome)) {
+    try {
+      const png = fs.readFileSync(path.join(process.cwd(), "public", "marca", "stickers", `${nome}.png`));
+      cacheSticker.set(nome, `data:image/png;base64,${png.toString("base64")}`);
+    } catch {
+      cacheSticker.set(nome, "");
+    }
+  }
+  return cacheSticker.get(nome) || "";
+}
+
 /** Foto do produto em PNG, recortada para caber no card sem distorcer (fundo branco). */
 async function fotoPronta(url: string, pronta?: Buffer): Promise<string> {
   const bytes = pronta || (await baixarFotoAlta(url));
@@ -111,6 +125,7 @@ export async function gerarArteAchado(oferta: DadosArteAchado, convite: string, 
   // Sem a foto do produto a arte nao vende: quem chama manda a oferta normal
   if (!foto) throw new Error("sem foto do produto");
   const logo = avatarDaMarca();
+  const achadao = stickerDaMarca("achadao");
   const antigo = oferta.preco_antigo && oferta.preco_antigo > oferta.preco ? oferta.preco_antigo : null;
   const loja = LOJAS[oferta.loja] || oferta.loja || "";
   const linkConvite = conviteLegivel(convite);
@@ -137,24 +152,27 @@ export async function gerarArteAchado(oferta: DadosArteAchado, convite: string, 
           {logo ? <img src={logo} width={84} height={84} style={{ borderRadius: 42, border: borda }} alt="" /> : null}
           <div style={{ marginLeft: 20, fontSize: 52, fontWeight: 800, letterSpacing: -2.4 }}>dois pila</div>
         </div>
-        <div
-          style={{
-            display: "flex",
-            fontFamily: "Sticker",
-            fontStyle: "italic",
-            fontWeight: 900,
-            fontSize: 50,
-            background: C.amarelo,
-            color: C.tinta,
-            padding: "14px 30px",
-            border: `6px solid ${C.branco}`,
-            borderRadius: 10,
-            boxShadow: "0 4px 10px rgba(17,24,39,0.3)",
-            transform: "rotate(4deg)",
-          }}
-        >
-          achado absurdo
-        </div>
+        {achadao ? (
+          <img src={achadao} width={300} height={217} style={{ marginTop: -24, marginRight: -18 }} alt="" />
+        ) : (
+          <div
+            style={{
+              display: "flex",
+              fontFamily: "Sticker",
+              fontStyle: "italic",
+              fontWeight: 900,
+              fontSize: 50,
+              background: C.amarelo,
+              color: C.tinta,
+              padding: "14px 30px",
+              border: `6px solid ${C.branco}`,
+              borderRadius: 10,
+              transform: "rotate(4deg)",
+            }}
+          >
+            achadão!
+          </div>
+        )}
       </div>
 
       {/* card da foto */}

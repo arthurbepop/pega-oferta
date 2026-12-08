@@ -13,6 +13,7 @@ import { PREFIXO_BUFFER } from "./buffer";
 import { lerPadraoCupom, resolverLinksLojasComAfiliado } from "./cupom-padrao-server";
 import { registrarCupomAutomatico } from "./scraper-og";
 import { enviarTexto } from "./posts-especiais";
+import { gerarArteCupom } from "./arte-cupom-auto";
 import {
   analisarCupomGeral,
   chaveDoCupom,
@@ -163,12 +164,12 @@ function linkDaPaginaDeCupons(loja: string): string {
   }
 }
 
-async function postarEmTodos(texto: string, loja: string): Promise<string[]> {
+async function postarEmTodos(texto: string, loja: string, imagem?: Buffer): Promise<string[]> {
   const cfg = lerConfigCuponsAuto();
   const enviados: string[] = [];
   for (const d of destinosDeCupom(loja)) {
     if (postsDeCupomHoje(d.jid) >= cfg.max_dia) continue;
-    const r = await enviarTexto(d, texto);
+    const r = await enviarTexto(d, texto, imagem);
     if (r.ok) enviados.push(d.jid);
   }
   return enviados;
@@ -187,7 +188,9 @@ async function postarCupom(id: string, c: CupomGeral): Promise<string> {
     banco().prepare("UPDATE cupons_auto SET status = 'ignorado', detalhe = ? WHERE id = ?").run("sem link de afiliado da loja", id);
     return "ignorado: sem link de afiliado da loja";
   }
-  const enviados = await postarEmTodos(textoCupom(c, link), c.loja);
+  // Arte com o sticker "cupom!" (se falhar, vai so o texto)
+  const arte = await gerarArteCupom(c).catch(() => undefined);
+  const enviados = await postarEmTodos(textoCupom(c, link), c.loja, arte);
   banco()
     .prepare("UPDATE cupons_auto SET status = 'postado', codigo = ?, dados = ?, postado_em = ?, detalhe = ? WHERE id = ?")
     .run(c.codigo, JSON.stringify(c), new Date().toISOString(), `enviado: ${enviados.join(",")}`, id);
