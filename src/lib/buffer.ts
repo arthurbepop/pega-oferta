@@ -6,7 +6,8 @@
 import { getDb, type Oferta } from "./db";
 import { gerarArteStory } from "./arte-story";
 import { textoParaRede, threadX } from "./texto-redes";
-import { escolherGancho, seloLojaOficial } from "./ganchos";
+import { seloLojaOficial } from "./ganchos";
+import { escolhaDaOferta } from "./parser";
 import { condicoesDaOferta, linhaChegarNoValor, precoPorUnidade } from "./oferta-extras";
 import { precoNoPix } from "./preco";
 import { fotoComMarca } from "./marca-dagua";
@@ -289,9 +290,12 @@ export async function publicarOfertaNoBuffer(
     } else {
       // Fork: gancho + linhas extras (preco por unidade, pra chegar no valor, loja oficial)
       const condicoes = condicoesDaOferta(oferta.texto_original, oferta.cupom, precoNoPix(oferta.texto_original, oferta.preco));
+      // Mesmo gancho dos grupos (mesma escolha) e o titulo limpo (sem emoji colado da fonte)
+      const escolha = escolhaDaOferta(oferta);
       const comGancho = {
         ...oferta,
-        gancho: escolherGancho(oferta.titulo, new Date(), { preco: oferta.preco }),
+        titulo: escolha.tituloLimpo,
+        gancho: escolha.gancho,
         extras: {
           unidade: precoPorUnidade(oferta.titulo, oferta.preco),
           condicoes: linhaChegarNoValor(condicoes),

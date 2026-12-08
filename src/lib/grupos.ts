@@ -650,7 +650,7 @@ export function moverNaEsteira(jid: string, ofertaId: string, para: "fila" | "de
 }
 
 /** A trava so pediu pra esperar o intervalo entre envios: tenta de novo na proxima volta do relogio. */
-const RE_ESPERA_INTERVALO = /^Intervalo de \d+s entre envios/;
+const RE_ESPERA_INTERVALO = /^(Intervalo de \d+s entre envios|Ritmo do dia)/;
 
 async function enviarUma(
   g: GrupoAuto,

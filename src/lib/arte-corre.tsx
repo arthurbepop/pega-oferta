@@ -101,18 +101,21 @@ function hoje(): string {
   return new Date().toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" });
 }
 
+/** Card sem foto: a etiqueta do dois pila no lugar (a numeracao continua igual a do texto). */
+function fotoReserva(): string {
+  return stickerDaMarca("pilinha-etiqueta-dois") || avatar();
+}
+
 /**
- * Gera a arte com as ate 4 melhores que tem foto. Null quando sobram menos de 2 com foto
+ * Gera a arte com as 4 primeiras da lista, NA MESMA ORDEM do texto (a nº 2 da arte e a nº 2
+ * da mensagem). Foto que nao baixa vira a etiqueta do dois pila. Null quando menos de 2 tem foto
  * (ai o post sai sem arte, como antes).
  */
 export async function gerarArteCorre(itens: ItemArteCorre[]): Promise<Buffer | null> {
-  const comFoto: Array<ItemArteCorre & { src: string }> = [];
-  for (const item of itens) {
-    if (comFoto.length >= 4) break;
-    const src = await fotoDoCard(item);
-    if (src) comFoto.push({ ...item, src });
-  }
-  if (comFoto.length < 2) return null;
+  const lista = itens.slice(0, 4);
+  const fotos = await Promise.all(lista.map((item) => fotoDoCard(item)));
+  if (fotos.filter(Boolean).length < 2) return null;
+  const comFoto: Array<ItemArteCorre & { src: string }> = lista.map((item, i) => ({ ...item, src: fotos[i] || fotoReserva() }));
 
   const logo = avatar();
   const corre = stickerDaMarca("corre");

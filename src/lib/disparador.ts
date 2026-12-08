@@ -9,7 +9,8 @@ import {
   type Marca,
   type Oferta,
 } from "./db";
-import { formatarMensagemOferta } from "./parser";
+import { formatarMensagemOferta, registrarGanchoDaOferta } from "./parser";
+import { foraDoRitmo } from "./ritmo";
 import { comentarioDaOfertaAsync } from "./comentario";
 import { linkDoDestino } from "./rastreio";
 import { EnderecoBloqueado, fetchConexao } from "./rede-segura";
@@ -129,6 +130,15 @@ function contarEnviosHoje(canal?: CanalDoLimite): number {
 function limiteDoCanal(cfg: ConfigOperacao, canal: CanalDoLimite): number {
   if (canal === "buffer") return Number.POSITIVE_INFINITY;
   return canal === "telegram" ? cfg.limite_telegram : cfg.limite_diario;
+}
+
+export function foraDoRitmoWhatsapp(cfg: ConfigOperacao, enviadosHoje: number, minutoAgora: number): boolean {
+  return foraDoRitmo(cfg.limite_diario, cfg.horario_inicio, cfg.horario_fim, enviadosHoje, minutoAgora);
+}
+
+function minutoNoFuso(): number {
+  const { h, m } = relogioNoFuso();
+  return h * 60 + m;
 }
 
 /** Vagas que ainda restam hoje no canal. */
@@ -340,6 +350,7 @@ export async function dispararOferta(
     const bloqueio = checarTravas(oferta.id, mensagem);
     if (bloqueio) return bloqueio;
   }
+  registrarGanchoDaOferta(oferta);
   // Fork: Telegram que virou destino da esteira (telegram:<id>) sai pelo piloto, nao por aqui
   const conexoes = (
     db.prepare("SELECT * FROM conexoes WHERE marca_id = ? AND ativa = 1").all(marca.id) as unknown as Conexao[]
@@ -447,9 +458,15 @@ export function checarTravas(ofertaId: string, mensagem: string, destinos?: stri
     return bloquear("limite", `Limite diario de ${limite} envios atingido.`);
   }
   if (!dentroDaJanela(cfg.horario_inicio, cfg.horario_fim)) {
-    return bloquear("horario", `Fora da janela de envio (${cfg.horario_inicio}–${cfg.horario_fim}).`);
+    // Fork: nao grava no historico (o relogio tenta a cada 20s e enchia o log: 47 linhas por noite)
+    return { ok: false, status: "bloqueado", detalhe: `Fora da janela de envio (${cfg.horario_inicio}–${cfg.horario_fim}).`, mensagem, enviosCriados: 0 };
   }
-  const falta = Math.min(...canais.map((c) => segundosParaProximoEnvio(cfg.intervalo_segundos, c)));
+  // O canal mais restrito manda: um disparo Telegram + espelho no WhatsApp espera o intervalo
+  // do WhatsApp (com o minimo, o espelho podia sair segundos depois de outro grupo de WhatsApp)
+  if (canais.length === 1 && canais[0] === "whatsapp_baileys" && foraDoRitmoWhatsapp(cfg, contarEnviosHoje("whatsapp_baileys"), minutoNoFuso())) {
+    return { ok: false, status: "bloqueado", detalhe: "Ritmo do dia: guardando vaga do WhatsApp para a noite.", mensagem, enviosCriados: 0 };
+  }
+  const falta = Math.max(...canais.map((c) => segundosParaProximoEnvio(cfg.intervalo_segundos, c)));
   if (falta > 0) {
     // Nao grava no historico: o relogio tenta de novo sozinho e isso encheria o log.
     return {
@@ -523,6 +540,7 @@ export async function dispararOfertaEmGrupos(
     const bloqueio = checarTravas(oferta.id, mensagem, destinos);
     if (bloqueio) return { ...base, ok: false, status: "bloqueado", detalhe: bloqueio.detalhe, enviados: 0, resultados: [] };
   }
+  registrarGanchoDaOferta(oferta);
 
   const agora = Date.now();
   const resultados: ResultadoDisparoGrupos["resultados"] = [];
@@ -541,6 +559,10 @@ export async function dispararOfertaEmGrupos(
     if (!vagas.has(canal)) vagas.set(canal, opcoes.ignorarTravas ? Number.POSITIVE_INFINITY : vagasDoCanal(cfgTravas, canal));
     if ((usadosNoCanal.get(canal) ?? 0) >= (vagas.get(canal) ?? 0)) {
       resultados.push({ destino, ok: false, erro: "Limite diario de envios atingido." });
+      continue;
+    }
+    if (!opcoes.ignorarTravas && canal === "whatsapp_baileys" && foraDoRitmoWhatsapp(cfgTravas, contarEnviosHoje(canal), minutoNoFuso())) {
+      resultados.push({ destino, ok: false, erro: "Ritmo do dia: guardando vaga do WhatsApp para a noite." });
       continue;
     }
     // Com as travas ligadas, o intervalo entre envios vale entre um grupo e outro do mesmo canal

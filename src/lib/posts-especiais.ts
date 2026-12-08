@@ -189,7 +189,8 @@ export async function textoDoPost(tipo: TipoPost, d: Destino): Promise<{ texto: 
     if (!convite) return { texto: null, motivo: "sem link de convite (cole um em Posts especiais)" };
     return { texto: textoConvite(convite, Math.floor(diaDoAno / 7)), motivo: "" };
   }
-  const itens = melhoresDoDia(d.jid);
+  // Fork: as mesmas 4 da arte (antes o texto tinha 3 e a arte 4: a nº 4 ficava sem link)
+  const itens = melhoresDoDia(d.jid, ITENS_DO_CORRE);
   if (itens.length < cfg.corre_minimo) return { texto: null, motivo: `só ${itens.length} oferta(s) postada(s) hoje` };
   return { texto: textoCorreDoDia(itens, convite, diaDoAno), motivo: "" };
 }
@@ -295,9 +296,12 @@ export function previaCorreX(): { post: string; respostas: string[]; imagem_url:
  * Fork: arte do corre do dia com as melhores que ESTE destino recebeu hoje (fotos baixadas na hora).
  * E a mesma funcao para o post de verdade e para a previa no Telegram privado.
  */
+/** Quantas ofertas entram no corre dos grupos (texto e arte com a mesma lista). */
+export const ITENS_DO_CORRE = 4;
+
 export async function arteDoCorre(jid: string): Promise<Buffer | null> {
   try {
-    return await gerarArteCorre(melhoresDoDia(jid, 5));
+    return await gerarArteCorre(melhoresDoDia(jid, ITENS_DO_CORRE));
   } catch (e) {
     console.error("[corre] arte falhou:", e);
     return null;

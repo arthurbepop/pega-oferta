@@ -158,6 +158,26 @@ export function extrairTitulo(texto: string): string {
   return finalStr.slice(0, 140);
 }
 
+/**
+ * Fork: gancho e botao da oferta, pulando os ganchos usados ha pouco por OUTRAS ofertas.
+ * A mesma oferta em varios destinos (grupos, Telegram, X) tem a mesma escolha.
+ */
+export function escolhaDaOferta(oferta: { titulo: string; preco: number }): { gancho: string; botao: string; tituloLimpo: string } {
+  const tituloLimpo = limparTituloOferta(oferta.titulo) || oferta.titulo;
+  const e = escolherGanchoEBotao(tituloLimpo, new Date(), ganchosRecentes(tituloLimpo), { preco: oferta.preco });
+  return { ...e, tituloLimpo };
+}
+
+/**
+ * Fork: guarda o gancho na memoria SO quando a oferta sai de verdade. Antes registrava a cada
+ * vez que a mensagem era montada (previa do painel, toda oferta coletada), e a memoria enchia
+ * de ganchos que nunca foram postados.
+ */
+export function registrarGanchoDaOferta(oferta: { titulo: string; preco: number }) {
+  const e = escolhaDaOferta(oferta);
+  registrarGancho(e.gancho, e.tituloLimpo);
+}
+
 export function formatarMensagemOferta(
   oferta: {
     titulo: string;
@@ -206,10 +226,8 @@ export function formatarMensagemOferta(
   const tituloLimpo = limparTituloOferta(oferta.titulo) || oferta.titulo;
   const linkLimpo = limparUrlPlaceholder(oferta.url_afiliado);
 
-  // Fork: nao repete o gancho usado nas ultimas horas
-  // (a mesma oferta indo para varios grupos mantem o mesmo gancho)
-  const escolha = escolherGanchoEBotao(tituloLimpo, new Date(), ganchosRecentes(tituloLimpo), { preco: oferta.preco });
-  registrarGancho(escolha.gancho, tituloLimpo);
+  // Fork: nao repete o gancho usado nas ultimas horas (so le a memoria; quem registra e o envio)
+  const escolha = escolhaDaOferta(oferta);
   const mapa: Record<string, string> = {
     "{{titulo}}": tituloLimpo,
     "{{preco}}": oferta.preco > 0 ? formatarMoeda(oferta.preco) : "",

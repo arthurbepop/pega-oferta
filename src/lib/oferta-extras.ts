@@ -29,7 +29,7 @@ export function quantidadeDoKit(titulo: string): number | null {
     if (MEDIDA.test(depois)) return null;
     return n;
   };
-  const kit = t.match(/\b(kit|pack|combo|conjunto|caixa|cx|leve)\s*(com|c\/|de)?\s*(\d{1,3})(?!\d)/);
+  const kit = t.match(/\b(kit|pack|combo|conjunto|caixa|cx)\s*(com|c\/|de)?\s*(\d{1,3})(?!\d)/);
   if (kit) {
     const n = valida(Number(kit[3]), t.slice((kit.index ?? 0) + kit[0].length));
     if (n) return n;
