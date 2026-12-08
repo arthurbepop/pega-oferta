@@ -327,3 +327,17 @@ test("referencia do perfume vem da mesma base dos ganchos", () => {
   assert.match(r.vibe, /mancera/);
   assert.deepEqual(referenciaDoPerfume("Mouse Logitech G203"), { vibe: "", perfil: "" });
 });
+
+// ---------- Link curto da Shopee ----------
+import { encurtarLinkShopee } from "../src/lib/link-shopee.ts";
+
+test("link da Shopee sai curto, com a identificacao de afiliado", () => {
+  const longo =
+    "https://shopee.com.br/Monitor-Gamer-LG-24-IPS-FHD-144Hz-1ms-24U411B-B-i.344381236.43985198558?gads_t_sig=gqRjZGVrxHCFomtpsTE0MjUxOnRzc19zZGtfa2V5&utm_source=an_18349831357&utm_medium=affiliates";
+  assert.equal(encurtarLinkShopee(longo), "https://shopee.com.br/product/344381236/43985198558?utm_source=an_18349831357&utm_medium=affiliates");
+  // sub-ID por canal continua
+  assert.match(encurtarLinkShopee(longo + "&utm_content=doispilatg"), /utm_content=doispilatg/);
+  // ja curto e outros links ficam iguais
+  assert.equal(encurtarLinkShopee("https://s.shopee.com.br/abc123"), "https://s.shopee.com.br/abc123");
+  assert.equal(encurtarLinkShopee("https://www.amazon.com.br/dp/B0TESTE123?tag=x-20"), "https://www.amazon.com.br/dp/B0TESTE123?tag=x-20");
+});

@@ -1,3 +1,4 @@
+import { encurtarLinkShopee } from "./link-shopee";
 import crypto from "node:crypto";
 import { EnderecoBloqueado, fetchSeguro } from "./rede-segura";
 import type { Marca } from "./db";
@@ -542,7 +543,7 @@ export function converterLinkAfiliado(
     if (loja === "shopee" && shp) {
       u.searchParams.set("utm_source", `an_${shp}`);
       u.searchParams.set("utm_medium", "affiliates");
-      return { urlAfiliado: u.toString(), loja, convertido: true };
+      return { urlAfiliado: encurtarLinkShopee(u.toString()), loja, convertido: true };
     }
 
     // AliExpress Portals: a chave da conta (aff_short_key) vai no deep link oficial

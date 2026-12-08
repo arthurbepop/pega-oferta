@@ -15,6 +15,7 @@ import { comentarioDaOfertaAsync } from "./comentario";
 import { linkDoDestino } from "./rastreio";
 import { EnderecoBloqueado, fetchConexao } from "./rede-segura";
 import { linkComTagDoUsuario, linkDeLojaOficial } from "./afiliado";
+import { encurtarLinkShopee } from "./link-shopee";
 import { credenciaisShopee } from "./shopee-api";
 import { cabecalhosWhatsapp } from "./segredo-interno";
 import { PREFIXO_BUFFER, publicarOfertaNoBuffer } from "./buffer";
@@ -592,12 +593,13 @@ export async function dispararOfertaEmGrupos(
     const viaTelegram = destino.startsWith(PREFIXO_TELEGRAM);
     // Rastreamento: o link sai com a identificacao deste destino (tag, etiqueta, sub-ID)
     const infoDestino = db.prepare("SELECT nome, instancia FROM grupos_auto WHERE jid = ?").get(destino) as { nome: string; instancia: string } | undefined;
-    const urlCanal = await linkDoDestino(
+    // Fork: Shopee sai sempre no link curto (inclusive as ofertas que ja estavam na fila com o longo)
+    const urlCanal = encurtarLinkShopee(await linkDoDestino(
       oferta,
       destino,
       infoDestino?.nome || "",
       viaBuffer ? infoDestino?.instancia || "" : viaTelegram ? "telegram" : "whatsapp"
-    );
+    ));
     const ofertaCanal = urlCanal === oferta.url_afiliado ? oferta : { ...oferta, url_afiliado: urlCanal };
     const mensagemCanal =
       urlCanal === oferta.url_afiliado
