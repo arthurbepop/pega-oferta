@@ -44,6 +44,17 @@ function escaparXml(t: string): string {
   return t.replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c] as string);
 }
 
+/**
+ * Fork: a mesma foto na maior resolucao que a loja oferece. Amazon manda miniatura
+ * (._AC_SX300_.jpg) e o ML a media (-O/-V/-I): pede a grande. Se a grande falhar, quem chama usa a original.
+ */
+export function fotoEmAltaResolucao(url: string): string {
+  if (/media-amazon\.com\/images\/I\//i.test(url)) return url.replace(/\._[^/]*_\.(jpg|jpeg|png|webp)$/i, "._AC_SL1500_.$1");
+  const ml = url.match(/^(https?:\/\/http2\.mlstatic\.com\/)D_(?:NQ_|Q_)?NP_(?:2X_)?(\d{5,7}-ML[A-Z]{1,3}\d{6,}_\d{6})-[A-Z]{1,2}\.(webp|jpg|jpeg|png)$/i);
+  if (ml) return `${ml[1]}D_NQ_NP_2X_${ml[2]}-F.webp`;
+  return url;
+}
+
 /** O selo em PNG, na altura pedida: pilula branca, avatar redondo e o @. */
 async function selo(altura: number): Promise<Buffer> {
   const texto = textoDaMarca();
@@ -75,6 +86,13 @@ export async function aplicarMarca(original: Buffer): Promise<Buffer> {
     .resize({ width: 1280, height: 1280, fit: "inside", withoutEnlargement: true })
     .flatten({ background: "#ffffff" })
     .toBuffer({ resolveWithObject: true });
+  // Miniatura (menor que 1000px): amplia com lanczos pra nao ficar borrada no X e no Telegram
+  if (Math.max(base.info.width || 0, base.info.height || 0) < 1000) {
+    base = await sharp(base.data)
+      .resize({ width: 1000, height: 1000, fit: "inside", kernel: "lanczos3" })
+      .sharpen({ sigma: 0.6 })
+      .toBuffer({ resolveWithObject: true });
+  }
   // Foto muito estreita ou muito larga: o Telegram e o WhatsApp completam as laterais e o selo
   // ficava no meio da tela. Completa com branco ate ficar quadrada, e o selo vai pro canto de verdade.
   {
@@ -114,12 +132,15 @@ export async function fotoComMarca(url: string): Promise<Buffer | null> {
   const emCache = cache.get(chave);
   if (emCache) return emCache;
   try {
-    let res = await fetchSeguro(url, { signal: AbortSignal.timeout(15_000), headers: { Accept: "image/*" } });
-    // Foto do ML em resolucao maxima (-F) as vezes nao existe: tenta a media (-O)
-    if (!res.ok && /mlstatic\.com\/.*-F\.webp$/i.test(url)) {
-      const media = url.replace("D_NQ_NP_2X_", "D_NQ_NP_").replace(/-F\.webp$/i, "-O.webp");
-      res = await fetchSeguro(media, { signal: AbortSignal.timeout(15_000), headers: { Accept: "image/*" } });
+    const pedir = (u: string) => fetchSeguro(u, { signal: AbortSignal.timeout(15_000), headers: { Accept: "image/*" } });
+    const alta = fotoEmAltaResolucao(url);
+    let res = await pedir(alta).catch(() => null);
+    // Resolucao maxima as vezes nao existe: volta para a media do ML e, por fim, a original
+    if ((!res || !res.ok) && /mlstatic\.com\/.*-F\.webp$/i.test(alta)) {
+      res = await pedir(alta.replace("D_NQ_NP_2X_", "D_NQ_NP_").replace(/-F\.webp$/i, "-O.webp")).catch(() => null);
     }
+    if ((!res || !res.ok) && alta !== url) res = await pedir(url).catch(() => null);
+    if (!res) return null;
     if (!res.ok) return null;
     const original = Buffer.from(await res.arrayBuffer());
     if (original.length < 1000 || original.length > 15_000_000) return null;
