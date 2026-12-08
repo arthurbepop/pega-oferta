@@ -36,20 +36,61 @@ function reais(v: number) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v).replace(/ /g, " ");
 }
 
+/**
+ * Fork: "negrito" para redes sem formatacao (X, Bluesky, Threads): troca letras e numeros
+ * pelos equivalentes em negrito do Unicode. Acento vira letra em negrito + acento combinado.
+ */
+export function negrito(texto: string): string {
+  return [...texto.normalize("NFD")]
+    .map((c) => {
+      const n = c.codePointAt(0)!;
+      if (n >= 65 && n <= 90) return String.fromCodePoint(0x1d5d4 + n - 65);
+      if (n >= 97 && n <= 122) return String.fromCodePoint(0x1d5ee + n - 97);
+      if (n >= 48 && n <= 57) return String.fromCodePoint(0x1d7ec + n - 48);
+      return c;
+    })
+    .join("");
+}
+
+/** Como o X conta: ate U+10FF e pontuacao comum valem 1; o resto (emoji, letra em negrito) vale 2. */
+export function pesoX(texto: string): number {
+  let total = 0;
+  for (const c of texto) {
+    const n = c.codePointAt(0)!;
+    const leve = n <= 0x10ff || (n >= 0x2000 && n <= 0x200d) || (n >= 0x2010 && n <= 0x201f) || (n >= 0x2032 && n <= 0x2037);
+    total += leve ? 1 : 2;
+  }
+  return total;
+}
+
+/** Titulo em negrito que cabe em `espaco` (contando como a rede conta), com "…" se cortar. */
+function tituloNegrito(titulo: string, espaco: number, medir: (t: string) => number): string {
+  const inteiro = negrito(titulo);
+  if (medir(inteiro) <= espaco) return inteiro;
+  const letras = [...titulo];
+  let fim = letras.length;
+  while (fim > 10 && medir(`${negrito(letras.slice(0, fim).join("").trim())}…`) > espaco) fim--;
+  return `${negrito(letras.slice(0, fim).join("").trim())}…`;
+}
+
 /** Texto curto para redes com limite apertado. tamanhoLink: quanto o link conta (no X, sempre 23). */
-export function textoCurto(oferta: OfertaTexto, limite: number, tamanhoLink: number): string {
+export function textoCurto(oferta: OfertaTexto, limite: number, tamanhoLink: number, contaComoX = false): string {
   const cupom = oferta.cupom ? ` · cupom ${oferta.cupom}` : "";
   const desconto = oferta.desconto_pct ? ` (-${oferta.desconto_pct}%)` : "";
-  // Fork: com gancho, a voz do dois pila (gancho, produto, preco, link); sem ele, o formato original
+  // Fork: com gancho, a voz do dois pila (gancho, produto em negrito, preco, link); sem ele, o formato original
   const gancho = oferta.gancho?.trim();
   const inicio = gancho ? `${gancho}\n\n` : "🔥 ";
   const resto = gancho ? `\n${reaisCurto(oferta.preco)}${desconto}${cupom}\n👉 ` : `\n💰 ${reais(oferta.preco)}${desconto}${cupom}\n🛒 `;
+  const medir = contaComoX ? pesoX : (t: string) => [...t].length;
   // emoji conta 2 em algumas redes, entao sobra folga
-  const espacoTitulo = limite - tamanhoLink - [...resto].length - [...inicio].length - 4;
-  const titulo =
-    [...oferta.titulo].length > espacoTitulo
-      ? `${[...oferta.titulo].slice(0, Math.max(10, espacoTitulo - 1)).join("").trim()}…`
-      : oferta.titulo;
+  const espacoTitulo = limite - tamanhoLink - medir(resto) - medir(inicio) - 4;
+  let titulo: string;
+  if (gancho) titulo = tituloNegrito(oferta.titulo, espacoTitulo, medir);
+  else
+    titulo =
+      [...oferta.titulo].length > espacoTitulo
+        ? `${[...oferta.titulo].slice(0, Math.max(10, espacoTitulo - 1)).join("").trim()}…`
+        : oferta.titulo;
   return `${inicio}${titulo}${resto}${oferta.url_afiliado}`;
 }
 
@@ -60,12 +101,12 @@ export function textoCurto(oferta: OfertaTexto, limite: number, tamanhoLink: num
 export function threadX(oferta: OfertaTexto): { post: string; resposta: string } {
   const aviso = "\n👇 link na resposta";
   // "link" de tamanho 0: textoCurto reserva espaco para o aviso no lugar dele
-  const corpo = textoCurto({ ...oferta, url_afiliado: "" }, 280 - [...aviso].length, 0).replace(/\n(👉|🛒) $/, "");
+  const corpo = textoCurto({ ...oferta, url_afiliado: "" }, 280 - pesoX(aviso), 0, true).replace(/\n(👉|🛒) $/, "");
   return { post: `${corpo}${aviso}`, resposta: `👉 pega aqui: ${oferta.url_afiliado}` };
 }
 
 export function textoParaRede(rede: string, oferta: OfertaTexto, mensagem: string): string {
-  if (rede === "twitter") return textoCurto(oferta, 280, 23);
+  if (rede === "twitter") return textoCurto(oferta, 280, 23, true);
   if (rede === "bluesky") return textoCurto(oferta, 300, oferta.url_afiliado.length);
   const limite = rede === "threads" || rede === "mastodon" ? 500 : 3000;
   const texto = semMarcacao(mensagem);
