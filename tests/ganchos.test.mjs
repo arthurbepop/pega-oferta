@@ -118,3 +118,52 @@ test("gancho de natal sai em cerca de 1 de cada 6 perfumes (nao 1 de 4)", async 
   const fracao = natal / n;
   assert.ok(fracao > 0.08 && fracao < 0.25, `fracao ${fracao}`);
 });
+
+test("perfume com referencia famosa sai como inspirado/dupe", async () => {
+  const { escolherGancho } = await import("../src/lib/ganchos.ts");
+  const nov = new Date(2026, 10, 10);
+  assert.match(escolherGancho("Perfume Árabe Lattafa Opulent Dubai EDP 100ml", nov), /(inspirado no|dupe do) god of fire/);
+  assert.match(escolherGancho("Perfume Rayhaan Pacific Aura EDP 100ml", nov), /pacific chill|.+/);
+  assert.match(escolherGancho("Lattafa Khamrah Dukhan Eau De Parfum 100ml", nov), /angels' share|licoroso/);
+  assert.doesNotMatch(escolherGancho("Perfume Attar Al Wesal Gold Al Wataniah EDP 100ml", nov), /ultra male/);
+});
+
+test("console caro pode sair com corre; acessorio barato nunca", async () => {
+  const { escolherGanchoEBotao, GANCHOS_CORRE } = await import("../src/lib/ganchos.ts");
+  const nov = new Date(2026, 10, 10);
+  let corre = 0;
+  for (let i = 0; i < 40; i++) if (GANCHOS_CORRE.includes(escolherGanchoEBotao(`PlayStation 5 Slim Digital Bundle ${i}`, nov, undefined, { preco: 3800 }).gancho)) corre++;
+  assert.ok(corre > 8 && corre < 32, `corre em ${corre}/40`);
+  for (let i = 0; i < 40; i++) assert.ok(!GANCHOS_CORRE.includes(escolherGanchoEBotao(`Suporte Vertical PS5 modelo ${i}`, nov, undefined, { preco: 59 }).gancho));
+});
+
+test("teto de preco: valor redondo logo acima", async () => {
+  const { tetoDoPreco } = await import("../src/lib/ganchos.ts");
+  assert.equal(tetoDoPreco(189), "R$ 200");
+  assert.equal(tetoDoPreco(476), "R$ 500");
+  assert.equal(tetoDoPreco(2849), "3 mil");
+  assert.equal(tetoDoPreco(1490), "R$ 1.500");
+  assert.equal(tetoDoPreco(255), "");
+  assert.equal(tetoDoPreco(0), "");
+});
+
+test("teto e comunidade aparecem de vez em quando, sem dominar", async () => {
+  const { escolherGanchoEBotao, GANCHOS_COMUNIDADE } = await import("../src/lib/ganchos.ts");
+  const nov = new Date(2026, 10, 10);
+  let teto = 0, com = 0;
+  const n = 600;
+  for (let i = 0; i < n; i++) {
+    const g = escolherGanchoEBotao(`Mouse Gamer Modelo ${i} RGB`, nov, undefined, { preco: 189 }).gancho;
+    if (/R\$ 200/.test(g)) teto++;
+    if (GANCHOS_COMUNIDADE.includes(g)) com++;
+  }
+  assert.ok(teto / n > 0.15 && teto / n < 0.35, `teto ${teto}`);
+  assert.ok(com / n > 0.03 && com / n < 0.15, `comunidade ${com}`);
+});
+
+test("mesma oferta em varios grupos mantem o gancho; outra oferta nao repete", async () => {
+  const { ganchosRecentes, registrarGancho } = await import("../src/lib/ganchos-recentes.ts");
+  registrarGancho("gancho A", "oferta 1", 1000);
+  assert.equal(ganchosRecentes("oferta 1", 2000).has("gancho A"), false);
+  assert.equal(ganchosRecentes("oferta 2", 2000).has("gancho A"), true);
+});

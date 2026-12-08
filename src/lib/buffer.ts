@@ -6,7 +6,9 @@
 import { getDb, type Oferta } from "./db";
 import { gerarArteStory } from "./arte-story";
 import { textoParaRede, threadX } from "./texto-redes";
-import { escolherGancho } from "./ganchos";
+import { escolherGancho, seloLojaOficial } from "./ganchos";
+import { condicoesDaOferta, linhaChegarNoValor, precoPorUnidade } from "./oferta-extras";
+import { precoNoPix } from "./preco";
 import { fotoComMarca } from "./marca-dagua";
 
 const API = "https://api.buffer.com";
@@ -285,7 +287,17 @@ export async function publicarOfertaNoBuffer(
       input.assets = [{ image: { id: await subirImagem(conta, arte) } }];
       input.metadata = { instagram: { type: "story", shouldShareToFeed: false } };
     } else {
-      const comGancho = { ...oferta, gancho: escolherGancho(oferta.titulo) };
+      // Fork: gancho + linhas extras (preco por unidade, pra chegar no valor, loja oficial)
+      const condicoes = condicoesDaOferta(oferta.texto_original, oferta.cupom, precoNoPix(oferta.texto_original, oferta.preco));
+      const comGancho = {
+        ...oferta,
+        gancho: escolherGancho(oferta.titulo, new Date(), { preco: oferta.preco }),
+        extras: {
+          unidade: precoPorUnidade(oferta.titulo, oferta.preco),
+          condicoes: linhaChegarNoValor(condicoes),
+          selo: seloLojaOficial(oferta.texto_original),
+        },
+      };
       input.text = textoParaRede(rede, comGancho, mensagem);
       if (/^https:\/\//i.test(oferta.imagem_url || "")) {
         // Fork: foto com a marca d'agua do dois pila; se nao der, a URL original

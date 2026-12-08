@@ -78,3 +78,26 @@ test("X: titulo longo em negrito cabe em 280 pelo peso do X", async () => {
   assert.ok(pesoX(t.replace(LINK_ML, "")) + 23 <= 280, `pesa ${pesoX(t.replace(LINK_ML, "")) + 23}`);
   assert.match(t, /…\nR\$ 133/);
 });
+
+test("X com gancho: preco de/por, cada, pra chegar no valor e loja oficial", async () => {
+  const { threadX, pesoX } = await import("../src/lib/texto-redes.ts");
+  const o = {
+    titulo: "Kit com 2 Chinelos Antiderrapantes Polo Wear",
+    preco: 44, preco_antigo: 119, desconto_pct: 63, cupom: "LOOKDODIA", url_afiliado: LINK_ML,
+    gancho: "melhor que andar descalço 🩴",
+    extras: { unidade: "R$ 22 cada", condicoes: "pra chegar no valor: cupom LOOKDODIA + pix", selo: "✅ loja oficial polo wear" },
+  };
+  const { post } = threadX(o);
+  assert.match(post, /de R\$ 119 por R\$ 44 \(-63%\) · R\$ 22 cada\n/);
+  assert.match(post, /pra chegar no valor: cupom LOOKDODIA \+ pix\n✅ loja oficial polo wear\n👇 link na resposta$/);
+  assert.doesNotMatch(post, /· cupom/);
+  assert.ok(pesoX(post) <= 280);
+});
+
+test("X com titulo enorme: tira as linhas extras e continua cabendo", async () => {
+  const { threadX, pesoX } = await import("../src/lib/texto-redes.ts");
+  const o = { ...longa, preco_antigo: 299, gancho: "seu carro agradece 🚗", extras: { unidade: "R$ 44 cada", condicoes: "pra chegar no valor: cupom LAVA10 + pix + app + programe e poupe", selo: "✅ loja oficial vonixx" } };
+  const { post } = threadX(o);
+  assert.ok(pesoX(post) <= 280, `peso ${pesoX(post)}`);
+  assert.match(post, /R\$ 133/);
+});

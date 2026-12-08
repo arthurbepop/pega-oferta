@@ -1660,7 +1660,18 @@ export const GANCHOS_CASA: CategoriaGancho[] = [
  * "vibe <referencia> <emoji da vibe>", como os grupos de perfume fazem.
  * palavras: todas precisam estar no titulo (normalizado).
  */
-export const VIBES_PERFUME: Array<{ palavras: string[]; vibe: string; emoji: string }> = [
+export const VIBES_PERFUME: Array<{ palavras: string[]; vibe: string; emoji: string; sem?: string[] }> = [
+  // Fork (dez/2026): referencias que o @xetdaspromocoes usa no X ("inspirado no god of fire")
+  { palavras: ["opulent dubai"], vibe: "vibe god of fire", emoji: "🔥" },
+  { palavras: ["qaed al fursan", "unlimited"], vibe: "vibe coco vanille, da mancera", emoji: "🥥" },
+  { palavras: ["al wesal"], vibe: "vibe ultra male", emoji: "🌙", sem: ["gold"] },
+  { palavras: ["pacific aura"], vibe: "vibe pacific chill, da louis vuitton", emoji: "🌊" },
+  { palavras: ["lab 8", "effervescent"], vibe: "vibe sospiro vibrato", emoji: "🫧" },
+  { palavras: ["kismet angel"], vibe: "vibe angels' share", emoji: "🥃" },
+  { palavras: ["alhambra", "salvo"], vibe: "vibe sauvage", emoji: "🦁" },
+  { palavras: ["jean lowe", "ombre"], vibe: "vibe ombre nomade", emoji: "🖤" },
+  { palavras: ["liquid brun"], vibe: "vibe althair", emoji: "🍦" },
+  { palavras: ["toscano leather"], vibe: "vibe tuscan leather", emoji: "🧥" },
   { palavras: ["9am", "dive"], vibe: "vibe bleu de chanel + y edp", emoji: "🌊" },
   { palavras: ["9pm"], vibe: "vibe ultra male", emoji: "🌙" },
   { palavras: ["club de nuit", "untold"], vibe: "vibe baccarat rouge 540", emoji: "✨" },
@@ -1746,6 +1757,44 @@ export const CATEGORIAS_GANCHO: CategoriaGancho[] = [
   ...GANCHOS_FITNESS,
 ];
 
+/**
+ * Fork: produto do momento (console, gta vi, iphone novo...). No @xetdaspromocoes sao os posts
+ * que estouram, sempre com "corre". So vale de R$ 300 para cima (acessorio barato nao e hype).
+ */
+const HYPE = ["ps5!", "playstation 5", "switch 2", "gta vi", "gta 6", "xbox series", "steam deck", "dualsense", "airpods pro", "iphone 16", "iphone 17", "galaxy s25", "galaxy s26", "rtx 5060", "rtx 5070", "rtx 5080", "rtx 5090", "rog ally", "legion go"];
+export const GANCHOS_CORRE = [
+  "corre que esse some rápido 🏃",
+  "corre antes do estoque acabar 🏃‍♂️",
+  "preço de hype caindo, corre 📉",
+  "esse não dura até amanhã ⏳",
+  "corre que tá todo mundo de olho 👀",
+];
+
+/** Fork: piadas internas da comunidade, de vez em quando (1 em 12 ofertas). */
+export const GANCHOS_COMUNIDADE = [
+  "o terror da galera aqui do dois pila 😈",
+  "separado a dedo pra galera do dois pila 🤏",
+  "aprovado pela diretoria do dois pila ✅",
+  "a galera do dois pila vai limpar o estoque 🧹",
+  "esse aqui é a cara do grupo 💚",
+];
+
+/** Fork: valores redondos para o "por menos de R$ 200". */
+const TETOS = [20, 30, 50, 80, 100, 150, 200, 250, 300, 400, 500, 600, 800, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 10000];
+
+/** "R$ 200", "R$ 1.500", "3 mil": o valor redondo logo acima do preco (ate 12% acima). Vazio se nao tiver. */
+export function tetoDoPreco(preco: number): string {
+  if (!(preco > 0)) return "";
+  const teto = TETOS.find((t) => t > preco && preco >= t * 0.88);
+  if (!teto) return "";
+  if (teto >= 2000 && teto % 1000 === 0) return `${teto / 1000} mil`;
+  return `R$ ${teto.toLocaleString("pt-BR")}`;
+}
+
+function ganchosDoTeto(teto: string): string[] {
+  return [`por menos de ${teto} 👀`, `menos de ${teto}, sério 🤯`, `abaixo de ${teto} 📉`];
+}
+
 /** Categorias de presente: no mes certo, os ganchos de epoca entram na sorte. */
 const PRESENTE = /^(perfume|body-splash|relogio|joia|carteira|bolsa|smartwatch)|^(natura|boticario|kaiak|malbec|lily|egeo|quasar|zaad|luna|essencial|la-vie|good-girl|212|invictus|one-million|phantom|sauvage|bleu|jpg|azzaro|carolina|banderas|calvin|hugo|lancome|versace|dior|eudora|jequiti)/;
 
@@ -1762,6 +1811,8 @@ function teste(p: string): RegExp {
   const termo = normalizar(inteira ? p.slice(0, -1) : p).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(inteira ? ` ${termo} ` : ` ${termo}`);
 }
+
+const TESTES_HYPE = HYPE.map((p) => teste(p));
 
 const PADROES = CATEGORIAS_GANCHO.map((c) => ({
   categoria: c,
@@ -1786,7 +1837,6 @@ function hash(texto: string): number {
   return h >>> 0;
 }
 
-/** Fork: gancho e botao da oferta, juntos (o botao combina com o gancho escolhido). */
 /**
  * Primeira opcao da lista, a partir de `inicio`, que nao esta em `evitar` (usada ha pouco).
  * Se todas foram usadas, fica com a de `inicio`.
@@ -1807,41 +1857,69 @@ function semRepetir(lista: string[], inicio: number, evitar?: Set<string>): stri
 export function escolherGanchoEBotao(
   titulo: string,
   data: Date = new Date(),
-  evitar?: Set<string>
+  evitar?: Set<string>,
+  opcoes: { preco?: number } = {}
 ): { gancho: string; botao: string } {
   const categoria = categoriaDoGancho(titulo);
   const h = hash(normalizar(titulo));
   const mes = data.getMonth() + 1;
-  // Datas de presente (natal, maes, pais, namorados): 1 em cada 6 ofertas de presente usa o gancho da epoca.
+  const t = normalizar(titulo);
+  const tem = (palavras: string[]) => palavras.every((p) => t.includes(` ${normalizar(p).trim()}`));
+  const preco = opcoes.preco ?? 0;
+  const botaoDaCategoria = (salto: number) => {
+    const botoes = categoria?.botoes?.length ? categoria.botoes : BOTOES_GERAIS;
+    return botoes[(h >>> salto) % botoes.length];
+  };
+
+  // 1. Perfume com referencia famosa: "inspirado no aventus" e o gancho que mais vende (sempre)
+  const perfil = PERFIS_PERFUME.find((p) => tem(p.palavras));
+  const vibe = VIBES_PERFUME.find((v) => tem(v.palavras) && !(v.sem ?? []).some((x) => tem([x])));
+  const botoesP = categoria?.botoes?.length ? categoria.botoes : ["borrifar"];
+  if (vibe) {
+    const ref = vibe.vibe.replace(/^vibe\s+/, "");
+    const opcoesVibe = ref.includes("+")
+      ? [`${vibe.vibe} ${vibe.emoji}`]
+      : [`inspirado no ${ref} ${vibe.emoji}`, `dupe do ${ref} ${vibe.emoji}`];
+    if (perfil) opcoesVibe.push(`${perfil.perfil} ${perfil.emoji}`);
+    return { gancho: semRepetir(opcoesVibe, h >>> 4, evitar), botao: botoesP[(h >>> 3) % botoesP.length] };
+  }
+
+  // 2. Datas de presente (natal, maes, pais, namorados): 1 em cada 6 ofertas de presente.
   // Era 1 em 4: no grupo so de perfume, 1/4 dos posts caia numa lista curta e repetia
   const epoca = GANCHOS_DE_EPOCA[mes];
   if (categoria && epoca?.length && PRESENTE.test(categoria.id) && h % 6 === 0) {
     const botoes = BOTOES_DE_EPOCA[mes] ?? BOTOES_GERAIS;
     return { gancho: semRepetir(epoca, h >>> 2, evitar), botao: botoes[(h >>> 5) % botoes.length] };
   }
-  // Fork: perfume com referencia conhecida sempre ganha o gancho de "vibe"
-  // Fork: perfume conhecido ganha gancho com o cheiro dele; o que tem referencia famosa
-  // alterna entre o cheiro e a "vibe" do importado (nao e vibe em tudo)
-  const t = normalizar(titulo);
-  const tem = (palavras: string[]) => palavras.every((p) => t.includes(` ${normalizar(p).trim()}`));
-  const perfil = PERFIS_PERFUME.find((p) => tem(p.palavras));
-  const vibe = VIBES_PERFUME.find((v) => tem(v.palavras));
-  const opcoes = [
-    ...(perfil ? [`${perfil.perfil} ${perfil.emoji}`] : []),
-    ...(vibe ? [`${vibe.vibe} ${vibe.emoji}`] : []),
-  ];
-  if (opcoes.length) {
-    const botoesP = categoria?.botoes?.length ? categoria.botoes : ["borrifar"];
-    return { gancho: semRepetir(opcoes, h >>> 4, evitar), botao: botoesP[(h >>> 3) % botoesP.length] };
+
+  // 3. Produto do momento: metade das vezes sai com "corre"
+  if (preco >= 300 && TESTES_HYPE.some((re) => re.test(t)) && h % 2 === 0) {
+    return { gancho: semRepetir(GANCHOS_CORRE, h >>> 1, evitar), botao: botaoDaCategoria(3) };
   }
+
+  // 4. Preco logo abaixo de um valor redondo: "por menos de R$ 200" (1 em 4)
+  const teto = tetoDoPreco(preco);
+  if (teto && h % 4 === 1) {
+    return { gancho: semRepetir(ganchosDoTeto(teto), h >>> 2, evitar), botao: botaoDaCategoria(3) };
+  }
+
+  // 5. Piada interna da comunidade (1 em 12)
+  if ((h >>> 7) % 12 === 5) {
+    return { gancho: semRepetir(GANCHOS_COMUNIDADE, h >>> 4, evitar), botao: botaoDaCategoria(3) };
+  }
+
+  // 6. Perfume conhecido: o cheiro dele
+  if (perfil) {
+    return { gancho: `${perfil.perfil} ${perfil.emoji}`, botao: botoesP[(h >>> 3) % botoesP.length] };
+  }
+
   const ganchos = categoria ? categoria.frases : GANCHOS_GERAIS;
-  const botoes = categoria?.botoes?.length ? categoria.botoes : BOTOES_GERAIS;
-  return { gancho: semRepetir(ganchos, h, evitar), botao: botoes[(h >>> 3) % botoes.length] };
+  return { gancho: semRepetir(ganchos, h, evitar), botao: botaoDaCategoria(3) };
 }
 
 /** O gancho da oferta. Mesmo titulo, mesmo gancho (no mesmo mes). */
-export function escolherGancho(titulo: string, data: Date = new Date()): string {
-  return escolherGanchoEBotao(titulo, data).gancho;
+export function escolherGancho(titulo: string, data: Date = new Date(), opcoes: { preco?: number } = {}): string {
+  return escolherGanchoEBotao(titulo, data, undefined, opcoes).gancho;
 }
 
 /** O botao antes do link ("start", "borrifar", "tomar a minha"). */
@@ -1852,5 +1930,5 @@ export function escolherBotao(titulo: string, data: Date = new Date()): string {
 /** Total de ganchos do banco (para o painel e para os testes). */
 export function totalDeGanchos(): number {
   const epoca = Object.values(GANCHOS_DE_EPOCA).reduce((s, l) => s + l.length, 0);
-  return CATEGORIAS_GANCHO.reduce((s, c) => s + c.frases.length, 0) + GANCHOS_GERAIS.length + epoca;
+  return CATEGORIAS_GANCHO.reduce((s, c) => s + c.frases.length, 0) + GANCHOS_GERAIS.length + epoca + GANCHOS_CORRE.length + GANCHOS_COMUNIDADE.length;
 }

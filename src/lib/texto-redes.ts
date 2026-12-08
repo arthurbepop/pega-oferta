@@ -11,6 +11,14 @@ export interface OfertaTexto {
   url_afiliado: string;
   /** Fork: gancho do dois pila ("sua coluna agradece 🪑"). Com ele, o post sai na voz da marca. */
   gancho?: string;
+  /** Fork: preco "de" (sai "de R$ 399 por R$ 189", como no WhatsApp). */
+  preco_antigo?: number | null;
+  /**
+   * Fork: linhas extras do post com gancho, ja prontas (montadas em lib/buffer):
+   * unidade "R$ 22 cada", condicoes "pra chegar no valor: cupom X + pix", selo "✅ loja oficial".
+   * Se o titulo ficar apertado, saem nesta ordem: selo, condicoes, preco "de", unidade.
+   */
+  extras?: { unidade?: string; condicoes?: string; selo?: string };
 }
 
 /**
@@ -74,16 +82,36 @@ function tituloNegrito(titulo: string, espaco: number, medir: (t: string) => num
 }
 
 /** Texto curto para redes com limite apertado. tamanhoLink: quanto o link conta (no X, sempre 23). */
+/** Fork: menor espaco para o titulo antes de comecar a tirar as linhas extras. */
+const TITULO_MINIMO = 40;
+
+/** Linhas do post com gancho, depois do titulo. `nivel` 0 = tudo; cada nivel tira uma coisa. */
+function restoComGancho(oferta: OfertaTexto, nivel: number): string {
+  const ex = oferta.extras ?? {};
+  const desconto = oferta.desconto_pct ? ` (-${oferta.desconto_pct}%)` : "";
+  const selo = nivel < 1 && ex.selo ? ex.selo : "";
+  const condicoes = nivel < 2 && ex.condicoes ? ex.condicoes : "";
+  const antigo =
+    nivel < 3 && oferta.preco_antigo && oferta.preco_antigo > oferta.preco ? `de ${reaisCurto(oferta.preco_antigo)} por ` : "";
+  const unidade = nivel < 4 && ex.unidade ? ` · ${ex.unidade}` : "";
+  // Com a linha de condicoes, o cupom ja aparece nela
+  const cupom = oferta.cupom && !condicoes ? ` · cupom ${oferta.cupom}` : "";
+  const linhas = [`${antigo}${reaisCurto(oferta.preco)}${desconto}${unidade}${cupom}`, condicoes, selo].filter(Boolean);
+  return `\n${linhas.join("\n")}\n👉 `;
+}
+
 export function textoCurto(oferta: OfertaTexto, limite: number, tamanhoLink: number, contaComoX = false): string {
   const cupom = oferta.cupom ? ` · cupom ${oferta.cupom}` : "";
   const desconto = oferta.desconto_pct ? ` (-${oferta.desconto_pct}%)` : "";
   // Fork: com gancho, a voz do dois pila (gancho, produto em negrito, preco, link); sem ele, o formato original
   const gancho = oferta.gancho?.trim();
   const inicio = gancho ? `${gancho}\n\n` : "🔥 ";
-  const resto = gancho ? `\n${reaisCurto(oferta.preco)}${desconto}${cupom}\n👉 ` : `\n💰 ${reais(oferta.preco)}${desconto}${cupom}\n🛒 `;
   const medir = contaComoX ? pesoX : (t: string) => [...t].length;
   // emoji conta 2 em algumas redes, entao sobra folga
-  const espacoTitulo = limite - tamanhoLink - medir(resto) - medir(inicio) - 4;
+  const espacoPara = (resto: string) => limite - tamanhoLink - medir(resto) - medir(inicio) - 4;
+  let resto = gancho ? restoComGancho(oferta, 0) : `\n💰 ${reais(oferta.preco)}${desconto}${cupom}\n🛒 `;
+  for (let nivel = 1; gancho && nivel <= 4 && espacoPara(resto) < TITULO_MINIMO; nivel++) resto = restoComGancho(oferta, nivel);
+  const espacoTitulo = espacoPara(resto);
   let titulo: string;
   if (gancho) titulo = tituloNegrito(oferta.titulo, espacoTitulo, medir);
   else

@@ -13,6 +13,7 @@ import { finalizarLinkAfiliado } from "./shopee-api";
 import { extrairPrecos, precoNoPix } from "./preco";
 import { escolherGanchoEBotao, seloLojaOficial } from "./ganchos";
 import { ganchosRecentes, registrarGancho } from "./ganchos-recentes";
+import { blocoChegarNoValor, condicoesDaOferta, precoPorUnidade } from "./oferta-extras";
 import { indiceDoTitulo } from "./titulo-oferta";
 export { seloLojaOficial };
 
@@ -193,14 +194,20 @@ export function formatarMensagemOferta(
   // Fork: preco que a fonte deu como Pix sai marcado ("Por R$ 854,00 no Pix")
   const ehPix = precoNoPix(oferta.texto_original, oferta.preco);
   if (ehPix && blocoPreco) blocoPreco += " no pix";
+  // Fork: kit sai com o preco de cada um ("· R$ 22 cada")
+  const unidade = precoPorUnidade(oferta.titulo, oferta.preco);
+  if (unidade && blocoPreco) blocoPreco += ` · ${unidade}`;
 
-  const blocoCupom = oferta.cupom ? `🏷️ cupom: \`${oferta.cupom}\`` : "";
+  // Fork: com 2 passos ou mais (cupom, pix, app, prime...), sai a lista "pra chegar no valor"
+  const passos = blocoChegarNoValor(condicoesDaOferta(oferta.texto_original, oferta.cupom, ehPix));
+  const blocoCupom = passos || (oferta.cupom ? `🏷️ cupom: \`${oferta.cupom}\`` : "");
   const tituloLimpo = limparTituloOferta(oferta.titulo) || oferta.titulo;
   const linkLimpo = limparUrlPlaceholder(oferta.url_afiliado);
 
   // Fork: nao repete o gancho usado nas ultimas horas
-  const escolha = escolherGanchoEBotao(tituloLimpo, new Date(), ganchosRecentes());
-  registrarGancho(escolha.gancho);
+  // (a mesma oferta indo para varios grupos mantem o mesmo gancho)
+  const escolha = escolherGanchoEBotao(tituloLimpo, new Date(), ganchosRecentes(tituloLimpo), { preco: oferta.preco });
+  registrarGancho(escolha.gancho, tituloLimpo);
   const mapa: Record<string, string> = {
     "{{titulo}}": tituloLimpo,
     "{{preco}}": oferta.preco > 0 ? formatarMoeda(oferta.preco) : "",
