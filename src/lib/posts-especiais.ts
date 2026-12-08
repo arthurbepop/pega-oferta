@@ -10,7 +10,7 @@ import { PREFIXO_BUFFER, publicarSequenciaX } from "./buffer";
 import { cabecalhosWhatsapp } from "./segredo-interno";
 import { notaOferta, type DadosNota } from "./nota-oferta";
 import { contextoDaNota } from "./contexto-nota";
-import { linkDaMensagem, textoConvite, textoCorreDoDia, textoCorreDoDiaX, type ItemCorre } from "./posts-especiais-texto";
+import { linkDaMensagem, textoConvite, textoCorreDoDia, textoCorreDoDiaX, textoCorreDoDiaXSemRespostas, type ItemCorre } from "./posts-especiais-texto";
 import { getDbGrupos } from "./grupos";
 import { gerarArteCorre } from "./arte-corre";
 import { enviarFotoPrivada, enviarTextoPrivado } from "./operacao-respostas";
@@ -315,7 +315,12 @@ export async function publicarCorreX(): Promise<{ ok: boolean; detalhe: string }
   if (!x || "motivo" in previa) return { ok: false, detalhe: "motivo" in previa ? previa.motivo : "sem X" };
   if (getConfigOperacao().modo_teste) return { ok: true, detalhe: "modo teste: não enviado" };
   const arte = await arteDoCorre(x.jid);
-  return publicarSequenciaX(x.jid.slice(PREFIXO_BUFFER.length), [previa.post, ...previa.respostas], arte ?? previa.imagem_url);
+  const canal = x.jid.slice(PREFIXO_BUFFER.length);
+  const r = await publicarSequenciaX(canal, [previa.post, ...previa.respostas], arte ?? previa.imagem_url);
+  if (r.ok) return r;
+  // Plano B: o Buffer recusou a sequencia; sai um post so, com a arte, mandando para o grupo
+  const b = await publicarSequenciaX(canal, [textoCorreDoDiaXSemRespostas(previa.post)], arte ?? previa.imagem_url);
+  return b.ok ? { ok: true, detalhe: `sequência recusada (${r.detalhe}); saiu o post único com a arte` } : r;
 }
 
 /**

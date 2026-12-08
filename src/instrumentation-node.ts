@@ -6,6 +6,7 @@ import { tickCuponsAuto } from "./lib/cupons-auto";
 import { tickOperacaoRespostas } from "./lib/operacao-respostas";
 import { aplicarAjustesAssincronos, aplicarAjustesUnicos } from "./lib/ajustes-unicos";
 import { tickPrecoDaLoja } from "./lib/enriquecer-preco";
+import { tickRelatorioDiario } from "./lib/relatorio-diario";
 
 // Prepara grupos/nichos e liga as fontes por nicho na primeira vez
 try {
@@ -82,6 +83,9 @@ if (!g.__postsTimer) {
       .then((notas) => {
         if (notas.length) console.log(`[cupons] ${notas.join(" | ")}`);
       })
+      .catch(() => {});
+    tickRelatorioDiario()
+      .then((n) => n.length && console.log(`[relatorio] ${n.join(" | ")}`))
       .catch(() => {});
     tickOperacaoRespostas()
       .then((notas) => {

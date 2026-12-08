@@ -358,13 +358,11 @@ export async function publicarSequenciaX(canalId: string, partes: string[], imag
       primeiro.assets = [{ image: id ? { id } : { url: imagemUrl } }];
     }
     const thread = [primeiro, ...partes.slice(1).map((text) => ({ text }))];
-    const input = {
-      channelId: canalId,
-      schedulingType: "automatic",
-      mode: "shareNow",
-      text: partes[0],
-      metadata: { twitter: { thread } },
-    };
+    // Uma parte so: post normal (com a foto), sem sequencia
+    const input: Record<string, unknown> =
+      partes.length > 1
+        ? { channelId: canalId, schedulingType: "automatic", mode: "shareNow", text: partes[0], metadata: { twitter: { thread } } }
+        : { channelId: canalId, schedulingType: "automatic", mode: "shareNow", text: partes[0], ...(primeiro.assets ? { assets: primeiro.assets } : {}) };
     const d = await graphql<ResultadoPost>(conta.chave, CRIAR_POST, { input });
     const post = d.createPost?.post;
     if (!post) return { ok: false, detalhe: d.createPost?.message || "O Buffer não aceitou a sequência." };

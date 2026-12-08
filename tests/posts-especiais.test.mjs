@@ -65,3 +65,12 @@ test("corre do dia no X: post sem link cabe em 280 e cada oferta vira resposta c
   assert.equal(respostas.length, 5);
   assert.match(respostas[0], /^1\. .+\nR\$ 1\.609 \(-37%\)\n👉 https:\/\/amzn\.to\/a$/);
 });
+
+test("plano B do corre no X: troca o 'aqui embaixo' pelo grupo na bio", async () => {
+  const { textoCorreDoDiaX, textoCorreDoDiaXSemRespostas, pesoX } = await import("../src/lib/posts-especiais-texto.ts");
+  const itens = [1, 2, 3].map((i) => ({ titulo: `Produto de teste numero ${i}`, preco: 100 * i, desconto_pct: 30, link: `https://x/${i}` }));
+  const b = textoCorreDoDiaXSemRespostas(textoCorreDoDiaX(itens, 0).post);
+  assert.doesNotMatch(b, /aqui embaixo/);
+  assert.match(b, /link na bio 👆$/);
+  assert.ok(pesoX(b) <= 280);
+});

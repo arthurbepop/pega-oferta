@@ -119,3 +119,11 @@ export function textoCorreDoDiaX(itens: ItemCorre[], semente = 0): { post: strin
   });
   return { post, respostas };
 }
+
+/**
+ * Fork: plano B do corre no X, quando o Buffer recusa a sequencia: um post so, com a arte,
+ * mandando para o grupo (o link fica na bio do perfil).
+ */
+export function textoCorreDoDiaXSemRespostas(post: string): string {
+  return post.replace(/\n\nlink de cada uma aqui embaixo 👇$/, "\n\nos links de todas tão no grupo, link na bio 👆");
+}

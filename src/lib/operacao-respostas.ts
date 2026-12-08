@@ -125,6 +125,11 @@ export async function enviarFotoPrivada(jpeg: Buffer, legenda: string): Promise<
   return d?.ok ? { ok: true, detalhe: "enviado" } : { ok: false, detalhe: d?.description || "o Telegram não respondeu" };
 }
 
+/** Fork: texto ja em HTML do Telegram (so <b>, com o resto escapado) no privado do dono. */
+export async function enviarTextoHtmlPrivado(html: string): Promise<{ ok: boolean; detalhe: string }> {
+  return enviarMensagens([html.slice(0, 4000)]);
+}
+
 /** Fork: texto simples no Telegram privado do dono. */
 export async function enviarTextoPrivado(texto: string): Promise<{ ok: boolean; detalhe: string }> {
   const esc = texto.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

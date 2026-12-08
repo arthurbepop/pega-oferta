@@ -24,6 +24,10 @@ const C = {
   amarelo: "#faca15",
 };
 
+/** Area da foto em cada card (o card tem 464 x 356). */
+const FOTO_L = 420;
+const FOTO_A = 206;
+
 export interface ItemArteCorre {
   titulo: string;
   preco: number;
@@ -72,7 +76,8 @@ function reais(v: number): string {
 /** Nome enxuto: tira "Perfume", "Smartphone"... do comeco quando sobra nome depois, e corta numa palavra. */
 function nomeCurto(titulo: string, max = 44): string {
   let t = titulo.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim();
-  const generico = /^(smartphone|celular|perfume|kit|conjunto|caixa de som|fone de ouvido|notebook|monitor|tênis|tenis)\s+/i;
+  // So tira palavras que nao fazem falta (sem "monitor": sobrava "Gamer Samsung Odyssey...")
+  const generico = /^(smartphone|celular|perfume)\s+/i;
   if (generico.test(t) && t.replace(generico, "").length > 12) t = t.replace(generico, "");
   if (t.length <= max) return t;
   const corte = t.slice(0, max);
@@ -85,8 +90,14 @@ async function fotoDoCard(item: ItemArteCorre): Promise<string> {
   const bytes = item.foto || (item.imagem_url ? await baixarFotoAlta(item.imagem_url) : null);
   if (!bytes) return "";
   try {
-    const jpg = await sharp(bytes, { limitInputPixels: 40_000_000 })
-      .resize(380, 190, { fit: "contain", background: "#ffffff" })
+    // Corta a borda branca da foto da loja antes de encaixar: o produto ocupa o card inteiro
+    const aparada = await sharp(bytes, { limitInputPixels: 40_000_000 })
+      .flatten({ background: "#ffffff" })
+      .trim({ threshold: 18 })
+      .toBuffer()
+      .catch(() => bytes);
+    const jpg = await sharp(aparada, { limitInputPixels: 40_000_000 })
+      .resize(FOTO_L, FOTO_A, { fit: "contain", background: "#ffffff" })
       .flatten({ background: "#ffffff" })
       .jpeg({ quality: 88 })
       .toBuffer();
@@ -138,8 +149,8 @@ export async function gerarArteCorre(itens: ItemArteCorre[]): Promise<Buffer | n
         position: "relative",
       }}
     >
-      <div style={{ display: "flex", justifyContent: "center", alignItems: "center", height: 190, borderRadius: 14, overflow: "hidden" }}>
-        <img src={o.src} width={380} height={190} style={{ objectFit: "contain" }} alt="" />
+      <div style={{ display: "flex", justifyContent: "center", alignItems: "center", height: FOTO_A, borderRadius: 14, overflow: "hidden" }}>
+        <img src={o.src} width={FOTO_L} height={FOTO_A} style={{ objectFit: "contain" }} alt="" />
       </div>
       <div
         style={{
@@ -161,8 +172,8 @@ export async function gerarArteCorre(itens: ItemArteCorre[]): Promise<Buffer | n
       >
         {i + 1}
       </div>
-      <div style={{ display: "flex", fontSize: 25, fontWeight: 500, color: C.cinza, lineHeight: 1.2, height: 62, marginTop: 10, overflow: "hidden" }}>
-        {nomeCurto(o.titulo, 40)}
+      <div style={{ display: "flex", fontSize: 23, fontWeight: 500, color: C.cinza, lineHeight: 1.18, height: 56, marginTop: 8, overflow: "hidden" }}>
+        {nomeCurto(o.titulo, 42)}
       </div>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 6 }}>
         <div style={{ display: "flex", alignItems: "baseline", fontFamily: "Mono", fontWeight: 800 }}>

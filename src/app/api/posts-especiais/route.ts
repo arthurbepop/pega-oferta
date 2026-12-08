@@ -14,6 +14,7 @@ import {
 } from "@/lib/posts-especiais";
 import { conviteDaArte, lerConfigAchado, salvarConfigAchado, type ConfigAchado } from "@/lib/achado";
 import { lerConfigOperacao, mandarKit, salvarConfigOperacao, vincularTelegram, type ConfigOperacao } from "@/lib/operacao-respostas";
+import { mandarRelatorio } from "@/lib/relatorio-diario";
 import { cuponsRecentes, destinosDeCupom, lerConfigCuponsAuto, salvarConfigCuponsAuto, type ConfigCuponsAuto } from "@/lib/cupons-auto";
 
 export const dynamic = "force-dynamic";
@@ -62,6 +63,7 @@ export async function POST(req: Request) {
     mandar_kit?: boolean;
     enviar_corre_x?: boolean;
     previa_corre?: boolean;
+    relatorio?: boolean;
     enviar?: { tipo: TipoPost; jid: string };
   };
   if (b.config) salvarConfigPostsEspeciais(b.config);
@@ -70,6 +72,10 @@ export async function POST(req: Request) {
   if (b.operacao) salvarConfigOperacao(b.operacao);
   if (b.vincular) {
     const r = await vincularTelegram();
+    if (!r.ok) return NextResponse.json({ erro: r.detalhe }, { status: 422 });
+  }
+  if (b.relatorio) {
+    const r = await mandarRelatorio();
     if (!r.ok) return NextResponse.json({ erro: r.detalhe }, { status: 422 });
   }
   if (b.previa_corre) {

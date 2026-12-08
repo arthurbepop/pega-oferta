@@ -6,6 +6,7 @@
 import { getDb, getConfigOperacao, salvarConfigOperacao } from "./db";
 import { lerRegrasRedes, salvarRegrasRedes } from "./regras-redes";
 import { enviarPreviaCorre } from "./posts-especiais";
+import { mandarRelatorio } from "./relatorio-diario";
 
 const AJUSTES: Array<{ chave: string; aplicar: () => void }> = [
   {
@@ -80,6 +81,8 @@ export function aplicarAjustesUnicos(): string[] {
 const AJUSTES_ASSINCRONOS: Array<{ chave: string; aplicar: () => Promise<{ ok: boolean; detalhe: string }> }> = [
   // 08/12/2026: primeira previa da arte do corre do dia, pelo fluxo real
   { chave: "previa_corre_2026_12_08", aplicar: enviarPreviaCorre },
+  // 08/12/2026: primeira amostra do resumo do dia (o de verdade sai as 23h50)
+  { chave: "previa_relatorio_2026_12_08", aplicar: mandarRelatorio },
 ];
 
 export async function aplicarAjustesAssincronos(): Promise<string[]> {

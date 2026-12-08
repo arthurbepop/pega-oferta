@@ -280,6 +280,9 @@ export default function PostsEspeciais() {
             <button type="button" className={botao} disabled={ocupado} onClick={() => enviar({ vincular: true }, "Telegram vinculado.")}>
               vincular Telegram
             </button>
+            <button type="button" className={botao} disabled={ocupado || !operacao.vinculado} onClick={() => enviar({ relatorio: true }, "Resumo do dia enviado no Telegram.")}>
+              Mandar o resumo do dia agora
+            </button>
             <button type="button" className={botao} disabled={ocupado || !operacao.vinculado} onClick={() => enviar({ mandar_kit: true }, "Kit enviado no Telegram.")}>
               mandar kit agora
             </button>
