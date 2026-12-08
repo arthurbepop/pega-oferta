@@ -48,3 +48,11 @@ for (const [mensagem, preco, precoAntigo] of casos) {
     assert.equal(r.precoAntigo, precoAntigo);
   });
 }
+
+test("De sem cifrao: 'De: 562 | Por: R$287' (Clube do Rei)", async () => {
+  const { extrairPrecos } = await import("../src/lib/preco.ts");
+  assert.deepEqual(extrairPrecos("De: 562 | Por: R$287 pix 👑\nLink: https://meli.la/1HHB4to"), { preco: 287, precoAntigo: 562, descontoPct: 49 });
+  assert.deepEqual(extrairPrecos("De 1.299 por R$ 899"), { preco: 899, precoAntigo: 1299, descontoPct: 31 });
+  // "Kit de 3 por R$ 50" nao e preco antigo
+  assert.equal(extrairPrecos("Kit de 3 por R$ 50").precoAntigo, null);
+});

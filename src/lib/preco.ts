@@ -48,6 +48,17 @@ export function extrairPrecos(texto: string): {
     if (preco > 0) return comDesconto(preco, antigo);
   }
 
+  // Fork: "De: 562 | Por: R$287" (Clube do Rei): o preco antigo vem sem "R$". So vale com o
+  // "por" logo depois e quando o antigo e maior que o atual (ate 90% de desconto)
+  const deSemCifrao = limpo.match(
+    new RegExp(`\\bde\\s*:?\\s*~?(\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2})?|\\d+(?:,\\d{1,2})?)~?\\s*[|/,-]?\\s*\\bpor\\s*:?\\s*\\*?${RE_VALOR.source}`, "i")
+  );
+  if (deSemCifrao) {
+    const antigo = parseNumeroBR(deSemCifrao[1]);
+    const preco = parseNumeroBR(deSemCifrao[2]);
+    if (preco > 0 && antigo > preco && preco >= antigo * 0.1) return comDesconto(preco, antigo);
+  }
+
   const encontrados: number[] = [];
   for (const m of limpo.matchAll(new RegExp(RE_VALOR.source, "gi"))) {
     const val = parseNumeroBR(m[1]);
