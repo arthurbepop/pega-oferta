@@ -140,7 +140,7 @@ export function ehPaginaDeProduto(url: string): boolean {
   const loja = hostDeLoja(hostDoLink(url));
   if (!loja) return false;
   if (loja === "amazon") return /\/(dp|gp\/product|gp\/aw\/d)\/[A-Z0-9]{10}/i.test(url);
-  if (loja === "mercadolivre") return /\/p\/MLB\d+|MLB-?\d{7,}/i.test(url) && !ehVitrineML(url);
+  if (loja === "mercadolivre") return /\/p\/MLB\d+|\/up\/MLBU\d+|MLB-?\d{7,}/i.test(url) && !ehVitrineML(url);
   if (loja === "shopee") return /-i\.\d+\.\d+|\/product\/\d+\/\d+/.test(url);
   if (loja === "kabum") return /\/produto\/\d+/.test(url);
   return /\/item\/\d+\.html/.test(url);
@@ -239,22 +239,25 @@ function produtoUnicoNoHtml(html: string): string | null {
  * (/social/<perfil>?matt_tool=<tag dela>), nao o produto. A vitrine traz o produto em destaque
  * no card "card-featured": pega o link limpo do produto, sem a tag de ninguem.
  */
-function produtoDoHtmlDaVitrineML(htmlBruto: string): string | null {
+export function produtoDoHtmlDaVitrineML(htmlBruto: string): string | null {
   const html = htmlBruto.replace(/\\u002F/gi, "/");
   // So o card "card-featured" diz qual produto o link divulga. Sem ele (produto acabou, link
   // de vitrine geral), NAO chuta: o carrossel da vitrine muda a cada acesso e mandaria o produto errado.
   const inicio = html.indexOf('"id":"card-featured"');
   if (inicio < 0) return null;
   const trecho = html.slice(inicio, inicio + 40000);
-  const m =
-    trecho.match(/"url":"(?:https?:\/\/)?((?:www\.)?mercadolivre\.com\.br\/[^"?#]*\/p\/MLB\d+)/i) ||
-    trecho.match(/"url":"(?:https?:\/\/)?((?:produto|www)\.mercadolivre\.com\.br\/MLB-\d+[^"?#]*)/i);
+  // Fork: so o PRIMEIRO link do cartao em destaque (ate o proximo card). Antes o bot procurava em
+  // 40 mil caracteres e, quando o destaque usava o formato novo /up/MLBU, pegava um produto do carrossel.
+  const fimDoCard = trecho.indexOf('"id":"card-', 20);
+  const cardDestaque = fimDoCard > 0 ? trecho.slice(0, fimDoCard) : trecho.slice(0, 20000);
+  const m = cardDestaque.match(
+    /"url":"(?:https?:\/\/)?((?:www\.)?mercadolivre\.com\.br\/[^"?#]*\/(?:p\/MLB\d+|up\/MLBU\d+)|(?:produto|www)\.mercadolivre\.com\.br\/MLB-\d+[^"?#]*)/i,
+  );
   if (!m) return null;
   const produto = `https://${m[1]}`;
   // Fork: a foto oficial do anuncio vem no mesmo cartao (servidor de imagens do ML, sem marca de ninguem).
   // So dentro do cartao em destaque (ate o proximo card), como link completo ou so o codigo da foto.
-  const fimCard = trecho.indexOf('"id":"card-', 20);
-  const card = fimCard > 0 ? trecho.slice(0, fimCard) : trecho.slice(0, 15000);
+  const card = cardDestaque;
   const fotoUrl = card.match(/https?:\/\/http2\.mlstatic\.com\/D_[A-Za-z0-9_\-]+\.(?:webp|jpg|jpeg|png)/i);
   const fotoId = card.match(/(\d{5,7}-ML[A-Z]{1,3}\d{6,}_\d{6})/);
   const grande = fotoUrl
@@ -272,7 +275,7 @@ function produtoDoHtmlDaVitrineML(htmlBruto: string): string | null {
 const FOTOS_VITRINE = new Map<string, string>();
 
 function chaveProdutoML(url: string): string {
-  const m = url.match(/MLB-?\d+/i);
+  const m = url.match(/MLBU?-?\d+/i);
   return m ? m[0].replace("-", "").toUpperCase() : url.split("?")[0];
 }
 
@@ -338,7 +341,7 @@ export function extrairHashDedup(urlStr: string, tituloFallback = ""): string {
 
   // Mercado Livre MLB ID
   if (loja === "mercadolivre") {
-    const m = urlStr.match(/(MLB-?\d{7,14})/i);
+    const m = urlStr.match(/(MLBU?-?\d{7,14})/i);
     if (m) return `mercadolivre:${m[1].replace("-", "").toUpperCase()}`;
   }
 
