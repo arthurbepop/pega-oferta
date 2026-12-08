@@ -116,6 +116,11 @@ function temPrecoDeProduto(texto: string): boolean {
  * Le o post e devolve o cupom geral, ou null se nao for (oferta de produto, recado, outra loja).
  * `agora` so serve para testes.
  */
+/** Fork: acima disso, nao e cupom geral (e leitura errada). */
+export const PERCENTUAL_MAXIMO = 60;
+/** Fork: cupom em reais acima disso tambem e leitura errada (ex.: preco do produto). */
+export const VALOR_OFF_MAXIMO = 500;
+
 export function analisarCupomGeral(texto: string): CupomGeral | null {
   const bruto = (texto || "").trim();
   if (!bruto) return null;
@@ -125,7 +130,17 @@ export function analisarCupomGeral(texto: string): CupomGeral | null {
   const loja = lojaDoTexto(bruto);
   if (!loja) return null;
 
-  const percentual = numero(t.match(/(\d{1,2})\s*%/)?.[1]);
+  // Fork: a porcentagem precisa estar ligada ao cupom ("45% off", "cupom 40%", "desconto de 10%").
+  // Antes valia a primeira "%" do post inteiro: saiu "cupom de 99% off" e "75% off" (08/12/2026)
+  const percentual = numero(
+    (
+      t.match(/(\d{1,2})\s*%\s*(?:de\s*)?(?:off|desconto)/) ||
+      t.match(/\bcupo(?:m|ns)\s*(?:de\s*)?(\d{1,2})\s*%/) ||
+      t.match(/\bdesconto\s*de\s*(\d{1,2})\s*%/)
+    )?.[1]
+  );
+  // Cupom geral de loja acima de 60% nao existe na pratica: e erro de leitura (desconto de produto, "99% aprovado")
+  if (percentual && percentual > PERCENTUAL_MAXIMO) return null;
   const teto = numero(
     t.match(/(?:limitad[oa]|maximo|max\.?|teto|ate)\s*(?:a|de)?\s*r\$\s*([\d.,]+)\s*(?:de desconto|off)?/)?.[1]
   );
@@ -136,6 +151,7 @@ export function analisarCupomGeral(texto: string): CupomGeral | null {
     t.match(/(?:acima de|a partir de|compras? (?:acima )?de|pedidos? (?:acima )?de|minimo de)\s*r\$\s*([\d.,]+)/)?.[1]
   );
   if (!percentual && !valorOff) return null;
+  if (valorOff && valorOff > VALOR_OFF_MAXIMO) return null;
 
   const mHora = t.match(/\bas\s*(\d{1,2})\s*(?:h|:)\s*(\d{2})?\b/) || t.match(/\b(\d{1,2})h(\d{2})?\b/);
   let hora: string | null = null;

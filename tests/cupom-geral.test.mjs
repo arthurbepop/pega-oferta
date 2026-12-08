@@ -52,3 +52,17 @@ test("textos na voz do dois pila, sem travessao", () => {
   assert.match(textoAvisoCupom(c, "09:30"), /às 09h30/);
   assert.match(textoAvisoCupom({ ...c, em_minutos: 5 }, "07:58"), /^⏰ \*em 5 minutos: cupom/);
 });
+
+test("porcentagem solta no post nao vira cupom de 99% (bug de 08/12)", () => {
+  // a % precisa estar ligada a off/desconto/cupom
+  assert.equal(analisarCupomGeral("CUPOM MERCADO LIVRE\nUse o cupom: OFERTAS\nválido em produtos selecionados\n99% das pessoas aprovam\nhttps://meli.la/2BNd5Ta"), null);
+  // acima de 60% nao e cupom geral
+  assert.equal(analisarCupomGeral("Cupom Mercado Livre: OFFPRATECHCASA\nAr condicionado com 75% OFF\nhttps://mercadolivre.com/sec/abc"), null);
+  // o formato real continua valendo
+  const c = analisarCupomGeral("CUPOM NO MERCADO LIVRE\nválido em produtos selecionados\n\nUse o Cupom: OFERTAS\n8% OFF acima de R$ 199, Limite R$ 200\n\nhttps://meli.la/2BNd5Ta");
+  assert.equal(c.percentual, 8);
+  assert.equal(c.minimo, 199);
+  assert.equal(c.codigo, "OFERTAS");
+  // cupom em reais absurdo tambem cai
+  assert.equal(analisarCupomGeral("Cupom Shopee R$ 1500 OFF no celular https://s.shopee.com.br/x"), null);
+});

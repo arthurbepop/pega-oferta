@@ -18,6 +18,20 @@ const AJUSTES: Array<{ chave: string; aplicar: () => void }> = [
       salvarRegrasRedes({ ...regras, limite_dia: 30, horario_inicio: "07:00", horario_fim: "00:00" });
     },
   },
+  {
+    // 08/12/2026: ofertas das ultimas 6h descartadas por "Desconto 0%" quando o desconto era so
+    // desconhecido voltam para a esteira (a triagem nova nao descarta mais por isso)
+    chave: "retriar_desconto_desconhecido_2026_12_08",
+    aplicar: () => {
+      const desde = new Date(Date.now() - 6 * 3600_000).toISOString();
+      getDb()
+        .prepare(
+          `DELETE FROM grupo_esteira WHERE status = 'descartada' AND motivo LIKE 'Desconto 0%%' AND criado_em >= ?
+             AND oferta_id IN (SELECT id FROM ofertas WHERE (preco_antigo IS NULL OR preco_antigo <= preco) AND COALESCE(desconto_pct, 0) = 0)`
+        )
+        .run(desde);
+    },
+  },
 ];
 
 export function aplicarAjustesUnicos(): string[] {

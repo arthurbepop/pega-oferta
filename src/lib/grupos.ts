@@ -475,11 +475,13 @@ export function motivoDescarte(g: GrupoAuto, o: OfertaTriagem, regras?: RegrasRe
   const contexto = contextoDaNota({ ...o, loja });
   const desconfianca = motivoDesconfianca({ loja, nichos: o.nichos }, contexto.historico);
   if (desconfianca) return desconfianca;
-  const desconto =
-    contexto.historico.suficiente && contexto.historico.desconto_real !== null
-      ? contexto.historico.desconto_real
-      : Number(o.desconto_pct) || 0;
-  if (g.desconto_min > 0 && desconto < g.desconto_min) return `Desconto ${desconto}% (mínimo ${g.desconto_min}%)`;
+  const comHistorico = contexto.historico.suficiente && contexto.historico.desconto_real !== null;
+  const desconto = comHistorico ? contexto.historico.desconto_real! : Number(o.desconto_pct) || 0;
+  // Fork: desconto DESCONHECIDO nao e desconto 0%. A fonte nao deu o preco "de" e nao ha historico
+  // (ex.: DualSense a R$ 287 da La Promotion, iPhone 16e): as fontes sao canais de promocao, entao
+  // nao descarta por isso. Nas redes a nota minima continua valendo.
+  const descontoConhecido = comHistorico || Number(o.desconto_pct) > 0 || Boolean(o.preco_antigo && o.preco_antigo > o.preco);
+  if (g.desconto_min > 0 && descontoConhecido && desconto < g.desconto_min) return `Desconto ${desconto}% (mínimo ${g.desconto_min}%)`;
   if (g.preco_min > 0 && o.preco < g.preco_min) return `Abaixo de R$ ${g.preco_min}`;
   if (g.preco_max > 0 && o.preco > g.preco_max) return `Acima de R$ ${g.preco_max}`;
   if (regras && regras.nota_min > 0) {

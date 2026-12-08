@@ -229,7 +229,7 @@ export async function receberPostDeCupom(texto: string, fonte: string): Promise<
 
     db.prepare(
       "INSERT INTO cupons_auto (id, chave, loja, codigo, dados, fonte, libera_em, status, detalhe, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?)"
-    ).run(id, chave, c.loja, c.codigo, JSON.stringify(c), fonte, futuro ? liberaEm : null, futuro ? "agendado" : "aviso", agoraIso);
+    ).run(id, chave, c.loja, c.codigo, JSON.stringify({ ...c, texto: texto.slice(0, 800) }), fonte, futuro ? liberaEm : null, futuro ? "agendado" : "aviso", agoraIso);
 
     if (!cfg.ligado) {
       db.prepare("UPDATE cupons_auto SET status = 'ignorado', detalhe = 'cupons automaticos desligados' WHERE id = ?").run(id);
