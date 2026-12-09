@@ -34,7 +34,7 @@ export interface ModeloArte {
 export const MODELO_PADRAO: ModeloArte = {
   layout: "cartao",
   tema: "claro",
-  cor: "#b45309",
+  cor: "#af4d21",
   logo: "",
   logo_posicao: "centro",
   logo_altura: 110,
@@ -165,11 +165,11 @@ type DadosArte = Pick<Oferta, "titulo" | "loja" | "preco" | "preco_antigo" | "de
 export async function gerarArteStory(oferta: DadosArte, modelo: ModeloArte = lerModeloArte()): Promise<Buffer> {
   const escuro = modelo.tema === "escuro";
   const cor = {
-    fundo: escuro ? "#141210" : "#f7f5f0",
-    texto: escuro ? "#f5f1ea" : "#181614",
-    apagado: escuro ? "#a8a097" : "#57524b",
-    chamadaFundo: escuro ? modelo.cor : "#1c1917",
-    chamadaApagado: escuro ? "rgba(255,255,255,0.82)" : "#e7e2da",
+    fundo: escuro ? "#121110" : "#f7f5f0",
+    texto: escuro ? "#f7f5f0" : "#181614",
+    apagado: escuro ? "#857e75" : "#57524b",
+    chamadaFundo: escuro ? modelo.cor : "#181614",
+    chamadaApagado: escuro ? "rgba(255,255,255,0.82)" : "#efeae2",
   };
   const [foto, logo] = await Promise.all([
     fotoDoProduto(oferta.imagem_url),
@@ -318,7 +318,7 @@ export async function gerarArteStory(oferta: DadosArte, modelo: ModeloArte = ler
           display: "flex",
           flexDirection: "column",
           flexShrink: 0,
-          background: escuro ? "#141210" : modelo.cor,
+          background: escuro ? "#121110" : modelo.cor,
           color: "#ffffff",
           padding: "56px 72px 260px",
           borderTopLeftRadius: 56,
@@ -340,7 +340,7 @@ export async function gerarArteStory(oferta: DadosArte, modelo: ModeloArte = ler
             flexDirection: "column",
             alignItems: "center",
             background: "#ffffff",
-            color: escuro ? "#141210" : modelo.cor,
+            color: escuro ? "#121110" : modelo.cor,
             borderRadius: 999,
             padding: "26px 32px",
           }}

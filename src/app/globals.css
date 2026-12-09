@@ -19,11 +19,23 @@
   --linha-forte: rgba(24, 22, 20, 0.16);
   --listra-fundo: rgba(24, 22, 20, 0.026);
 
-  /* Cor de acento: terracota fosco super discreto (zero neon) */
-  --fogo: #b45309;
-  --fogo-2: #c26a2b;
-  --fogo-forte: #92400e;
-  --fogo-suave: #f5ede4;
+  /* Escala da marca: laranja do logo e dos stickers (#f06526 = 500). Tons de marca saem daqui. */
+  --marca-50: #fef3ee;
+  --marca-100: #fde6dc;
+  --marca-200: #faceba;
+  --marca-300: #f7af8e;
+  --marca-400: #f48d5e;
+  --marca-500: #f06526;
+  --marca-600: #cd5823;
+  --marca-700: #af4d21;
+  --marca-800: #8d411e;
+  --marca-900: #6a341b;
+
+  /* Marca na interface: tom 700 da escala (contraste 5.4:1 no branco) */
+  --fogo: var(--marca-700);
+  --fogo-2: var(--marca-500);
+  --fogo-forte: var(--marca-700);
+  --fogo-suave: var(--marca-50);
   --fogo-glow: none;
 
   /* Ação principal = grafite escuro elegante (sem cansar a vista) */
@@ -35,37 +47,37 @@
   /* Semânticas */
   --ok: #15803d;
   --ok-suave: #dcfce7;
-  --alerta: #b45309;
+  --alerta: #a16207;
   --alerta-suave: #fef3c7;
   --erro: #be123c;
   --erro-suave: #ffe4e6;
-  --info: #ea580c;
-  --info-suave: #ffedd5;
-  --foco: #ea580c;
+  --info: var(--tinta-2);
+  --info-suave: var(--rebaixo);
+  --foco: var(--fogo);
 
   /* Cores de apoio suaves por seção do menu */
-  --sec-inicio-bg: #ffedd5;
-  --sec-inicio-fg: #c2410c;
-  --sec-fontes-bg: #dbeafe;
-  --sec-fontes-fg: #1d4ed8;
-  --sec-ofertas-bg: #fce7f3;
-  --sec-ofertas-fg: #be185d;
-  --sec-esteira-bg: #fef3c7;
-  --sec-esteira-fg: #b45309;
-  --sec-grupos-bg: #dcfce7;
-  --sec-grupos-fg: #15803d;
-  --sec-cupons-bg: #f3e8ff;
-  --sec-cupons-fg: #7e22ce;
-  --sec-vip-bg: #cffafe;
-  --sec-vip-fg: #0e7490;
-  --sec-monitor-bg: #e0e7ff;
-  --sec-monitor-fg: #4338ca;
-  --sec-redes-bg: #ffe4e6;
-  --sec-redes-fg: #be123c;
-  --sec-rastreio-bg: #ccfbf1;
-  --sec-rastreio-fg: #0f766e;
-  --sec-ajustes-bg: #efeae2;
-  --sec-ajustes-fg: #57524b;
+  --sec-inicio-bg: var(--rebaixo);
+  --sec-inicio-fg: var(--tinta-2);
+  --sec-fontes-bg: var(--rebaixo);
+  --sec-fontes-fg: var(--tinta-2);
+  --sec-ofertas-bg: var(--rebaixo);
+  --sec-ofertas-fg: var(--tinta-2);
+  --sec-esteira-bg: var(--rebaixo);
+  --sec-esteira-fg: var(--tinta-2);
+  --sec-grupos-bg: var(--rebaixo);
+  --sec-grupos-fg: var(--tinta-2);
+  --sec-cupons-bg: var(--rebaixo);
+  --sec-cupons-fg: var(--tinta-2);
+  --sec-vip-bg: var(--rebaixo);
+  --sec-vip-fg: var(--tinta-2);
+  --sec-monitor-bg: var(--rebaixo);
+  --sec-monitor-fg: var(--tinta-2);
+  --sec-redes-bg: var(--rebaixo);
+  --sec-redes-fg: var(--tinta-2);
+  --sec-rastreio-bg: var(--rebaixo);
+  --sec-rastreio-fg: var(--tinta-2);
+  --sec-ajustes-bg: var(--rebaixo);
+  --sec-ajustes-fg: var(--tinta-2);
 
   /* Sombras suaves (estilo editorial elevado, sem borda cinza dura) */
   --sombra: 0 1px 2px rgba(24, 22, 20, 0.04), 0 6px 20px -10px rgba(24, 22, 20, 0.09);
@@ -105,10 +117,10 @@
     --linha-forte: rgba(255, 250, 244, 0.16);
     --listra-fundo: rgba(255, 250, 244, 0.025);
 
-    --fogo: #c97a40;
-    --fogo-2: #d98e57;
-    --fogo-forte: #b4652e;
-    --fogo-suave: rgba(201, 122, 64, 0.12);
+    --fogo: var(--marca-400);
+    --fogo-2: var(--marca-300);
+    --fogo-forte: var(--marca-500);
+    --fogo-suave: rgba(240, 101, 38, 0.14);
 
     --acao: #f5f3ef;
     --acao-forte: #ffffff;
@@ -121,32 +133,32 @@
     --alerta-suave: rgba(251, 191, 36, 0.14);
     --erro: #fb7185;
     --erro-suave: rgba(251, 113, 133, 0.14);
-    --info: #f97316;
-    --info-suave: rgba(249, 115, 22, 0.16);
-    --foco: #f97316;
+    --info: var(--tinta-2);
+    --info-suave: var(--rebaixo);
+    --foco: var(--fogo);
 
-    --sec-inicio-bg: rgba(249, 115, 22, 0.18);
-    --sec-inicio-fg: #fb923c;
-    --sec-fontes-bg: rgba(59, 130, 246, 0.18);
-    --sec-fontes-fg: #60a5fa;
-    --sec-ofertas-bg: rgba(236, 72, 153, 0.18);
-    --sec-ofertas-fg: #f472b6;
-    --sec-esteira-bg: rgba(245, 158, 11, 0.18);
-    --sec-esteira-fg: #fbbf24;
-    --sec-grupos-bg: rgba(34, 197, 94, 0.18);
-    --sec-grupos-fg: #4ade80;
-    --sec-cupons-bg: rgba(168, 85, 247, 0.18);
-    --sec-cupons-fg: #c084fc;
-    --sec-vip-bg: rgba(6, 182, 212, 0.18);
-    --sec-vip-fg: #22d3ee;
-    --sec-monitor-bg: rgba(99, 102, 241, 0.18);
-    --sec-monitor-fg: #818cf8;
-    --sec-redes-bg: rgba(244, 63, 94, 0.18);
-    --sec-redes-fg: #fb7185;
-    --sec-rastreio-bg: rgba(20, 184, 166, 0.16);
-    --sec-rastreio-fg: #2dd4bf;
-    --sec-ajustes-bg: #25221f;
-    --sec-ajustes-fg: #bdb6ac;
+    --sec-inicio-bg: var(--rebaixo);
+    --sec-inicio-fg: var(--tinta-2);
+    --sec-fontes-bg: var(--rebaixo);
+    --sec-fontes-fg: var(--tinta-2);
+    --sec-ofertas-bg: var(--rebaixo);
+    --sec-ofertas-fg: var(--tinta-2);
+    --sec-esteira-bg: var(--rebaixo);
+    --sec-esteira-fg: var(--tinta-2);
+    --sec-grupos-bg: var(--rebaixo);
+    --sec-grupos-fg: var(--tinta-2);
+    --sec-cupons-bg: var(--rebaixo);
+    --sec-cupons-fg: var(--tinta-2);
+    --sec-vip-bg: var(--rebaixo);
+    --sec-vip-fg: var(--tinta-2);
+    --sec-monitor-bg: var(--rebaixo);
+    --sec-monitor-fg: var(--tinta-2);
+    --sec-redes-bg: var(--rebaixo);
+    --sec-redes-fg: var(--tinta-2);
+    --sec-rastreio-bg: var(--rebaixo);
+    --sec-rastreio-fg: var(--tinta-2);
+    --sec-ajustes-bg: var(--rebaixo);
+    --sec-ajustes-fg: var(--tinta-2);
 
     --sombra: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.55);
     --sombra-card: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 16px 36px -16px rgba(0, 0, 0, 0.65);
@@ -167,10 +179,10 @@
   --linha-forte: rgba(255, 250, 244, 0.16);
   --listra-fundo: rgba(255, 250, 244, 0.025);
 
-  --fogo: #c97a40;
-  --fogo-2: #d98e57;
-  --fogo-forte: #b4652e;
-  --fogo-suave: rgba(201, 122, 64, 0.12);
+  --fogo: var(--marca-400);
+  --fogo-2: var(--marca-300);
+  --fogo-forte: var(--marca-500);
+  --fogo-suave: rgba(240, 101, 38, 0.14);
 
   --acao: #f5f3ef;
   --acao-forte: #ffffff;
@@ -183,32 +195,32 @@
   --alerta-suave: rgba(251, 191, 36, 0.14);
   --erro: #fb7185;
   --erro-suave: rgba(251, 113, 133, 0.14);
-  --info: #f97316;
-  --info-suave: rgba(249, 115, 22, 0.16);
-  --foco: #f97316;
+  --info: var(--tinta-2);
+  --info-suave: var(--rebaixo);
+  --foco: var(--fogo);
 
-  --sec-inicio-bg: rgba(249, 115, 22, 0.18);
-  --sec-inicio-fg: #fb923c;
-  --sec-fontes-bg: rgba(59, 130, 246, 0.18);
-  --sec-fontes-fg: #60a5fa;
-  --sec-ofertas-bg: rgba(236, 72, 153, 0.18);
-  --sec-ofertas-fg: #f472b6;
-  --sec-esteira-bg: rgba(245, 158, 11, 0.18);
-  --sec-esteira-fg: #fbbf24;
-  --sec-grupos-bg: rgba(34, 197, 94, 0.18);
-  --sec-grupos-fg: #4ade80;
-  --sec-cupons-bg: rgba(168, 85, 247, 0.18);
-  --sec-cupons-fg: #c084fc;
-  --sec-vip-bg: rgba(6, 182, 212, 0.18);
-  --sec-vip-fg: #22d3ee;
-  --sec-monitor-bg: rgba(99, 102, 241, 0.18);
-  --sec-monitor-fg: #818cf8;
-  --sec-redes-bg: rgba(244, 63, 94, 0.18);
-  --sec-redes-fg: #fb7185;
-  --sec-rastreio-bg: rgba(20, 184, 166, 0.16);
-  --sec-rastreio-fg: #2dd4bf;
-  --sec-ajustes-bg: #25221f;
-  --sec-ajustes-fg: #bdb6ac;
+  --sec-inicio-bg: var(--rebaixo);
+  --sec-inicio-fg: var(--tinta-2);
+  --sec-fontes-bg: var(--rebaixo);
+  --sec-fontes-fg: var(--tinta-2);
+  --sec-ofertas-bg: var(--rebaixo);
+  --sec-ofertas-fg: var(--tinta-2);
+  --sec-esteira-bg: var(--rebaixo);
+  --sec-esteira-fg: var(--tinta-2);
+  --sec-grupos-bg: var(--rebaixo);
+  --sec-grupos-fg: var(--tinta-2);
+  --sec-cupons-bg: var(--rebaixo);
+  --sec-cupons-fg: var(--tinta-2);
+  --sec-vip-bg: var(--rebaixo);
+  --sec-vip-fg: var(--tinta-2);
+  --sec-monitor-bg: var(--rebaixo);
+  --sec-monitor-fg: var(--tinta-2);
+  --sec-redes-bg: var(--rebaixo);
+  --sec-redes-fg: var(--tinta-2);
+  --sec-rastreio-bg: var(--rebaixo);
+  --sec-rastreio-fg: var(--tinta-2);
+  --sec-ajustes-bg: var(--rebaixo);
+  --sec-ajustes-fg: var(--tinta-2);
 
   --sombra: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.55);
   --sombra-card: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 16px 36px -16px rgba(0, 0, 0, 0.65);

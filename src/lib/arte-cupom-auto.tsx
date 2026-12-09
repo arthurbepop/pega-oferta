@@ -14,14 +14,14 @@ import { stickerDaMarca } from "./arte-achado";
 import { nomeDaLoja, type CupomGeral } from "./cupom-geral";
 
 const C = {
-  papel: "#f8f6f0",
+  papel: "#f7f5f0",
   branco: "#ffffff",
-  tinta: "#111827",
-  cinza: "#374151",
+  tinta: "#181614",
+  cinza: "#57524b",
   grade: "rgba(17,24,39,0.06)",
-  azul: "#1a56db",
-  laranja: "#ff5a1f",
-  amarelo: "#faca15",
+  azul: "#1a55da",
+  laranja: "#f06526",
+  amarelo: "#f9c716",
 };
 
 let fontes: Array<{ name: string; data: Buffer; weight: 500 | 800 | 900; style: "normal" | "italic" }> | null = null;

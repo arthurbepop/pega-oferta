@@ -117,7 +117,7 @@ function BotaoTemaLua() {
 function Cancela() {
   return (
     <span
-      className="pulso-pedagio relative grid h-6 w-7 shrink-0 place-items-center rounded-full bg-[#e3ad35]/15"
+      className="pulso-pedagio relative grid h-6 w-7 shrink-0 place-items-center rounded-full bg-[color:var(--alerta)]/15"
       title="Pedágio pendente"
       aria-label="Pedágio pendente"
     >
@@ -128,7 +128,7 @@ function Cancela() {
           <rect x="4" y="8" width="19" height="4" rx="2" fill="#fff" stroke="#c0262d" strokeWidth="0.8" />
           <path d="M8 8h3l-2 4H6zM14 8h3l-2 4h-3zM20 8h2.5v1.5L21 12h-3z" fill="#c0262d" />
         </g>
-        <circle cx="5" cy="10" r="1.6" fill="#e3ad35" />
+        <circle cx="5" cy="10" r="1.6" fill="var(--alerta)" />
       </svg>
     </span>
   );
@@ -226,7 +226,7 @@ function ItemMenu({
 
       {!mini && item.href === "/pedagio" && pedagioPendente && <Cancela />}
       {mini && item.href === "/pedagio" && pedagioPendente && (
-        <span className="pulso-pedagio absolute right-1 top-1 h-2 w-2 rounded-full bg-[#e3ad35]" />
+        <span className="pulso-pedagio absolute right-1 top-1 h-2 w-2 rounded-full bg-[color:var(--alerta)]" />
       )}
 
       {!mini && item.conta !== undefined && item.conta > 0 && (
@@ -476,9 +476,9 @@ export function Sidebar({
 
   const miniCanais = [
     { id: "wa", title: "WhatsApp", ok: status.whatsapp, icon: MessageCircle, bg: "#dcfce7", fg: "#15803d" },
-    { id: "tg", title: "Telegram", ok: status.telegram, icon: Send, bg: "#dbeafe", fg: "#1d4ed8" },
-    { id: "ft", title: "Fontes", ok: status.fontes, icon: Radio, bg: "#ffedd5", fg: "#c2410c" },
-    { id: "vt", title: "Vitrine", ok: status.vitrine, icon: Store, bg: "#f3e8ff", fg: "#7e22ce" },
+    { id: "tg", title: "Telegram", ok: status.telegram, icon: Send, bg: "var(--rebaixo)", fg: "var(--tinta-2)" },
+    { id: "ft", title: "Fontes", ok: status.fontes, icon: Radio, bg: "var(--rebaixo)", fg: "var(--tinta-2)" },
+    { id: "vt", title: "Vitrine", ok: status.vitrine, icon: Store, bg: "var(--rebaixo)", fg: "var(--tinta-2)" },
   ];
 
   const conteudo = (mini: boolean) => (
