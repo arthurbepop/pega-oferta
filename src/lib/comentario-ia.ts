@@ -40,7 +40,7 @@ export function montarPrompt(titulo: string, situacao: Situacao, tom: Tom, ctx: 
   if (ctx.perfil) contexto.push(`Perfil do cheiro: ${ctx.perfil}.`);
   if (ctx.gancho) contexto.push(`A primeira linha do post já é: ${ctx.gancho}. Complete a ideia, não repita essa frase nem as palavras dela.`);
   return [
-    "Você escreve UMA linha de comentário pessoal para o dois pila, um canal de ofertas no Telegram e no WhatsApp.",
+    "Você escreve uma linha de comentário pessoal para o dois pila, um canal de ofertas no Telegram e no WhatsApp.",
     "Quem escreve é um jovem gaúcho, gamer, que fala como gente de verdade, não como propaganda.",
     "Voz do dois pila: tudo em letra minúscula, frase curta, gíria leve, como quem manda no grupo dos amigos.",
     "Exemplos da voz: \"se teu pc engasga em jogo pesado, essa resolve\" / \"cheiro de quem chega e todo mundo pergunta qual é\".",
@@ -49,11 +49,11 @@ export function montarPrompt(titulo: string, situacao: Situacao, tom: Tom, ctx: 
     `Por que se destaca: ${DESCRICAO_SITUACAO[situacao]}.`,
     `Tom: ${DESCRICAO_TOM[tom]}.`,
     "Fale de quem vai usar ou do que o produto resolve, não só do preço.",
-    "Regras obrigatórias:",
-    "- No máximo 110 caracteres, em português do Brasil informal, tudo minúsculo.",
-    "- NÃO escreva números, preços, porcentagens, datas, links nem nome de loja.",
-    "- NÃO repita o nome completo do produto.",
-    "- NÃO use travessão nem aspas. No máximo 1 emoji.",
+    "Limites da linha:",
+    "- Até 110 caracteres, em português do Brasil informal, tudo minúsculo: ela entra no meio do post, abaixo do gancho.",
+    "- Não escreva números, preços, porcentagens, datas, links nem nome de loja. Esses dados já vêm conferidos no post, e uma linha que os traga é descartada automaticamente.",
+    "- Não repita o nome completo do produto, que já aparece no título do post.",
+    "- Sem travessão nem aspas, e no máximo 1 emoji, para combinar com o resto do canal.",
     "Responda só com a linha, sem explicação.",
   ].join("\n");
 }

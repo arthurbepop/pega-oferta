@@ -235,7 +235,7 @@ test("trava da IA: descarta numero, preco, link, loja e travessao", () => {
 
 test("prompt proibe numeros e leva o tom", () => {
   const p = montarPrompt("Placa RTX 4060", "menor_preco", "tecnico");
-  assert.match(p, /NÃO escreva números/);
+  assert.match(p, /Não escreva números/);
   assert.match(p, /hardware/);
 });
 
