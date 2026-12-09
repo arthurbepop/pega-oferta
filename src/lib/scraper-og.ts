@@ -1,3 +1,4 @@
+import { ehPaginaDeProduto } from "./afiliado";
 import { gerarId } from "./db";
 import { fetchSeguro } from "./rede-segura";
 import { getDbV3 } from "./db-v3";
@@ -25,7 +26,129 @@ function parseNumeroPreco(raw: string): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-export async function extrairMetadadosUrl(urlStr: string): Promise<MetadadosProduto> {
+/** Foto principal da Amazon (landingImage): a og:image de la costuma ser o logo da loja. */
+function fotoOficialAmazon(html: string): string {
+  const imagem = html.match(/<img\b[^>]*\bid\s*=\s*["']landingImage["'][^>]*>/i)?.[0] || "";
+  const atributo = (nome: string) => imagem.match(new RegExp(`(?:^|\\s)${nome}\\s*=\\s*(["'])(.*?)\\1`, "is"))?.[2] || "";
+  const decodificar = (valor: string) =>
+    valor.replace(/&quot;|&#34;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&amp;/gi, "&").replace(/\\\//g, "/");
+  const candidata = (valor: string) => {
+    try {
+      const url = new URL(decodificar(valor));
+      return url.protocol === "https:" &&
+        /(^|\.)(media-amazon\.com|ssl-images-amazon\.com|images-amazon\.com)$/i.test(url.hostname) &&
+        !url.username && !url.password && !url.port
+        ? url.href
+        : "";
+    } catch {
+      return "";
+    }
+  };
+  const alta = candidata(atributo("data-old-hires"));
+  if (alta) return alta;
+  const dados = atributo("data-a-dynamic-image");
+  if (dados) {
+    try {
+      const tamanhos = Object.entries(JSON.parse(decodificar(dados)) as Record<string, [number, number]>).filter(
+        ([, tamanho]) => Array.isArray(tamanho) && tamanho.every(Number.isFinite)
+      );
+      tamanhos.sort((a, b) => b[1][0] * b[1][1] - a[1][0] * a[1][1]);
+      const maior = tamanhos.map(([url]) => candidata(url)).find(Boolean);
+      if (maior) return maior;
+    } catch {
+      /* a pagina pode omitir ou variar o formato da galeria */
+    }
+  }
+  return (
+    candidata(atributo("src")) ||
+    candidata(html.match(/["']hiRes["']\s*:\s*["']([^"']+)/i)?.[1] || "") ||
+    candidata(html.match(/["']large["']\s*:\s*["']([^"']+)/i)?.[1] || "")
+  );
+}
+
+/** Pagina de um produto (e nao home, busca, vitrine ou pagina de erro da loja). */
+export function ehPaginaComFotoDeProduto(valor: string): boolean {
+  if (ehPaginaDeProduto(valor)) return true;
+  try {
+    const { hostname, pathname } = new URL(valor);
+    return (
+      /(^|\.)(magazineluiza\.com\.br|magalu\.com|magalu\.com\.br|magazinevoce\.com\.br)$/i.test(hostname) &&
+      /\/p\/[a-z0-9]+(?:\/|$)/i.test(pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Foto do bloco JSON-LD do tipo Product. */
+function fotoDoJsonLd(html: string): string {
+  for (const script of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      const documento = JSON.parse(script[1]);
+      const nos = Array.isArray(documento) ? documento : documento?.["@graph"] || [documento];
+      if (!Array.isArray(nos)) continue;
+      const produto = nos.find((no) => [no?.["@type"]].flat().includes("Product"));
+      const imagens = [produto?.image].flat();
+      const candidata = imagens
+        .map((i) => (typeof i === "string" ? i : i?.contentUrl || i?.url))
+        .find((url) => typeof url === "string" && /^(https?:)?\/\//i.test(url));
+      if (candidata) return candidata;
+    } catch {
+      /* paginas podem ter blocos JSON-LD invalidos alem do produto */
+    }
+  }
+  return "";
+}
+
+/**
+ * Foto do produto na pagina da loja. Amazon: landingImage > JSON-LD > og:image.
+ * Mercado Livre: og:image > JSON-LD. Demais: JSON-LD > og:image / twitter:image.
+ */
+export function fotoDaPagina(html: string, pagina: string): string {
+  let host = "";
+  try {
+    host = new URL(pagina).hostname;
+  } catch {
+    return "";
+  }
+  const amazon = /(^|\.)amazon\.com(?:\.br)?$/i.test(host);
+  const mercadoLivre = /(^|\.)mercadoli[vb]re\.com(\.br)?$/i.test(host);
+  const principal = amazon ? fotoOficialAmazon(html) : "";
+  const estruturada = fotoDoJsonLd(html);
+  const meta =
+    html.match(/<meta[^>]+property=["']og:image(?::secure_url)?["'][^>]+content=["']([^"']+)["']/i)?.[1] ||
+    html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image(?::secure_url)?["']/i)?.[1] ||
+    html.match(/<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i)?.[1];
+  const valor = mercadoLivre ? meta || estruturada : principal || estruturada || meta;
+  if (!valor) return "";
+  try {
+    const url = new URL(valor.replace(/&amp;/gi, "&"), pagina);
+    return /^https?:$/.test(url.protocol) && !url.username && !url.password ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Link do AliExpress que cai numa pagina de campanha (moedas, "coin-index") com o produto em
+ * `productIds`: le a pagina do proprio produto, que tem a foto.
+ */
+function paginaDoProdutoAliExpress(urlStr: string): string {
+  try {
+    const url = new URL(urlStr);
+    if (!/(^|\.)aliexpress\.[a-z.]+$/i.test(url.hostname) || /\/item\/\d+\.html/.test(url.pathname)) return urlStr;
+    const id = url.searchParams.get("productIds") || url.searchParams.get("productId") || "";
+    return /^\d{6,20}$/.test(id) ? `https://pt.aliexpress.com/item/${id}.html` : urlStr;
+  } catch {
+    return urlStr;
+  }
+}
+
+/**
+ * Le foto, titulo e preco da pagina. Com `exigirProduto`, so aceita a foto se a pagina final
+ * (depois dos redirecionamentos) for de um produto: home, busca ou erro da loja trazem logo/banner.
+ */
+export async function extrairMetadadosUrl(urlStr: string, exigirProduto = false): Promise<MetadadosProduto> {
   // Fork: Mercado Livre bloqueia robo na pagina; com o app do ML configurado, a foto vem da API
   if (/mercadoli(vre|bre)\./i.test(urlStr)) {
     const foto = fotoDaVitrineML(urlStr) || (await fotoDoML(urlStr));
@@ -35,13 +158,12 @@ export async function extrairMetadadosUrl(urlStr: string): Promise<MetadadosProd
     return { imagemUrl: "", tituloPagina: "", precoAtual: 0, precoAntigo: 0 };
   }
 
+  urlStr = paginaDoProdutoAliExpress(urlStr);
+  const ehMercadoLivre = /mercadoli(vre|bre)\./i.test(urlStr);
   try {
-    const controller = new AbortController();
-    // Fork: pagina do Mercado Livre e pesada; 5s nao dava tempo
-    const timer = setTimeout(() => controller.abort(), 12000);
     const res = await fetchSeguro(urlStr, {
       redirect: "follow",
-      signal: controller.signal,
+      signal: AbortSignal.timeout(ehMercadoLivre ? 12_000 : 7_000), // Fork: pagina do ML e pesada; 7s nao dava tempo
       headers: {
         "User-Agent":
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
@@ -49,30 +171,15 @@ export async function extrairMetadadosUrl(urlStr: string): Promise<MetadadosProd
         "Accept-Language": "pt-BR,pt;q=0.9",
       },
     });
-    clearTimeout(timer);
 
     if (!res.ok) return { imagemUrl: "", tituloPagina: "", precoAtual: 0, precoAntigo: 0 };
-    const html = (await res.text()).slice(0, 600_000);
+    const pagina = res.url || urlStr;
+    const documento = await res.text();
+    // Fork: pagina do Mercado Livre e pesada; le mais do que os 180 KB do original
+    const html = documento.slice(0, 600_000);
 
-    // 1. Foto (og:image / twitter:image / landingImage / JSON-LD)
-    const imgPatterns = [
-      /<meta[^>]+property=["']og:image(?::secure_url)?["'][^>]+content=["']([^"']+)["']/i,
-      /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image(?::secure_url)?["']/i,
-      /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i,
-      /<img[^>]+id=["']landingImage["'][^>]+src=["']([^"']+)["']/i,
-      /"image"\s*:\s*"(https?:\/\/[^"]+\.(?:jpg|jpeg|png|webp)[^"]*)"/i,
-      // Fork: foto do produto no Mercado Livre, mesmo sem og:image
-      /(https?:\/\/http2\.mlstatic\.com\/D_(?:NQ_)?NP_[^"'\s\\]+?-[OF]\.(?:webp|jpg|jpeg|png))/i,
-    ];
-
-    let imagemUrl = "";
-    for (const r of imgPatterns) {
-      const m = html.match(r);
-      if (m && m[1] && /^https?:\/\//i.test(m[1])) {
-        imagemUrl = m[1].replace(/&amp;/g, "&");
-        break;
-      }
-    }
+    // 1. Foto do produto (a pagina inteira: a landingImage da Amazon fica longe do topo)
+    const imagemUrl = exigirProduto && !ehPaginaComFotoDeProduto(pagina) ? "" : fotoDaPagina(documento, pagina);
 
     // 2. Titulo (og:title / <title>)
     const titlePatterns = [

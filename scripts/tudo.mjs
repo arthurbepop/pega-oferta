@@ -81,6 +81,19 @@ console.log(
 );
 subir("web", "npm", ["run", producao ? "start" : "dev"], raiz);
 
+// No Mac, o computador dormindo derruba o WhatsApp e para tudo. Enquanto o pega estiver rodando,
+// o caffeinate impede o Mac de dormir sozinho (a tela ainda apaga). PEGA_DEIXAR_DORMIR=1 desliga.
+if (process.platform === "darwin" && process.env.PEGA_DEIXAR_DORMIR !== "1") {
+  try {
+    const cafe = spawn("caffeinate", ["-i", "-s", "-w", String(process.pid)], { stdio: "ignore" });
+    cafe.on("error", () => {});
+    cafe.unref();
+    console.log("[tudo] Mac acordado enquanto o pega roda (caffeinate).");
+  } catch {
+    /* sem caffeinate segue normal */
+  }
+}
+
 if (fs.existsSync(path.join(waDir, "node_modules"))) {
   subir("whatsapp", "npm", ["start"], waDir, true);
 } else {

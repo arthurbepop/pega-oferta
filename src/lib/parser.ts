@@ -9,7 +9,8 @@ import {
 } from "./afiliado";
 import type { Marca } from "./db";
 import { extrairMetadadosUrl } from "./scraper-og";
-import { finalizarLinkAfiliado } from "./shopee-api";
+import { finalizarLinkAfiliado, fotoProdutoShopee } from "./shopee-api";
+import { extrairFotoProdutoMercadoLivre } from "./mercado-livre";
 import { extrairPrecos, precoNoPix } from "./preco";
 import { escolherGanchoEBotao, seloLojaOficial } from "./ganchos";
 import { ganchosRecentes, registrarGancho } from "./ganchos-recentes";
@@ -272,10 +273,20 @@ export function formatarMensagemOferta(
 
 export async function parsearTextoOferta(
   textoBruto: string,
-  marca: Marca
+  marca: Marca,
+  /** Mensagem copiada de grupo/canal: so vale a foto da pagina do produto (nunca logo ou banner). */
+  exigirFotoDaLoja = false
 ): Promise<OfertaParseada> {
   const { encontrada: urlEncontrada, expandida: urlExpandida } = await urlDaLojaNaMensagem(textoBruto);
-  const meta = urlExpandida ? await extrairMetadadosUrl(urlExpandida) : { imagemUrl: "", tituloPagina: "" };
+  const meta = urlExpandida
+    ? await extrairMetadadosUrl(urlExpandida, exigirFotoDaLoja)
+    : { imagemUrl: "", tituloPagina: "" };
+  // A pagina nao entregou a foto: Mercado Livre pelo Chrome logado, Shopee pela API de afiliados
+  if (urlExpandida && !meta.imagemUrl) {
+    meta.imagemUrl =
+      (await extrairFotoProdutoMercadoLivre(urlExpandida).catch(() => "")) ||
+      (await fotoProdutoShopee(urlExpandida).catch(() => ""));
+  }
   const { preco, precoAntigo, descontoPct } = extrairPrecos(textoBruto);
   const cupom = extrairCupom(textoBruto);
   const tituloExtraido = extrairTitulo(textoBruto);
