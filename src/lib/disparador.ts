@@ -557,6 +557,12 @@ export async function dispararOfertaEmGrupos(
     ignorarTravas?: boolean;
     /** Fork (postar junto): todos os destinos recebem na mesma hora, sem o intervalo entre um e outro. */
     juntos?: boolean;
+    /** Fork (BUG): linha que abre a mensagem em todos os destinos. */
+    prefixo?: string;
+    /** Fork (BUG): sai sem esperar o comentario da IA. */
+    semComentario?: boolean;
+    /** Fork (BUG): gancho fixo nas outras redes (X), que montam o proprio texto. */
+    ganchoRedes?: string;
   } = {}
 ): Promise<ResultadoDisparoGrupos | null> {
   const db = getDb();
@@ -567,8 +573,9 @@ export async function dispararOfertaEmGrupos(
   const marca = db.prepare("SELECT * FROM marcas WHERE id = ?").get(oferta.marca_id) as Marca | undefined;
   const templatePadrao =
     marca?.template_mensagem || "🔥 *{{titulo}}*\n\n💰 {{bloco_preco}}\n{{bloco_cupom}}\n\n🛒 {{link}}";
-  const comentario = await comentarioDaOfertaAsync(oferta);
-  const mensagem = opcoes.mensagemCustom?.trim() || formatarMensagemOferta(oferta, templatePadrao, { comentario });
+  const comentario = opcoes.semComentario ? "" : await comentarioDaOfertaAsync(oferta);
+  const prefixo = opcoes.prefixo || "";
+  const mensagem = prefixo + (opcoes.mensagemCustom?.trim() || formatarMensagemOferta(oferta, templatePadrao, { comentario }));
   const destinos = Array.from(new Set(destinosBrutos.map((d) => d.trim()).filter(Boolean)));
   const base = {
     mensagem,
@@ -646,7 +653,7 @@ export async function dispararOfertaEmGrupos(
         ? mensagem
         : opcoes.mensagemCustom?.trim()
           ? mensagem.split(oferta.url_afiliado).join(urlCanal)
-          : formatarMensagemOferta(ofertaCanal, templatePadrao, { comentario });
+          : prefixo + formatarMensagemOferta(ofertaCanal, templatePadrao, { comentario });
     // Modo teste: registra como simulado e nao manda nada (WhatsApp ou outras redes; vale pro clique manual tambem)
     if (modoTeste) {
       db.prepare(
@@ -692,7 +699,7 @@ export async function dispararOfertaEmGrupos(
     // Outras redes (Buffer): a rede do canal fica salva no destino da esteira (campo instancia)
     if (viaBuffer) {
       const rede = (db.prepare("SELECT instancia FROM grupos_auto WHERE jid = ?").get(destino) as { instancia: string } | undefined)?.instancia || "";
-      const r = await publicarOfertaNoBuffer(destino.slice(PREFIXO_BUFFER.length), rede, ofertaCanal, mensagemCanal);
+      const r = await publicarOfertaNoBuffer(destino.slice(PREFIXO_BUFFER.length), rede, ofertaCanal, mensagemCanal, opcoes.ganchoRedes);
       if (r.ok) contar();
       else enviosGrupoRecentes.delete(chave);
       resultados.push({ destino, ok: r.ok, erro: r.ok ? undefined : r.detalhe });

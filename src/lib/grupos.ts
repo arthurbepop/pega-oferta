@@ -12,6 +12,7 @@ import { conferenciaLigada, conferirPrecoNaLoja } from "./conferir-preco";
 import { lerRegrasRedes, type RegrasRedes } from "./regras-redes";
 import { motivoAcessorio, pesoNaFila } from "./prioridade-nicho";
 import { MOTIVO_VENCIDA, limiteValidadeISO, ofertaVencida } from "./validade-fila";
+import { PREFIXO_BUG } from "./bug-alerta";
 
 /** Canais das outras redes entram na esteira como "buffer:<id do canal>" (ver lib/buffer). */
 const PREFIXO_REDE = "buffer:";
@@ -873,6 +874,63 @@ export async function enviarDoGrupo(
     db.prepare("UPDATE grupos_auto SET ultimo_envio = ? WHERE jid = ?").run(new Date().toISOString(), jid);
   }
   return { enviadas, detalhe };
+}
+
+/** Fork (BUG): ofertas que ja sairam como BUG nesta execucao (o coletor pode ver a mesma duas vezes). */
+const bugsDisparados = new Set<string>();
+
+/**
+ * Fork (09/12/2026): BUG do La Promotion e do EconoMister sai na hora em todos os destinos ativos
+ * (Telegram, grupos do WhatsApp, X), sem fila, intervalo, ritmo, limite do dia, nota ou nicho.
+ * O grupo so de perfumes recebe so BUG de perfume. `mensagemCustom` e para BUG de loja inteira
+ * (sem produto e sem preco): esse nao vai para o X, que monta o proprio texto com o preco.
+ */
+export async function dispararBug(
+  ofertaId: string,
+  opcoes: { mensagemCustom?: string } = {}
+): Promise<{ enviadas: number; detalhe: string }> {
+  if (bugsDisparados.has(ofertaId)) return { enviadas: 0, detalhe: "BUG já disparado." };
+  bugsDisparados.add(ofertaId);
+  const db = getDbGrupos();
+  const ja = db.prepare("SELECT 1 FROM envios WHERE oferta_id = ? AND status IN ('enviado', 'simulado') LIMIT 1").get(ofertaId);
+  if (ja) return { enviadas: 0, detalhe: "BUG já tinha saído." };
+  const oferta = db.prepare("SELECT titulo, nichos FROM ofertas WHERE id = ?").get(ofertaId) as
+    | { titulo: string; nichos: string | null }
+    | undefined;
+  if (!oferta) return { enviadas: 0, detalhe: "Oferta não encontrada." };
+  // Oferta recem-chegada ainda nao tem nicho gravado: classifica pelo titulo aqui
+  const daOferta = new Set([...classificarNichos(oferta.titulo), ...(oferta.nichos || "").split(",").filter(Boolean)]);
+  const ehPerfume = daOferta.has("perfumes") || daOferta.has("beleza");
+  const ordem = (jid: string) => (jid.startsWith(PREFIXO_TELEGRAM) ? 0 : ehDestinoRede(jid) ? 2 : 1);
+  const destinos = listarGrupos()
+    .filter((g) => g.ativo)
+    .filter((g) => {
+      const soPerfume = g.nichos.length > 0 && g.nichos.every((n) => n === "perfumes" || n === "beleza");
+      return !soPerfume || ehPerfume;
+    })
+    .filter((g) => !(opcoes.mensagemCustom && ehDestinoRede(g.jid)))
+    .map((g) => g.jid)
+    .sort((a, b) => ordem(a) - ordem(b));
+  if (!destinos.length) return { enviadas: 0, detalhe: "Nenhum destino ativo." };
+  const r = await dispararOfertaEmGrupos(ofertaId, destinos, {
+    ignorarTravas: true,
+    juntos: true,
+    semComentario: true,
+    prefixo: PREFIXO_BUG,
+    ganchoRedes: "🚨 bug de preço! corre antes que arrumem",
+    mensagemCustom: opcoes.mensagemCustom,
+  });
+  if (!r) return { enviadas: 0, detalhe: "Oferta não encontrada." };
+  const agora = new Date().toISOString();
+  for (const res of r.resultados) {
+    if (!res.ok) continue;
+    db.prepare(
+      `INSERT INTO grupo_esteira (jid, oferta_id, status, motivo, manual, criado_em, atualizado_em)
+       VALUES (?, ?, 'enviada', 'BUG: saiu na hora', 0, ?, ?)
+       ON CONFLICT(jid, oferta_id) DO UPDATE SET status = 'enviada', motivo = 'BUG: saiu na hora', atualizado_em = excluded.atualizado_em`
+    ).run(res.destino, ofertaId, agora, agora);
+  }
+  return { enviadas: r.enviados, detalhe: r.detalhe };
 }
 
 let rodadaEmAndamento = false;

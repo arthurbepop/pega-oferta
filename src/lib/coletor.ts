@@ -23,7 +23,16 @@ import { registrarPrecoHistorico } from "./db-v3";
 import { fetchSeguro } from "./rede-segura";
 import { finalizarLinkAfiliado } from "./shopee-api";
 import { ehFonteDeTerceiro, fontesTerceirosLiberadas } from "./termos";
-import { canalTelegramDaUrl, lerPostsDaPrevia, urlPreviaTelegram } from "./telegram-publico";
+import { canalTelegramDaUrl, lerPostsDaPrevia, urlPreviaTelegram, type PostTelegram } from "./telegram-publico";
+import {
+  INTERVALO_LEITURA_BUG_MS,
+  canalDeBug,
+  ehSoMarcaDeBug,
+  linhaDoAlerta,
+  mensagemAlertaDeLoja,
+  postsDeBug,
+  tituloSemBug,
+} from "./bug-alerta";
 
 export interface ResultadoColeta {
   fonte_id: string;
@@ -712,7 +721,10 @@ function bancoTelegramPublico() {
 async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string): Promise<ResultadoColeta> {
   const res: ResultadoColeta = { fonte_id: fonte.id, fonte_nome: fonte.nome, lidas: 0, novas: 0, duplicadas: 0, filtradas: 0 };
   const agora = Date.now();
-  if (agora - (ultimaLeituraTelegram.get(fonte.id) || 0) < INTERVALO_TELEGRAM_MS) return res;
+  // Fork (BUG): La Promotion e EconoMister sao lidos a cada 30s, para o BUG sair junto com eles
+  const canalBug = canalDeBug(canal);
+  const intervalo = canalBug ? INTERVALO_LEITURA_BUG_MS : INTERVALO_TELEGRAM_MS;
+  if (agora - (ultimaLeituraTelegram.get(fonte.id) || 0) < intervalo) return res;
   ultimaLeituraTelegram.set(fonte.id, agora);
 
   try {
@@ -747,34 +759,44 @@ async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string)
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'nova', 0, 0, ?, ?, ?, NULL)
     `);
 
-    for (const post of novos) {
+    // Fork (BUG): quais posts novos sao BUG (inclusive o anterior a um "BUG" sozinho)
+    const { bug: idsBug, anterioresJaLidos } = canalBug
+      ? postsDeBug(posts, new Set(novos.map((p) => p.id)))
+      : { bug: new Set<number>(), anterioresJaLidos: [] as number[] };
+    const bugsParaDisparar: Array<{ id: string; mensagemCustom?: string }> = [];
+
+    const processar = async (post: PostTelegram, ehBug: boolean) => {
       // Fork: cupom geral ou aviso de cupom ("cupom 40% no ML as 17h") vai para os cupons automaticos
-      if (await receberPostDeCupom(post.texto, fonte.nome)) {
+      if (!ehBug && (await receberPostDeCupom(post.texto, fonte.nome))) {
         res.cupons = (res.cupons || 0) + 1;
-        continue;
+        return;
       }
       const oferta = await parsearTextoOferta(post.texto, marca, true);
+      // Fork (BUG): BUG de loja inteira ("Loja com BUG em Bikes") nao tem preco, mas sai
+      const alertaDeLoja = ehBug && oferta.preco <= 0 && !oferta.cupom;
       // Recado, enquete, sorteio: sem preco e sem cupom nao e oferta
-      if (oferta.preco <= 0 && !oferta.cupom) {
+      if (oferta.preco <= 0 && !oferta.cupom && !alertaDeLoja) {
         res.filtradas++;
-        continue;
+        return;
       }
-      // So link oficial de loja (Amazon, Mercado Livre, Shopee, AliExpress)
-      if (!ehLojaOficial(oferta.loja) || !passaNosFiltros(oferta.titulo, oferta.preco, marca)) {
+      // So link oficial de loja (Amazon, Mercado Livre, Shopee, AliExpress). BUG nao passa pela faixa de preco.
+      if (!ehLojaOficial(oferta.loja) || !oferta.url_afiliado || !passaNosFiltros(oferta.titulo, ehBug ? 0 : oferta.preco, marca)) {
         res.filtradas++;
-        continue;
+        return;
       }
       if (jaExisteRecente(oferta.hash_dedup, oferta.titulo, oferta.url_original)) {
         res.duplicadas++;
-        continue;
+        return;
       }
+      const titulo = ehBug ? (alertaDeLoja ? linhaDoAlerta(post.texto) : tituloSemBug(oferta.titulo)) : oferta.titulo;
+      const id = gerarId("ofr");
       const liberar = reservarDedup(oferta.hash_dedup, oferta.titulo);
       try {
         insertStmt.run(
-          gerarId("ofr"),
+          id,
           marca.id,
           fonte.id,
-          oferta.titulo.slice(0, 140),
+          titulo.slice(0, 140),
           oferta.loja,
           oferta.preco,
           oferta.preco_antigo,
@@ -790,11 +812,53 @@ async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string)
           post.data ? new Date(post.data).toISOString() : new Date().toISOString()
         );
         if (oferta.cupom) registrarCupomAutomatico(oferta.cupom, oferta.loja, oferta.titulo);
-        if (oferta.preco > 0) registrarPrecoHistorico(oferta.hash_dedup, oferta.preco);
+        if (oferta.preco > 0 && !ehBug) registrarPrecoHistorico(oferta.hash_dedup, oferta.preco);
         res.novas++;
+        if (ehBug) {
+          bugsParaDisparar.push({
+            id,
+            mensagemCustom: alertaDeLoja ? mensagemAlertaDeLoja(post.texto, oferta.url_afiliado) : undefined,
+          });
+        }
       } finally {
         liberar();
       }
+    };
+
+    for (const post of novos) {
+      // "BUG" sozinho nao e oferta: so marca o post anterior (postsDeBug)
+      if (canalBug && ehSoMarcaDeBug(post.texto)) {
+        res.filtradas++;
+        continue;
+      }
+      await processar(post, idsBug.has(post.id));
+    }
+    // "BUG" sozinho de um post lido na volta anterior: dispara a oferta que ja foi gravada
+    // (ou grava agora, se ela tinha ficado de fora pela faixa de preco)
+    for (const idAnterior of anterioresJaLidos) {
+      const post = posts.find((p) => p.id === idAnterior);
+      if (!post) continue;
+      const criado = post.data ? new Date(post.data).toISOString() : "";
+      const existente = criado
+        ? (db.prepare("SELECT id FROM ofertas WHERE fonte_id = ? AND criado_em = ? LIMIT 1").get(fonte.id, criado) as
+            | { id: string }
+            | undefined)
+        : undefined;
+      if (existente) bugsParaDisparar.push({ id: existente.id });
+      else await processar(post, true);
+    }
+    // Dispara depois de gravar, sem segurar a coleta das outras fontes
+    if (bugsParaDisparar.length) {
+      const { dispararBug } = await import("./grupos");
+      void (async () => {
+        for (const b of bugsParaDisparar) {
+          const r = await dispararBug(b.id, { mensagemCustom: b.mensagemCustom }).catch((e) => ({
+            enviadas: 0,
+            detalhe: e instanceof Error ? e.message : String(e),
+          }));
+          console.log(`[bug] ${fonte.nome}: ${r.detalhe}`);
+        }
+      })();
     }
 
     db.prepare(

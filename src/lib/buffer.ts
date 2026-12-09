@@ -274,7 +274,9 @@ export async function publicarOfertaNoBuffer(
   canalId: string,
   rede: string,
   oferta: Oferta,
-  mensagem: string
+  mensagem: string,
+  /** Fork (BUG): gancho fixo no lugar do escolhido (ex.: "bug de preço! corre"). */
+  ganchoForcado?: string
 ): Promise<{ ok: boolean; detalhe: string }> {
   try {
     if (!(rede in REDES_BUFFER)) return { ok: false, detalhe: `O pega ainda não publica em ${rede} pelo Buffer.` };
@@ -295,7 +297,7 @@ export async function publicarOfertaNoBuffer(
       const comGancho = {
         ...oferta,
         titulo: escolha.tituloLimpo,
-        gancho: escolha.gancho,
+        gancho: ganchoForcado || escolha.gancho,
         extras: {
           unidade: precoPorUnidade(oferta.titulo, oferta.preco),
           condicoes: linhaChegarNoValor(condicoes),
