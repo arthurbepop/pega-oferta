@@ -79,7 +79,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, cupom: true }, { status: 202 });
   }
 
-  const parseada = await parsearTextoOferta(body.texto, marca);
+  const origemLabel = (body.origem_label || "").trim() || "API / Extensao";
+  // Mensagem espelhada de grupo/canal: a foto que veio junto e a do grupo, nao a do produto
+  const espelhada = /^(WhatsApp|Telegram) · /.test(origemLabel);
+  const parseada = await parsearTextoOferta(body.texto, marca, espelhada);
   // Fork: link de vitrine que abriu outro produto (ex.: Coffee Man -> Coffee Woman) nao entra
   if (parseada.loja === "mercadolivre" && !linkBateComTitulo(parseada.titulo, parseada.url_afiliado)) {
     return NextResponse.json({ erro: "O produto do link nao bate com o titulo da oferta.", parseada }, { status: 422 });
@@ -89,8 +92,7 @@ export async function POST(req: Request) {
   }
 
   const id = gerarId("ofr");
-  const origemLabel = (body.origem_label || "").trim() || "API / Extensao";
-  const imagem = (body.imagem_url || "").trim() || parseada.imagem_url;
+  const imagem = (espelhada ? "" : (body.imagem_url || "").trim()) || parseada.imagem_url;
   const statusInicial = body.disparar ? "aprovada" : "nova";
 
   const criadoEm =
