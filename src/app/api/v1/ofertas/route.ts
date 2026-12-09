@@ -74,12 +74,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ erro: "Marca nao encontrada." }, { status: 404 });
   }
 
+  const origemLabel = (body.origem_label || "").trim() || "API / Extensao";
   // Fork: cupom geral ou aviso de cupom vai para os cupons automaticos, nao vira oferta
-  if (await receberPostDeCupom(body.texto, body.origem_label || "API")) {
+  if (await receberPostDeCupom(body.texto, origemLabel)) {
     return NextResponse.json({ ok: true, cupom: true }, { status: 202 });
   }
 
-  const origemLabel = (body.origem_label || "").trim() || "API / Extensao";
   // Mensagem espelhada de grupo/canal: a foto que veio junto e a do grupo, nao a do produto
   const espelhada = /^(WhatsApp|Telegram) · /.test(origemLabel);
   const parseada = await parsearTextoOferta(body.texto, marca, espelhada);

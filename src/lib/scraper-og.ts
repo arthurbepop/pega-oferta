@@ -159,10 +159,11 @@ export async function extrairMetadadosUrl(urlStr: string, exigirProduto = false)
   }
 
   urlStr = paginaDoProdutoAliExpress(urlStr);
+  const ehMercadoLivre = /mercadoli(vre|bre)\./i.test(urlStr);
   try {
     const res = await fetchSeguro(urlStr, {
       redirect: "follow",
-      signal: AbortSignal.timeout(12000), // Fork: pagina do Mercado Livre e pesada; 7s nao dava tempo
+      signal: AbortSignal.timeout(ehMercadoLivre ? 12_000 : 7_000), // Fork: pagina do ML e pesada; 7s nao dava tempo
       headers: {
         "User-Agent":
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
@@ -178,11 +179,7 @@ export async function extrairMetadadosUrl(urlStr: string, exigirProduto = false)
     const html = documento.slice(0, 600_000);
 
     // 1. Foto do produto (a pagina inteira: a landingImage da Amazon fica longe do topo)
-    let imagemUrl = exigirProduto && !ehPaginaComFotoDeProduto(pagina) ? "" : fotoDaPagina(documento, pagina);
-    // Fork: foto do produto no Mercado Livre, mesmo sem og:image
-    if (!imagemUrl && (!exigirProduto || ehPaginaComFotoDeProduto(pagina))) {
-      imagemUrl = documento.match(/(https?:\/\/http2\.mlstatic\.com\/D_(?:NQ_)?NP_[^"'\s\\]+?-[OF]\.(?:webp|jpg|jpeg|png))/i)?.[1] || "";
-    }
+    const imagemUrl = exigirProduto && !ehPaginaComFotoDeProduto(pagina) ? "" : fotoDaPagina(documento, pagina);
 
     // 2. Titulo (og:title / <title>)
     const titlePatterns = [
