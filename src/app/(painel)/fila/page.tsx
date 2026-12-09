@@ -610,7 +610,7 @@ export default function FilaPage() {
                         setArrastandoId(null);
                         setColunaHover(null);
                       }}
-                      className={`group cursor-grab rounded-[13px] border border-linha bg-superficie p-3.5 shadow-[0_1px_2px_rgba(24,22,20,0.03)] transition hover:shadow-[var(--sombra)] active:cursor-grabbing ${
+                      className={`group cursor-grab rounded-[13px] border border-linha bg-superficie p-3.5 shadow-[0_1px_2px_rgba(22,26,35,0.03)] transition hover:shadow-[var(--sombra)] active:cursor-grabbing ${
                         arrastandoId === o.id ? "opacity-45" : ""
                       }`}
                     >

@@ -35,7 +35,7 @@ interface CrmContato {
   ofertas_match: OfertaMatch[];
 }
 
-const CORES_AVATAR = ["#af4d21", "#57524b", "#8d411e", "#3a3530", "#cd5823", "#857e75"];
+const CORES_AVATAR = ["#1a55da", "#4f5666", "#163783", "#2f3440", "#194bbe", "#656c7d"];
 
 function iniciais(nome: string) {
   const partes = (nome || "VIP").trim().split(/\s+/);

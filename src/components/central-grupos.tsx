@@ -78,7 +78,7 @@ const LOJAS = [
   { id: "kabum", nome: "KaBuM!" },
 ];
 
-const CORES_AVATAR = ["#af4d21", "#57524b", "#8d411e", "#3a3530", "#cd5823", "#857e75", "#6a341b", "#25221f"];
+const CORES_AVATAR = ["#1a55da", "#4f5666", "#163783", "#2f3440", "#194bbe", "#656c7d", "#142d64", "#20242d"];
 
 function corDoGrupo(nome: string) {
   let h = 0;

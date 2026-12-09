@@ -34,7 +34,7 @@ export interface ModeloArte {
 export const MODELO_PADRAO: ModeloArte = {
   layout: "cartao",
   tema: "claro",
-  cor: "#af4d21",
+  cor: "#1a55da",
   logo: "",
   logo_posicao: "centro",
   logo_altura: 110,
@@ -165,11 +165,11 @@ type DadosArte = Pick<Oferta, "titulo" | "loja" | "preco" | "preco_antigo" | "de
 export async function gerarArteStory(oferta: DadosArte, modelo: ModeloArte = lerModeloArte()): Promise<Buffer> {
   const escuro = modelo.tema === "escuro";
   const cor = {
-    fundo: escuro ? "#121110" : "#f7f5f0",
-    texto: escuro ? "#f7f5f0" : "#181614",
-    apagado: escuro ? "#857e75" : "#57524b",
-    chamadaFundo: escuro ? modelo.cor : "#181614",
-    chamadaApagado: escuro ? "rgba(255,255,255,0.82)" : "#efeae2",
+    fundo: escuro ? "#0f1115" : "#f6f7fa",
+    texto: escuro ? "#f6f7fa" : "#161a23",
+    apagado: escuro ? "#656c7d" : "#4f5666",
+    chamadaFundo: escuro ? modelo.cor : "#161a23",
+    chamadaApagado: escuro ? "rgba(255,255,255,0.82)" : "#eceef3",
   };
   const [foto, logo] = await Promise.all([
     fotoDoProduto(oferta.imagem_url),
@@ -226,7 +226,7 @@ export async function gerarArteStory(oferta: DadosArte, modelo: ModeloArte = ler
         {foto ? (
           <img src={foto} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} alt="" />
         ) : (
-          <div style={{ fontSize: 44, color: "#857e75" }}>{LOJAS[oferta.loja] || "Oferta"}</div>
+          <div style={{ fontSize: 44, color: "#656c7d" }}>{LOJAS[oferta.loja] || "Oferta"}</div>
         )}
       </div>
 
@@ -280,7 +280,7 @@ export async function gerarArteStory(oferta: DadosArte, modelo: ModeloArte = ler
   const fotoOuLoja = foto ? (
     <img src={foto} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} alt="" />
   ) : (
-    <div style={{ fontSize: 44, color: "#857e75" }}>{LOJAS[oferta.loja] || "Oferta"}</div>
+    <div style={{ fontSize: 44, color: "#656c7d" }}>{LOJAS[oferta.loja] || "Oferta"}</div>
   );
   const tituloBloco = (tamanho: number, linhas: number, cor_: string) => (
     <div
@@ -305,7 +305,7 @@ export async function gerarArteStory(oferta: DadosArte, modelo: ModeloArte = ler
     <div style={{ width: 1080, height: 1920, display: "flex", flexDirection: "column", background: "#ffffff", fontFamily: "Plex" }}>
       <div style={{ display: "flex", flexDirection: "column", flexGrow: 1, flexShrink: 1, padding: "250px 72px 40px", minHeight: 600 }}>
         {logoTopo}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0, color: "#57524b" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0, color: "#4f5666" }}>
           <div style={{ fontSize: 36, letterSpacing: 2 }}>{topo}</div>
           {oferta.desconto_pct ? (
             <div style={{ fontSize: 50, fontWeight: 700, color: modelo.cor }}>{`-${oferta.desconto_pct}%`}</div>
@@ -318,7 +318,7 @@ export async function gerarArteStory(oferta: DadosArte, modelo: ModeloArte = ler
           display: "flex",
           flexDirection: "column",
           flexShrink: 0,
-          background: escuro ? "#121110" : modelo.cor,
+          background: escuro ? "#0f1115" : modelo.cor,
           color: "#ffffff",
           padding: "56px 72px 260px",
           borderTopLeftRadius: 56,
@@ -340,13 +340,13 @@ export async function gerarArteStory(oferta: DadosArte, modelo: ModeloArte = ler
             flexDirection: "column",
             alignItems: "center",
             background: "#ffffff",
-            color: escuro ? "#121110" : modelo.cor,
+            color: escuro ? "#0f1115" : modelo.cor,
             borderRadius: 999,
             padding: "26px 32px",
           }}
         >
           <div style={{ fontSize: 50, fontWeight: 700 }}>{modelo.chamada}</div>
-          {modelo.subchamada ? <div style={{ marginTop: 4, fontSize: 34, color: "#57524b" }}>{modelo.subchamada}</div> : null}
+          {modelo.subchamada ? <div style={{ marginTop: 4, fontSize: 34, color: "#4f5666" }}>{modelo.subchamada}</div> : null}
         </div>
       </div>
     </div>

@@ -71,7 +71,7 @@ export function GeradorCardModal({
 
     const desenhar = (imgLogo?: HTMLImageElement) => {
       // Fundo
-      ctx.fillStyle = escuro ? "#121110" : "#f7f5f0";
+      ctx.fillStyle = escuro ? "#0f1115" : "#f6f7fa";
       ctx.fillRect(0, 0, W, H);
 
       // Hachura diagonal sutil no topo
@@ -92,8 +92,8 @@ export function GeradorCardModal({
       const cardW = W - 160;
       const cardH = 1360;
 
-      ctx.fillStyle = escuro ? "#121110" : "#ffffff";
-      ctx.strokeStyle = escuro ? "#2e2926" : "#d9d4cc";
+      ctx.fillStyle = escuro ? "#0f1115" : "#ffffff";
+      ctx.strokeStyle = escuro ? "#2a2f3a" : "#d5d9e2";
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.roundRect(cardX, cardY, cardW, cardH, 48);
@@ -110,22 +110,22 @@ export function GeradorCardModal({
         ctx.clip();
         ctx.drawImage(imgLogo, cardX + 70, topY - 46, size, size);
         ctx.restore();
-        ctx.fillStyle = escuro ? "#efeae2" : "#181614";
+        ctx.fillStyle = escuro ? "#eceef3" : "#161a23";
         ctx.font = "700 38px sans-serif";
         ctx.fillText(arroba, cardX + 184, topY + 12);
       } else {
-        ctx.fillStyle = escuro ? "#efeae2" : "#181614";
+        ctx.fillStyle = escuro ? "#eceef3" : "#161a23";
         ctx.font = "700 40px sans-serif";
         ctx.fillText(arroba, cardX + 70, topY + 12);
       }
 
       // Badge da loja
       const lojaTxt = NOMES_LOJAS[oferta.loja] || "OFERTA";
-      ctx.fillStyle = escuro ? "#2a1d16" : "#fef3ee";
+      ctx.fillStyle = escuro ? "#141c33" : "#eff3fc";
       ctx.beginPath();
       ctx.roundRect(cardX + 70, cardY + 210, 320, 62, 31);
       ctx.fill();
-      ctx.fillStyle = escuro ? "#f48d5e" : "#af4d21";
+      ctx.fillStyle = escuro ? "#5f88e5" : "#1a55da";
       ctx.font = "700 26px monospace";
       ctx.fillText(lojaTxt, cardX + 105, cardY + 250);
 
@@ -141,7 +141,7 @@ export function GeradorCardModal({
       }
 
       // Titulo do produto
-      ctx.fillStyle = escuro ? "#efeae2" : "#181614";
+      ctx.fillStyle = escuro ? "#eceef3" : "#161a23";
       ctx.font = "700 58px sans-serif";
       const linhas = quebrarLinhas(ctx, oferta.titulo, cardW - 140);
       linhas.forEach((l, idx) => {
@@ -152,11 +152,11 @@ export function GeradorCardModal({
       const precoBaseY = cardY + 780;
       if (oferta.preco_antigo && oferta.preco_antigo > oferta.preco) {
         const antigoTxt = `De ${brl(oferta.preco_antigo)}`;
-        ctx.fillStyle = escuro ? "#857e75" : "#857e75";
+        ctx.fillStyle = escuro ? "#656c7d" : "#656c7d";
         ctx.font = "500 42px monospace";
         ctx.fillText(antigoTxt, cardX + 70, precoBaseY);
         const wAntigo = ctx.measureText(antigoTxt).width;
-        ctx.strokeStyle = escuro ? "#857e75" : "#857e75";
+        ctx.strokeStyle = escuro ? "#656c7d" : "#656c7d";
         ctx.lineWidth = 4;
         ctx.beginPath();
         ctx.moveTo(cardX + 70, precoBaseY - 14);
@@ -171,8 +171,8 @@ export function GeradorCardModal({
 
       // Cupom em destaque
       if (oferta.cupom) {
-        ctx.fillStyle = escuro ? "#25221f" : "#efeae2";
-        ctx.strokeStyle = escuro ? "#3a3530" : "#d9d4cc";
+        ctx.fillStyle = escuro ? "#20242d" : "#eceef3";
+        ctx.strokeStyle = escuro ? "#2f3440" : "#d5d9e2";
         ctx.lineWidth = 3;
         ctx.setLineDash([12, 10]);
         ctx.beginPath();
@@ -181,28 +181,28 @@ export function GeradorCardModal({
         ctx.stroke();
         ctx.setLineDash([]);
 
-        ctx.fillStyle = escuro ? "#857e75" : "#857e75";
+        ctx.fillStyle = escuro ? "#656c7d" : "#656c7d";
         ctx.font = "600 24px monospace";
         ctx.fillText("USE O CUPOM", cardX + 110, precoBaseY + 258);
 
-        ctx.fillStyle = escuro ? "#efeae2" : "#181614";
+        ctx.fillStyle = escuro ? "#eceef3" : "#161a23";
         ctx.font = "700 48px monospace";
         ctx.fillText(oferta.cupom, cardX + 110, precoBaseY + 312);
       }
 
       // CTA rodape do card
-      ctx.fillStyle = escuro ? "#efeae2" : "#25221f";
+      ctx.fillStyle = escuro ? "#eceef3" : "#20242d";
       ctx.beginPath();
       ctx.roundRect(cardX + 70, cardY + cardH - 165, cardW - 140, 100, 24);
       ctx.fill();
-      ctx.fillStyle = escuro ? "#121110" : "#ffffff";
+      ctx.fillStyle = escuro ? "#0f1115" : "#ffffff";
       ctx.font = "700 34px sans-serif";
       ctx.textAlign = "center";
       ctx.fillText("LINK NO GRUPO OU NA BIO", W / 2, cardY + cardH - 103);
       ctx.textAlign = "left";
 
       // Rodape fora do card
-      ctx.fillStyle = escuro ? "#857e75" : "#857e75";
+      ctx.fillStyle = escuro ? "#656c7d" : "#656c7d";
       ctx.font = "500 28px monospace";
       ctx.textAlign = "center";
       ctx.fillText(`Oferta verificada · ${arroba}`, W / 2, H - 140);

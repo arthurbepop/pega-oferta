@@ -7,9 +7,9 @@ import { Gaveta } from "@/components/ui/gaveta";
 import { FONTES_GERAIS, NICHOS } from "@/lib/nichos";
 
 const COR_NICHO: Record<string, string> = {
-  tech: "#57524b", celulares: "#57524b", games: "#57524b", casa: "#57524b", beleza: "#57524b",
-  moda: "#57524b", fitness: "#57524b", bebes: "#57524b", pet: "#57524b", mercado: "#57524b",
-  ferramentas: "#57524b", auto: "#57524b", livros: "#57524b", viagem: "#57524b",
+  tech: "#4f5666", celulares: "#4f5666", games: "#4f5666", casa: "#4f5666", beleza: "#4f5666",
+  moda: "#4f5666", fitness: "#4f5666", bebes: "#4f5666", pet: "#4f5666", mercado: "#4f5666",
+  ferramentas: "#4f5666", auto: "#4f5666", livros: "#4f5666", viagem: "#4f5666",
 };
 
 interface FonteCatalogo {
@@ -35,7 +35,7 @@ const FONTES_GRATUITAS_BR: FonteCatalogo[] = [
   },
   {
     sigla: "%",
-    cor: "#af4d21",
+    cor: "#1a55da",
     nome: "Promobit · Central de Cupons",
     url: "https://www.promobit.com.br/cupons/",
     categoria: "Radar de Cupons",
@@ -103,16 +103,16 @@ interface GrupoWa {
 function IlustracaoRato() {
   return (
     <svg viewBox="0 0 96 96" className="h-20 w-20 shrink-0" fill="none" aria-hidden="true">
-      <circle cx="28" cy="28" r="14" fill="#F06526" opacity="0.22" />
-      <circle cx="28" cy="28" r="9" fill="#F06526" />
-      <circle cx="68" cy="28" r="14" fill="#F06526" opacity="0.22" />
-      <circle cx="68" cy="28" r="9" fill="#F06526" />
+      <circle cx="28" cy="28" r="14" fill="#1a55da" opacity="0.22" />
+      <circle cx="28" cy="28" r="9" fill="#1a55da" />
+      <circle cx="68" cy="28" r="14" fill="#1a55da" opacity="0.22" />
+      <circle cx="68" cy="28" r="9" fill="#1a55da" />
       <path d="M22 48C22 33 34 24 48 24C62 24 74 33 74 48C74 64 60 76 48 76C36 76 22 64 22 48Z" fill="#181B22" />
       <circle cx="38" cy="47" r="4.5" fill="#FFFFFF" />
       <circle cx="58" cy="47" r="4.5" fill="#FFFFFF" />
-      <circle cx="39" cy="47" r="2" fill="#181614" />
-      <circle cx="59" cy="47" r="2" fill="#181614" />
-      <ellipse cx="48" cy="61" rx="6" ry="4.5" fill="#F06526" />
+      <circle cx="39" cy="47" r="2" fill="#161a23" />
+      <circle cx="59" cy="47" r="2" fill="#161a23" />
+      <ellipse cx="48" cy="61" rx="6" ry="4.5" fill="#1a55da" />
       <path d="M16 56L32 58M15 63L32 62M80 56L64 58M81 63L64 62" stroke="#9CA3AF" strokeWidth="2.5" strokeLinecap="round" />
     </svg>
   );

@@ -4,20 +4,20 @@ import { useEffect, useRef, useState } from "react";
 import { AlignCenter, AlignLeft, AlignRight, ChevronLeft, ChevronRight, Heart, ImagePlus, Send, Trash2 } from "lucide-react";
 import { botao, botaoForte, reais, type Acao, type Estado, type Layout, type Modelo } from "./comum";
 
-const CORES = ["#f06526", "#af4d21", "#f9c716", "#1a55da", "#181614", "#57524b"];
+const CORES = ["#1a55da", "#1742a1", "#f06526", "#f9c716", "#161a23", "#4f5666"];
 
 /** Miniatura de cada modelo de arte, desenhada com a cor escolhida. */
 function Miniatura({ layout, cor, escuro }: { layout: Layout; cor: string; escuro: boolean }) {
-  const fundo = escuro ? "#121110" : "#f7f5f0";
-  const texto = escuro ? "#f7f5f0" : "#181614";
+  const fundo = escuro ? "#0f1115" : "#f6f7fa";
+  const texto = escuro ? "#f6f7fa" : "#161a23";
   const linha = (w: string, c = texto, h = 3) => <span className="block rounded-full" style={{ width: w, height: h, background: c, opacity: 0.85 }} />;
   if (layout === "vitrine") {
     return (
       <span className="flex h-full w-full flex-col bg-white">
         <span className="flex flex-1 items-center justify-center">
-          <span className="h-9 w-9 rounded-[6px] bg-[#d9d4cc]" />
+          <span className="h-9 w-9 rounded-[6px] bg-[#d5d9e2]" />
         </span>
-        <span className="flex flex-col gap-1 rounded-t-[8px] px-2 pb-2 pt-2" style={{ background: escuro ? "#121110" : cor }}>
+        <span className="flex flex-col gap-1 rounded-t-[8px] px-2 pb-2 pt-2" style={{ background: escuro ? "#0f1115" : cor }}>
           {linha("70%", "#ffffff", 2)}
           {linha("55%", escuro ? cor : "#ffffff", 5)}
           <span className="mt-0.5 block h-2.5 rounded-full bg-white" />
@@ -38,11 +38,11 @@ function Miniatura({ layout, cor, escuro }: { layout: Layout; cor: string; escur
   return (
     <span className="flex h-full w-full flex-col gap-1 px-2 py-3" style={{ background: fundo }}>
       <span className="flex flex-1 items-center justify-center rounded-[5px] bg-white">
-        <span className="h-7 w-7 rounded-[4px] bg-[#d9d4cc]" />
+        <span className="h-7 w-7 rounded-[4px] bg-[#d5d9e2]" />
       </span>
       {linha("80%", texto, 2)}
       {linha("55%", cor, 5)}
-      <span className="block h-3 rounded-[3px]" style={{ background: escuro ? cor : "#181614" }} />
+      <span className="block h-3 rounded-[3px]" style={{ background: escuro ? cor : "#161a23" }} />
     </span>
   );
 }
@@ -158,7 +158,7 @@ export function AbaArte({
                     modelo.tema === t ? "bg-superficie text-tinta shadow-sm" : "text-tinta-3 hover:text-tinta"
                   }`}
                 >
-                  <span className={`h-4 w-3 rounded-[3px] ring-1 ring-linha-forte ${t === "claro" ? "bg-[#f7f5f0]" : "bg-[#121110]"}`} />
+                  <span className={`h-4 w-3 rounded-[3px] ring-1 ring-linha-forte ${t === "claro" ? "bg-[#f6f7fa]" : "bg-[#0f1115]"}`} />
                   {t === "claro" ? "Claro" : "Escuro"}
                 </button>
               ))}
@@ -307,8 +307,8 @@ export function AbaArte({
       {/* CELULAR */}
       <div className="lg:sticky lg:top-6 lg:self-start">
         <div className="mx-auto w-full max-w-[300px]">
-          <div className="relative aspect-[9/19.5] overflow-hidden rounded-[46px] bg-[#181614] p-[9px] shadow-[0_30px_60px_-24px_rgba(0,0,0,0.55)]">
-            <div className="relative h-full w-full overflow-hidden rounded-[38px] bg-[#181614]">
+          <div className="relative aspect-[9/19.5] overflow-hidden rounded-[46px] bg-[#161a23] p-[9px] shadow-[0_30px_60px_-24px_rgba(0,0,0,0.55)]">
+            <div className="relative h-full w-full overflow-hidden rounded-[38px] bg-[#161a23]">
               {previa ? (
                 <img
                   src={previa}

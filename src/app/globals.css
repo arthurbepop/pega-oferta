@@ -2,46 +2,47 @@
 
 /*
  * pega-oferta v4.0 — Sistema visual editorial quente (Etapa 1).
- * Off-white quente com listras diagonais sutis, cards elevados 18px sem borda dura,
- * display pesada (Bricolage Grotesque) + texto humanista (Instrument Sans), laranja como marca.
+ * Off-white frio (tingido de azul) com listras diagonais sutis, cards elevados 18px sem borda dura,
+ * display pesada (Bricolage Grotesque) + texto humanista (Instrument Sans), azul como marca.
+ * Regras de cor: docs/CORES.md.
  */
 :root {
   --menu: 264px;
 
-  /* Superfícies quentes */
-  --fundo: #f7f5f0;
+  /* Superfícies: neutros frios, com um pouco do azul da marca */
+  --fundo: #f6f7fa;
   --superficie: #ffffff;
-  --rebaixo: #efeae2;
-  --tinta: #181614;
-  --tinta-2: #57524b;
-  --tinta-3: #857e75;
-  --linha: rgba(24, 22, 20, 0.08);
-  --linha-forte: rgba(24, 22, 20, 0.16);
-  --listra-fundo: rgba(24, 22, 20, 0.026);
+  --rebaixo: #eceef3;
+  --tinta: #161a23;
+  --tinta-2: #4f5666;
+  --tinta-3: #656c7d;
+  --linha: rgba(22, 26, 35, 0.08);
+  --linha-forte: rgba(22, 26, 35, 0.16);
+  --listra-fundo: rgba(22, 26, 35, 0.026);
 
-  /* Escala da marca: laranja do logo e dos stickers (#f06526 = 500). Tons de marca saem daqui. */
-  --marca-50: #fef3ee;
-  --marca-100: #fde6dc;
-  --marca-200: #faceba;
-  --marca-300: #f7af8e;
-  --marca-400: #f48d5e;
-  --marca-500: #f06526;
-  --marca-600: #cd5823;
-  --marca-700: #af4d21;
-  --marca-800: #8d411e;
-  --marca-900: #6a341b;
+  /* Escala da marca: azul do mascote pilinha (#1a55da = 500). Tons de marca saem daqui. */
+  --marca-50: #eff3fc;
+  --marca-100: #dde6f9;
+  --marca-200: #baccf4;
+  --marca-300: #91aded;
+  --marca-400: #5f88e5;
+  --marca-500: #1a55da;
+  --marca-600: #194bbe;
+  --marca-700: #1742a1;
+  --marca-800: #163783;
+  --marca-900: #142d64;
 
-  /* Marca na interface: tom 700 da escala (contraste 5.4:1 no branco) */
-  --fogo: var(--marca-700);
-  --fogo-2: var(--marca-500);
-  --fogo-forte: var(--marca-700);
+  /* Marca na interface: tom 500 da escala (contraste 6.3:1 no branco) */
+  --fogo: var(--marca-500);
+  --fogo-2: var(--marca-400);
+  --fogo-forte: var(--marca-600);
   --fogo-suave: var(--marca-50);
   --fogo-glow: none;
 
-  /* Ação principal = grafite escuro elegante (sem cansar a vista) */
-  --acao: #1c1917;
-  --acao-forte: #2e2926;
-  --acao-suave: #efeae2;
+  /* Ação principal = grafite frio (o azul fica para marca, foco e item ativo) */
+  --acao: #161a23;
+  --acao-forte: #2a2f3a;
+  --acao-suave: #eceef3;
   --acao-texto: #ffffff;
 
   /* Semânticas */
@@ -80,10 +81,10 @@
   --sec-ajustes-fg: var(--tinta-2);
 
   /* Sombras suaves (estilo editorial elevado, sem borda cinza dura) */
-  --sombra: 0 1px 2px rgba(24, 22, 20, 0.04), 0 6px 20px -10px rgba(24, 22, 20, 0.09);
-  --sombra-card: 0 2px 6px -1px rgba(24, 22, 20, 0.04), 0 14px 32px -14px rgba(24, 22, 20, 0.11);
-  --sombra-alta: 0 8px 28px -8px rgba(24, 22, 20, 0.14);
-  --hachura: rgba(24, 22, 20, 0.04);
+  --sombra: 0 1px 2px rgba(22, 26, 35, 0.04), 0 6px 20px -10px rgba(22, 26, 35, 0.09);
+  --sombra-card: 0 2px 6px -1px rgba(22, 26, 35, 0.04), 0 14px 32px -14px rgba(22, 26, 35, 0.11);
+  --sombra-alta: 0 8px 28px -8px rgba(22, 26, 35, 0.14);
+  --hachura: rgba(22, 26, 35, 0.04);
 
   /* Aliases compatíveis */
   --background: var(--fundo);
@@ -107,25 +108,25 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-tema="claro"]) {
-    --fundo: #121110;
-    --superficie: #1b1917;
-    --rebaixo: #25221f;
-    --tinta: #f5f3ef;
-    --tinta-2: #bdb6ac;
-    --tinta-3: #8c857b;
-    --linha: rgba(255, 250, 244, 0.08);
-    --linha-forte: rgba(255, 250, 244, 0.16);
-    --listra-fundo: rgba(255, 250, 244, 0.025);
+    --fundo: #0f1115;
+    --superficie: #171a20;
+    --rebaixo: #20242d;
+    --tinta: #f1f3f7;
+    --tinta-2: #b4bac6;
+    --tinta-3: #8a91a0;
+    --linha: rgba(240, 244, 255, 0.08);
+    --linha-forte: rgba(240, 244, 255, 0.16);
+    --listra-fundo: rgba(240, 244, 255, 0.025);
 
     --fogo: var(--marca-400);
     --fogo-2: var(--marca-300);
     --fogo-forte: var(--marca-500);
-    --fogo-suave: rgba(240, 101, 38, 0.14);
+    --fogo-suave: rgba(95, 136, 229, 0.16);
 
-    --acao: #f5f3ef;
+    --acao: #f1f3f7;
     --acao-forte: #ffffff;
-    --acao-suave: #25221f;
-    --acao-texto: #121110;
+    --acao-suave: #20242d;
+    --acao-texto: #0f1115;
 
     --ok: #4ade80;
     --ok-suave: rgba(74, 222, 128, 0.14);
@@ -169,25 +170,25 @@
 }
 
 :root[data-tema="escuro"] {
-  --fundo: #121110;
-  --superficie: #1b1917;
-  --rebaixo: #25221f;
-  --tinta: #f5f3ef;
-  --tinta-2: #bdb6ac;
-  --tinta-3: #8c857b;
-  --linha: rgba(255, 250, 244, 0.08);
-  --linha-forte: rgba(255, 250, 244, 0.16);
-  --listra-fundo: rgba(255, 250, 244, 0.025);
+  --fundo: #0f1115;
+  --superficie: #171a20;
+  --rebaixo: #20242d;
+  --tinta: #f1f3f7;
+  --tinta-2: #b4bac6;
+  --tinta-3: #8a91a0;
+  --linha: rgba(240, 244, 255, 0.08);
+  --linha-forte: rgba(240, 244, 255, 0.16);
+  --listra-fundo: rgba(240, 244, 255, 0.025);
 
   --fogo: var(--marca-400);
   --fogo-2: var(--marca-300);
   --fogo-forte: var(--marca-500);
-  --fogo-suave: rgba(240, 101, 38, 0.14);
+  --fogo-suave: rgba(95, 136, 229, 0.16);
 
-  --acao: #f5f3ef;
+  --acao: #f1f3f7;
   --acao-forte: #ffffff;
-  --acao-suave: #25221f;
-  --acao-texto: #121110;
+  --acao-suave: #20242d;
+  --acao-texto: #0f1115;
 
   --ok: #4ade80;
   --ok-suave: rgba(74, 222, 128, 0.14);
@@ -324,7 +325,7 @@ h3,
     letter-spacing: -0.015em;
   }
 
-  /* Etiqueta de seção: pílula neutra suave (sem laranja neon) */
+  /* Etiqueta de seção: pílula neutra suave (sem cor de marca) */
   .sobrelinha,
   .etiqueta-secao {
     display: inline-flex;
@@ -357,20 +358,20 @@ h3,
   .card-mineral {
     min-width: 0;
     background: var(--superficie);
-    border: 1px solid rgba(24, 22, 20, 0.045);
+    border: 1px solid rgba(22, 26, 35, 0.045);
     border-radius: 18px;
     box-shadow: var(--sombra-card);
   }
   :root[data-tema="escuro"] .caixa,
   :root[data-tema="escuro"] .cartao,
   :root[data-tema="escuro"] .card-mineral {
-    border-color: rgba(255, 250, 244, 0.07);
+    border-color: rgba(240, 244, 255, 0.07);
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-tema="claro"]) .caixa,
     :root:not([data-tema="claro"]) .cartao,
     :root:not([data-tema="claro"]) .card-mineral {
-      border-color: rgba(255, 250, 244, 0.07);
+      border-color: rgba(240, 244, 255, 0.07);
     }
   }
 
@@ -390,7 +391,7 @@ h3,
     overflow: hidden;
     border-radius: 24px;
     background: linear-gradient(135deg, #1a1816 0%, #262320 100%);
-    box-shadow: 0 18px 40px -18px rgba(24, 22, 20, 0.38);
+    box-shadow: 0 18px 40px -18px rgba(22, 26, 35, 0.38);
     color: #ffffff;
   }
 
@@ -407,7 +408,7 @@ h3,
     color: var(--acao-texto);
     font-size: 14px;
     font-weight: 600;
-    box-shadow: 0 4px 12px -4px rgba(24, 22, 20, 0.28);
+    box-shadow: 0 4px 12px -4px rgba(22, 26, 35, 0.28);
     transition: background-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
   }
   .btn-primario:hover:not(:disabled) {
@@ -432,7 +433,7 @@ h3,
     font-size: 14px;
     font-weight: 600;
     box-shadow: var(--sombra-card);
-    border: 1px solid rgba(24, 22, 20, 0.05);
+    border: 1px solid rgba(22, 26, 35, 0.05);
     transition: background-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
   }
   .btn-secundario:hover:not(:disabled) {

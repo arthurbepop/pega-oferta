@@ -3,15 +3,15 @@
  * (artes geradas como imagem, SVG exportado). Espelha docs/CORES.md e globals.css.
  */
 export const MARCA = {
-  50: "#fef3ee", 100: "#fde6dc", 200: "#faceba", 300: "#f7af8e", 400: "#f48d5e",
-  500: "#f06526", 600: "#cd5823", 700: "#af4d21", 800: "#8d411e", 900: "#6a341b",
+  50: "#eff3fc", 100: "#dde6f9", 200: "#baccf4", 300: "#91aded", 400: "#5f88e5",
+  500: "#1a55da", 600: "#194bbe", 700: "#1742a1", 800: "#163783", 900: "#142d64",
 } as const;
 
-/** Neutros quentes, tingidos pela marca. */
+/** Neutros frios, tingidos pelo azul da marca. */
 export const NEUTRO = {
-  fundo: "#f7f5f0", rebaixo: "#efeae2", linha: "#d9d4cc", tinta3: "#857e75",
-  tinta2: "#57524b", tinta: "#181614", escuro: "#121110",
+  fundo: "#f6f7fa", rebaixo: "#eceef3", linha: "#d5d9e2", tinta3: "#656c7d",
+  tinta2: "#4f5666", tinta: "#161a23", escuro: "#0f1115",
 } as const;
 
-/** Paleta de expressao (stickers e artes das redes): marca + destaque amarelo + azul do mascote. */
-export const EXPRESSAO = { laranja: MARCA[500], amarelo: "#f9c716", azul: "#1a55da", contorno: NEUTRO.tinta } as const;
+/** Paleta de expressao (stickers e artes das redes): azul da marca + laranja e amarelo de destaque. */
+export const EXPRESSAO = { azul: MARCA[500], laranja: "#f06526", amarelo: "#f9c716", contorno: NEUTRO.tinta } as const;

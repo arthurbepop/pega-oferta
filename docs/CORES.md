@@ -60,17 +60,31 @@ Base: princípios de contenção de cor (Isaac, "Color for Designers", dez/2026)
 ## Para agentes de IA
 Ao criar ou alterar interface, siga este guia e use somente os tokens definidos aqui. Se precisar de uma cor nova, proponha o token, o papel e o motivo em vez de usar um hex direto.
 
-## Paleta oficial
+## Paleta oficial (azul, dez/2026)
 
 | Papel | Valor | Onde |
 |---|---|---|
-| Marca | Escala `--marca-50` a `--marca-900`, com 500 = #f06526 (laranja do logo e dos stickers) | Tudo |
-| Marca na interface | `--fogo` = marca-700 (#af4d21, contraste 5.4:1 no branco) | Painel, vitrine, bio |
-| Neutros quentes | #f7f5f0, #efeae2, #d9d4cc, #857e75, #57524b, #181614, #121110 | Tudo |
+| Marca | Escala `--marca-50` a `--marca-900`, com 500 = #1a55da (azul do mascote pilinha) | Tudo |
+| Marca na interface | `--fogo` = marca-500 (contraste 6.3:1 no branco); hover em marca-600 | Item ativo do menu, foco, destaques (10%) |
+| Ação principal | `--acao` grafite frio #161a23 | Botões principais. O azul não vira decoração |
+| Neutros frios | #f6f7fa, #eceef3, #d5d9e2, #656c7d, #4f5666, #161a23, #0f1115 | Fundo (60%) e texto/superfícies (30%) |
+| Sombras | rgba(22, 26, 35, ...) | Sombra levemente azulada, não preto puro |
 | Estados | ok #15803d, alerta #a16207, erro #be123c, sempre com ícone ou texto | Painel |
-| Paleta de expressão | laranja #f06526, amarelo #f9c716 (destaque de preço), azul #1a55da (mascote pilinha), contorno #181614 | Só stickers, artes das redes e mascotes |
+| Paleta de expressão | azul #1a55da (dominante), laranja #f06526 e amarelo #f9c716 (destaques), contorno #161a23 | Só stickers, artes das redes e mascotes |
 
 Os mesmos valores estão em `src/lib/marca.ts`, para as artes geradas como imagem, onde variável CSS não funciona.
+
+## Por que esta paleta segue o artigo
+
+| Regra do artigo | Como foi aplicada |
+|---|---|
+| Uma cor de marca | Só o azul identifica o dois pila. Laranja e amarelo ficam como destaque nas peças de expressão |
+| Escala de 10 tons | Gerada a partir do #1a55da, misturando com branco (50 a 400) e com o quase-preto frio (600 a 900) |
+| Cinzas tingidos | Paleta fria pede cinza frio: os neutros levam um pouco do azul (antes eram quentes, pensados para o laranja) |
+| Uma cor para o clicável | O azul marca o item ativo, o foco e os links. Títulos e ícones decorativos ficam em neutro |
+| Vermelho e verde reservados | Só para erro e sucesso |
+| Modo escuro não é inverter | Fundo #0f1115 (cinza escuro), superfícies um pouco mais claras, azul da marca em tom 400 no escuro |
+| Contraste | Texto de corpo #4f5666 tem 7.3:1 no branco; texto apagado #656c7d tem 5.3:1 |
 
 ## Exceções (mantêm cores próprias)
 
@@ -78,35 +92,11 @@ Os mesmos valores estão em `src/lib/marca.ts`, para as artes geradas como image
 |---|---|
 | Logos de lojas e redes (Amazon, Shopee, Instagram, WhatsApp, Telegram) | São marcas de terceiros |
 | Prévia de mensagem do WhatsApp | Imita a interface real do app |
-| Mascotes da tela de acesso e stickers | Usam a paleta de expressão, que é intencional; o resto da interface fica contido |
+| Mascotes da tela de acesso e stickers | Usam a paleta de expressão |
 
-## Tokens atuais (src/app/globals.css)
+## Histórico
 
-| Papel | Token | Situação |
-|---|---|---|
-| Fundo (60%) | `--fundo` #f7f5f0, `--rebaixo` | Segue o guia |
-| Superfície e texto (30%) | `--superficie`, `--tinta`, `--tinta-2`, `--tinta-3` | Segue o guia |
-| Marca (10%) | `--fogo` #b45309 (terracota) | Segue o guia |
-| Ação principal | `--acao` #1c1917 (grafite) | Segue o guia |
-| Estados | `--ok`, `--alerta`, `--erro` | Segue o guia |
-
-## O que já segue o guia
-
-| Ponto | Detalhe |
+| Data | Mudança |
 |---|---|
-| Nomes por função | `--acao`, `--erro`, `--superficie`, `--tinta-2` |
-| Cinzas e sombras tingidos | Neutros quentes (#f7f5f0, #efeae2) e sombras em rgba(24, 22, 20), combinando com o terracota |
-| Modo escuro | Existe e usa quase-preto quente (#121110), não preto puro |
-
-## Pontos a corrigir
-
-| Ponto | Por que vai contra o guia | Proposta |
-|---|---|---|
-| 11 cores por seção do menu (`--sec-*-bg/fg`: azul, rosa, roxo, ciano, índigo...) | Onze matizes competem com a marca e não comunicam estado | Trocar todas por neutros (`--rebaixo` e `--tinta-2`), deixando só a seção ativa em `--fogo-suave` com texto `--fogo` |
-| `--info` e `--foco` em laranja #ea580c | É um segundo laranja, próximo da marca, que confunde marca com estado | Foco em `--fogo`, e info em neutro ou azul fosco único |
-| `--alerta` igual a `--fogo` (#b45309) | Alerta e marca ficam indistinguíveis | Alerta em âmbar próprio (#a16207) com ícone |
-| Hex avulsos em componentes (verde do WhatsApp, azul do Telegram etc.) | Fora da escala | Manter só nos logos das plataformas e passar o resto para tokens |
-| Ícones e títulos decorativos usando cores de estado (verde, rosa) por seção | Vermelho e verde ficam reservados para erro e sucesso | Ícones das seções em `--tinta-2` |
-| Falta a escala 50 a 900 da marca | Os tons `--fogo-2`, `--fogo-forte` e `--fogo-suave` foram escolhidos soltos | Gerar a escala do terracota e mapear os tokens nela |
-
-Nenhuma dessas mudanças foi aplicada no CSS ainda. Elas dependem da aprovação do Arthur.
+| 09/12/2026 | Auditoria: as 11 cores do menu viraram neutras, o laranja duplicado do foco e da info saiu, e o alerta ganhou âmbar próprio |
+| 09/12/2026 | Marca testada em laranja e trocada para azul a pedido do Arthur. Neutros passaram de quentes para frios |

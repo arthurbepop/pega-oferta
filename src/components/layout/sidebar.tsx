@@ -519,7 +519,7 @@ export function Sidebar({
 
       {/* Card da conta / operação */}
       {!mini && (
-        <div className="mx-3 mb-4 rounded-[15px] bg-fundo/85 p-3 shadow-[0_1px_2px_rgba(24,22,20,0.04)]">
+        <div className="mx-3 mb-4 rounded-[15px] bg-fundo/85 p-3 shadow-[0_1px_2px_rgba(22,26,35,0.04)]">
           <div className="min-w-0">
             <p className="truncate text-[13.5px] font-bold leading-tight text-tinta">
               {nomeOperacao || "Pega Oferta"}
@@ -574,7 +574,7 @@ export function Sidebar({
         </div>
       )}
 
-      {/* Navegação com quadradinhos coloridos e item ativo branco + barrinha laranja */}
+      {/* Navegação com quadradinhos coloridos e item ativo branco + barrinha na cor da marca */}
       <nav
         className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-1"
         aria-label="Menu principal"

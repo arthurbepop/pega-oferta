@@ -352,7 +352,7 @@ export default function ConexoesPage() {
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                           idx === 0
-                            ? "bg-white text-[#181614]"
+                            ? "bg-white text-[#161a23]"
                             : conectado
                             ? "bg-ok-suave text-ok"
                             : "bg-rebaixo text-tinta-2"
@@ -360,7 +360,7 @@ export default function ConexoesPage() {
                       >
                         <span
                           className={`h-2 w-2 rounded-full ${
-                            conectado ? "bg-[#15803d]" : "bg-[#af4d21]"
+                            conectado ? "bg-[#15803d]" : "bg-[#1a55da]"
                           }`}
                         />
                         {conectado
@@ -403,7 +403,7 @@ export default function ConexoesPage() {
                     onClick={() => acaoBaileys(conectado ? "desconectar" : "conectar", inst.id)}
                     className={
                       idx === 0
-                        ? "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[10px] bg-white px-4 text-xs font-bold text-[#181614] hover:bg-white/90 disabled:opacity-60"
+                        ? "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[10px] bg-white px-4 text-xs font-bold text-[#161a23] hover:bg-white/90 disabled:opacity-60"
                         : "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[10px] bg-acao px-4 text-xs font-semibold text-acao-texto hover:bg-acao-forte disabled:opacity-60"
                     }
                   >
@@ -419,7 +419,7 @@ export default function ConexoesPage() {
                 </div>
 
                 {inst.qr && (
-                  <div className="mt-4 flex flex-col items-center gap-4 rounded-[14px] border border-linha bg-white p-4 text-[#181614] sm:flex-row">
+                  <div className="mt-4 flex flex-col items-center gap-4 rounded-[14px] border border-linha bg-white p-4 text-[#161a23] sm:flex-row">
                     <img
                       src={inst.qr}
                       alt={`QR Code ${inst.nome}`}
@@ -427,7 +427,7 @@ export default function ConexoesPage() {
                     />
                     <div>
                       <p className="font-display text-sm font-bold">Escaneie no WhatsApp</p>
-                      <p className="mt-1 text-xs text-[#57524b]">
+                      <p className="mt-1 text-xs text-[#4f5666]">
                         Abra o WhatsApp → Aparelhos conectados → Conectar um aparelho.
                       </p>
                     </div>
@@ -499,7 +499,7 @@ export default function ConexoesPage() {
                 <span>{copiado ? "Copiado!" : "Copiar token"}</span>
               </button>
             </div>
-            <p className="mt-2 break-all rounded-[8px] bg-white/85 px-3 py-2 font-mono text-xs text-[#181614]">
+            <p className="mt-2 break-all rounded-[8px] bg-white/85 px-3 py-2 font-mono text-xs text-[#161a23]">
               {tokenRecemCriado}
             </p>
           </div>

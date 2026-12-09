@@ -14,10 +14,10 @@ import { baixarFotoAlta } from "./marca-dagua";
 import { conviteLegivel } from "./achado-criterio";
 
 const C = {
-  papel: "#f7f5f0",
+  papel: "#f6f7fa",
   branco: "#ffffff",
-  tinta: "#181614",
-  cinza: "#57524b",
+  tinta: "#161a23",
+  cinza: "#4f5666",
   grade: "rgba(17,24,39,0.06)",
   azul: "#1a55da",
   laranja: "#f06526",

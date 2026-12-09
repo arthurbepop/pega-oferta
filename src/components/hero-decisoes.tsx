@@ -135,7 +135,7 @@ export function HeroDecisoes({
         {/* Pílula de status + contexto */}
         <div className="mt-6 flex flex-wrap items-center gap-2.5">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-white/18 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.06em] text-white backdrop-blur-xs">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#fde6dc]" />
+            <span className="h-1.5 w-1.5 rounded-full bg-[#dde6f9]" />
             <span>{atual.etiqueta}</span>
           </span>
           <span className="text-xs font-medium text-white/85">{atual.contexto}</span>
@@ -155,7 +155,7 @@ export function HeroDecisoes({
         <div className="mt-6 flex flex-wrap items-center gap-3">
           <Link
             href={atual.ctaHref}
-            className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] bg-white px-5 text-sm font-bold text-[#181614] shadow-sm transition hover:-translate-y-0.5 hover:bg-white/95"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-[12px] bg-white px-5 text-sm font-bold text-[#161a23] shadow-sm transition hover:-translate-y-0.5 hover:bg-white/95"
           >
             {atual.ctaLabel}
           </Link>

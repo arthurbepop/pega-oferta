@@ -62,14 +62,14 @@ export function AvatarLogo({ size = 36, className = "", mood = "idle" }: AvatarL
       aria-label="Mascote Pega-Oferta"
     >
       {/* Antena */}
-      <rect x="46" y="10" width="8" height="14" rx="4" fill="#cd5823" />
-      <circle cx="50" cy="11" r="6.5" fill="#F06526" />
+      <rect x="46" y="10" width="8" height="14" rx="4" fill="#194bbe" />
+      <circle cx="50" cy="11" r="6.5" fill="#1a55da" />
 
       {/* Corpo do bichinho (fundo 100% transparente) */}
-      <rect x="16" y="23" width="68" height="60" rx="22" fill="#F06526" />
+      <rect x="16" y="23" width="68" height="60" rx="22" fill="#1a55da" />
 
       {/* Visor interno */}
-      <rect x="24" y="34" width="52" height="36" rx="14" fill="#181614" />
+      <rect x="24" y="34" width="52" height="36" rx="14" fill="#161a23" />
 
       {/* Olhos em pilula com tracking de cursor */}
       <g
@@ -99,7 +99,7 @@ export function AvatarLogo({ size = 36, className = "", mood = "idle" }: AvatarL
       </g>
 
       {/* Micro-sorriso */}
-      <rect x="45" y="75" width="10" height="3.5" rx="1.75" fill="#181614" opacity="0.35" />
+      <rect x="45" y="75" width="10" height="3.5" rx="1.75" fill="#161a23" opacity="0.35" />
     </svg>
   );
 }

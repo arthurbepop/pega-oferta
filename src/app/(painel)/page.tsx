@@ -25,7 +25,7 @@ const ESTILO_SEM_FOTO: Record<string, { bg: string; logo: string; pillClaro: boo
   shopee: { bg: "#EE4D2D", logo: "/logos/shopee.svg", pillClaro: true },
   aliexpress: { bg: "#E62E04", logo: "/logos/aliexpress.svg", pillClaro: true },
   awin: { bg: "#0086FF", logo: "/logos/magalu.png", pillClaro: false },
-  outra: { bg: "#181614", logo: "", pillClaro: false },
+  outra: { bg: "#161a23", logo: "", pillClaro: false },
 };
 
 async function checarWhatsAppBaileysConectado(): Promise<boolean> {
@@ -297,7 +297,7 @@ export default async function InicioPage() {
         }
       />
 
-      {/* HERO "decisão da vez" com gradiente laranja + robô grande */}
+      {/* HERO "decisão da vez" com a cor da marca + robô grande */}
       <HeroDecisoes
         decisoes={decisoes}
         enviosHoje={enviosHoje}

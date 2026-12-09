@@ -101,8 +101,8 @@ export const ESTILOS_LOJA: Record<string, EstiloLoja> = {
     nome: "Cupom Especial",
     bg: "#181B22",
     fg: "#FFFFFF",
-    acento: "#F06526",
-    badgeBg: "#F06526",
+    acento: "#1a55da",
+    badgeBg: "#1a55da",
     badgeFg: "#FFFFFF",
     sigla: "CP",
     logoUrl: "",
@@ -113,8 +113,8 @@ export const ESTILOS_LOJA: Record<string, EstiloLoja> = {
 // Logo padrao do projeto (apenas o bichinho, fundo transparente)
 const LOGO_PROJETO_PADRAO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="12 4 76 82" width="100" height="100">
   <rect x="46" y="10" width="8" height="14" rx="4" fill="#D94E0F"/>
-  <circle cx="50" cy="11" r="6.5" fill="#F06526"/>
-  <rect x="16" y="23" width="68" height="60" rx="22" fill="#F06526"/>
+  <circle cx="50" cy="11" r="6.5" fill="#1a55da"/>
+  <rect x="16" y="23" width="68" height="60" rx="22" fill="#1a55da"/>
   <rect x="24" y="34" width="52" height="36" rx="14" fill="#111318"/>
   <rect x="34" y="45" width="9" height="14" rx="4.5" fill="#FFFFFF"/>
   <rect x="57" y="45" width="9" height="14" rx="4.5" fill="#FFFFFF"/>
