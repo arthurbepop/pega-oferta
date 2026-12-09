@@ -11,6 +11,7 @@ import {
 } from "./db";
 import { formatarMensagemOferta, registrarGanchoDaOferta } from "./parser";
 import { foraDoRitmo } from "./ritmo";
+import { ehPrioritario } from "./prioridade-nicho";
 import { comentarioDaOfertaAsync } from "./comentario";
 import { linkDoDestino } from "./rastreio";
 import { EnderecoBloqueado, fetchConexao } from "./rede-segura";
@@ -594,6 +595,10 @@ export async function dispararOfertaEmGrupos(
   const usadosNoCanal = new Map<CanalDoLimite, number>();
   let usados = 0;
   const modoTeste = cfgTravas.modo_teste;
+  const prioritaria = ehPrioritario({
+    titulo: oferta.titulo,
+    nichos: (oferta as Oferta & { nichos?: string | null }).nichos,
+  });
   for (const destino of destinos) {
     const canal = canalDoDestino(destino);
     const contar = () => {
@@ -605,7 +610,14 @@ export async function dispararOfertaEmGrupos(
       resultados.push({ destino, ok: false, erro: "Limite diario de envios atingido." });
       continue;
     }
-    if (!opcoes.ignorarTravas && canal === "whatsapp_baileys" && foraDoRitmoWhatsapp(cfgTravas, contarEnviosHoje(canal), minutoNoFuso())) {
+    // Fork (09/12/2026): hardware de peso (monitor, iPhone, placa de video) nao espera o ritmo do
+    // dia no WhatsApp; so o limite diario vale para ele
+    if (
+      !opcoes.ignorarTravas &&
+      canal === "whatsapp_baileys" &&
+      !prioritaria &&
+      foraDoRitmoWhatsapp(cfgTravas, contarEnviosHoje(canal), minutoNoFuso())
+    ) {
       resultados.push({ destino, ok: false, erro: "Ritmo do dia: guardando vaga do WhatsApp para a noite." });
       continue;
     }
