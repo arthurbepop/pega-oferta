@@ -31,6 +31,7 @@ const LOJAS: Record<string, string> = {
   aliexpress: "aliexpress",
   magalu: "magalu",
   kabum: "kabum",
+  acer: "acer",
 };
 
 export interface DadosArteAchado {

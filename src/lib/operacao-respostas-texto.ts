@@ -103,6 +103,7 @@ const NA_LOJA: Record<string, string> = {
   shopee: "na shopee",
   aliexpress: "no aliexpress",
   kabum: "na kabum",
+  acer: "na acer store",
 };
 
 function reais(v: number): string {

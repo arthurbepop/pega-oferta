@@ -99,6 +99,26 @@ const AJUSTES: Array<{ chave: string; aplicar: () => void }> = [
         .run();
     },
   },
+  {
+    // 09/12/2026: Publisher ID da Awin (aprovado na Acer Store) e Acer ligada em todos os destinos
+    chave: "awin_acer_2026_12_09",
+    aplicar: () => {
+      const db = getDb();
+      db.prepare("UPDATE marcas SET awin_id = '3181559' WHERE COALESCE(awin_id, '') = ''").run();
+      const grupos = db.prepare("SELECT jid, lojas FROM grupos_auto WHERE lojas != ''").all() as Array<{ jid: string; lojas: string }>;
+      for (const g of grupos) {
+        const lojas = g.lojas.split(",").map((s) => s.trim()).filter(Boolean);
+        if (lojas.includes("acer")) continue;
+        db.prepare("UPDATE grupos_auto SET lojas = ? WHERE jid = ?").run([...lojas, "acer"].join(","), g.jid);
+        // Volta a triar o que caiu so por a loja estar desmarcada
+        db.prepare("DELETE FROM grupo_esteira WHERE jid = ? AND status = 'descartada' AND motivo LIKE 'Acer%desmarcada%' AND manual = 0").run(g.jid);
+      }
+      const regras = lerRegrasRedes();
+      if (regras.lojas.length && !(regras.lojas as string[]).includes("acer")) {
+        salvarRegrasRedes({ ...regras, lojas: [...regras.lojas, "acer"] as typeof regras.lojas });
+      }
+    },
+  },
 ];
 
 export function aplicarAjustesUnicos(): string[] {

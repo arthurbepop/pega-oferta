@@ -460,6 +460,7 @@ const NOME_LOJA: Record<string, string> = {
   shopee: "Shopee",
   aliexpress: "AliExpress",
   kabum: "KaBuM!",
+  acer: "Acer Store",
 };
 
 /** Destino das outras redes (canal do Buffer). */

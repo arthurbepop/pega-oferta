@@ -32,7 +32,7 @@ export interface Nota {
   partes: Array<{ nome: string; pontos: number; max: number }>;
 }
 
-const LOJAS_GRANDES = new Set(["amazon", "mercadolivre", "magalu", "kabum"]);
+const LOJAS_GRANDES = new Set(["amazon", "mercadolivre", "magalu", "kabum", "acer"]);
 const LOJAS_MEDIAS = new Set(["shopee", "aliexpress"]);
 
 /** Desconto da oferta: o informado ou o calculado pelo preco antigo. */

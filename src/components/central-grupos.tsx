@@ -76,6 +76,7 @@ const LOJAS = [
   { id: "shopee", nome: "Shopee" },
   { id: "aliexpress", nome: "AliExpress" },
   { id: "kabum", nome: "KaBuM!" },
+  { id: "acer", nome: "Acer Store" },
 ];
 
 const CORES_AVATAR = ["#0F766E", "#B45309", "#7C3AED", "#BE123C", "#1D4ED8", "#15803D", "#A16207", "#334155"];
