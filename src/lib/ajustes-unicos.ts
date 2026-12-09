@@ -55,6 +55,50 @@ const AJUSTES: Array<{ chave: string; aplicar: () => void }> = [
         .run(desde);
     },
   },
+  {
+    // 09/12/2026: o grupo de perfumes gastava a maior parte do limite do WhatsApp (52 de 80 em 08/12)
+    // e o espelho do Telegram no grupo de ofertas era pulado. Perfumes passa a postar a cada 30 min.
+    chave: "whatsapp_perfumes_30min_2026_12_09",
+    aplicar: () => {
+      getDb()
+        .prepare(
+          `UPDATE grupos_auto SET intervalo_envio_min = 30
+           WHERE jid LIKE '%@g.us' AND nichos = 'perfumes' AND intervalo_envio_min < 30`
+        )
+        .run();
+    },
+  },
+  {
+    // 09/12/2026: o grupo de ofertas do WhatsApp passa a receber Acessorios, como o Telegram
+    // (so os de marca conhecida ou erro de preco, ver lib/prioridade-nicho)
+    chave: "whatsapp_ofertas_acessorios_2026_12_09",
+    aplicar: () => {
+      const db = getDb();
+      const grupos = db
+        .prepare(
+          `SELECT jid, nichos FROM grupos_auto
+           WHERE jid LIKE '%@g.us' AND (',' || nichos || ',') LIKE '%,monitores,%' AND (',' || nichos || ',') NOT LIKE '%,acessorios,%'`
+        )
+        .all() as Array<{ jid: string; nichos: string }>;
+      for (const g of grupos) {
+        db.prepare("UPDATE grupos_auto SET nichos = ? WHERE jid = ?").run(`${g.nichos},acessorios`, g.jid);
+        // Volta a triar o que caiu por "Fora do nicho" nesse grupo
+        db.prepare("DELETE FROM grupo_esteira WHERE jid = ? AND status = 'descartada' AND motivo = 'Fora do nicho do grupo' AND manual = 0").run(g.jid);
+      }
+    },
+  },
+  {
+    // 09/12/2026: acessorio sem marca conhecida que ja estava na fila passa pela regra nova
+    chave: "retriar_acessorios_2026_12_09",
+    aplicar: () => {
+      getDb()
+        .prepare(
+          `DELETE FROM grupo_esteira WHERE status = 'fila' AND manual = 0
+             AND oferta_id IN (SELECT id FROM ofertas WHERE (',' || COALESCE(nichos, '') || ',') LIKE '%,acessorios,%')`
+        )
+        .run();
+    },
+  },
 ];
 
 export function aplicarAjustesUnicos(): string[] {

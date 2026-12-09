@@ -10,6 +10,7 @@ import { motivoDesconfianca } from "./confianca";
 import { comentarioDaOferta } from "./comentario";
 import { conferenciaLigada, conferirPrecoNaLoja } from "./conferir-preco";
 import { lerRegrasRedes, type RegrasRedes } from "./regras-redes";
+import { motivoAcessorio, pesoNaFila } from "./prioridade-nicho";
 
 /** Canais das outras redes entram na esteira como "buffer:<id do canal>" (ver lib/buffer). */
 const PREFIXO_REDE = "buffer:";
@@ -482,6 +483,9 @@ export function motivoDescarte(g: GrupoAuto, o: OfertaTriagem, regras?: RegrasRe
   // (ex.: DualSense a R$ 287 da La Promotion, iPhone 16e): as fontes sao canais de promocao, entao
   // nao descarta por isso. Nas redes a nota minima continua valendo.
   const descontoConhecido = comHistorico || Number(o.desconto_pct) > 0 || Boolean(o.preco_antigo && o.preco_antigo > o.preco);
+  // Fork (09/12/2026): acessorio so entra se for de marca conhecida ou erro de preco
+  const acessorio = motivoAcessorio({ titulo: o.titulo, nichos: o.nichos, desconto: descontoConhecido ? desconto : 0 });
+  if (acessorio) return acessorio;
   if (g.desconto_min > 0 && descontoConhecido && desconto < g.desconto_min) return `Desconto ${desconto}% (mínimo ${g.desconto_min}%)`;
   if (g.preco_min > 0 && o.preco < g.preco_min) return `Abaixo de R$ ${g.preco_min}`;
   if (g.preco_max > 0 && o.preco > g.preco_max) return `Acima de R$ ${g.preco_max}`;
@@ -730,6 +734,7 @@ async function enviarUma(
 /**
  * Sai a melhor nota da fila, nao a mais nova (empate: a mais nova). Vale para todos os destinos:
  * a nota considera desconto real (historico de precos) e comissao estimada (lib/contexto-nota).
+ * Fork (09/12/2026): na escolha, hardware de peso ganha pontos e acessorio perde (lib/prioridade-nicho).
  */
 function melhoresDaFila(jid: string, desde: string, quantidade: number): string[] {
   const fila = getDbGrupos()
@@ -741,7 +746,11 @@ function melhoresDaFila(jid: string, desde: string, quantidade: number): string[
     )
     .all(jid, desde) as unknown as Array<DadosNota & { id: string; criado_em: string; hash_dedup: string; nichos: string | null }>;
   return fila
-    .map((o) => ({ id: o.id, nota: notaOferta(o, contextoDaNota(o)).nota, criado_em: o.criado_em }))
+    .map((o) => ({
+      id: o.id,
+      nota: notaOferta(o, contextoDaNota(o)).nota + pesoNaFila({ titulo: o.titulo, nichos: o.nichos }),
+      criado_em: o.criado_em,
+    }))
     .sort((a, b) => b.nota - a.nota || b.criado_em.localeCompare(a.criado_em))
     .slice(0, quantidade)
     .map((o) => o.id);
