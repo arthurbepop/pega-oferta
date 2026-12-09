@@ -117,7 +117,7 @@ function BotaoTemaLua() {
 function Cancela() {
   return (
     <span
-      className="pulso-pedagio relative grid h-6 w-7 shrink-0 place-items-center rounded-full bg-[#e3ad35]/15"
+      className="pulso-pedagio relative grid h-6 w-7 shrink-0 place-items-center rounded-full bg-[color:var(--alerta)]/15"
       title="Pedágio pendente"
       aria-label="Pedágio pendente"
     >
@@ -217,7 +217,7 @@ function ItemMenu({
         className={`grid h-7 w-7 shrink-0 place-items-center rounded-[8px] transition group-hover:scale-105 ${
           ativo && temFilhos ? "ring-2 ring-[color:var(--fogo)]/25" : ""
         }`}
-        style={{ backgroundColor: item.corBg, color: item.corFg }}
+        style={ativo ? { backgroundColor: "var(--fogo-suave)", color: "var(--fogo)" } : { backgroundColor: item.corBg, color: item.corFg }}
       >
         <Icon className="h-[15px] w-[15px]" />
       </span>
@@ -226,7 +226,7 @@ function ItemMenu({
 
       {!mini && item.href === "/pedagio" && pedagioPendente && <Cancela />}
       {mini && item.href === "/pedagio" && pedagioPendente && (
-        <span className="pulso-pedagio absolute right-1 top-1 h-2 w-2 rounded-full bg-[#e3ad35]" />
+        <span className="pulso-pedagio absolute right-1 top-1 h-2 w-2 rounded-full bg-[color:var(--alerta)]" />
       )}
 
       {!mini && item.conta !== undefined && item.conta > 0 && (

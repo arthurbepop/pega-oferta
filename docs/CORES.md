@@ -78,7 +78,7 @@ Ao criar ou alterar interface, siga este guia e use somente os tokens definidos 
 | Cinzas e sombras tingidos | Neutros quentes (#f7f5f0, #efeae2) e sombras em rgba(24, 22, 20), combinando com o terracota |
 | Modo escuro | Existe e usa quase-preto quente (#121110), não preto puro |
 
-## Pontos a corrigir
+## Pontos corrigidos
 
 | Ponto | Por que vai contra o guia | Proposta |
 |---|---|---|
@@ -89,4 +89,4 @@ Ao criar ou alterar interface, siga este guia e use somente os tokens definidos 
 | Ícones e títulos decorativos usando cores de estado (verde, rosa) por seção | Vermelho e verde ficam reservados para erro e sucesso | Ícones das seções em `--tinta-2` |
 | Falta a escala 50 a 900 da marca | Os tons `--fogo-2`, `--fogo-forte` e `--fogo-suave` foram escolhidos soltos | Gerar a escala do terracota e mapear os tokens nela |
 
-Nenhuma dessas mudanças foi aplicada no CSS ainda. Elas dependem da aprovação do Arthur.
+Status: correções aplicadas em dez/2026 (escala `--marca-50` a `--marca-900`, seções neutras com a ativa em terracota, foco na marca, info neutra e alerta em âmbar próprio). Os hex avulsos dos logos das plataformas continuam, de propósito.
