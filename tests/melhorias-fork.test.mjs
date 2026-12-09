@@ -341,3 +341,18 @@ test("link da Shopee sai curto, com a identificacao de afiliado", () => {
   assert.equal(encurtarLinkShopee("https://s.shopee.com.br/abc123"), "https://s.shopee.com.br/abc123");
   assert.equal(encurtarLinkShopee("https://www.amazon.com.br/dp/B0TESTE123?tag=x-20"), "https://www.amazon.com.br/dp/B0TESTE123?tag=x-20");
 });
+
+// ---------- Foto confiavel ----------
+import { fotoComTemplate, idDaFotoML, mesmoProduto } from "../src/lib/foto-confiavel.ts";
+
+test("foto com template quebrado ou de outro produto e detectada", () => {
+  const quebrada = "https://http2.mlstatic.com/D_Q_NP_905570-MLA95700627584_102025-AB{sanitized_title}.webp";
+  assert.equal(fotoComTemplate(quebrada), true);
+  assert.equal(fotoComTemplate("https://http2.mlstatic.com/D_NQ_NP_2X_905570-MLA95700627584_102025-F.webp"), false);
+  assert.equal(idDaFotoML(quebrada), "905570-MLA95700627584");
+  assert.equal(idDaFotoML("https://i.promobit.com.br/4783.jpg"), "");
+  // o caso real: cadeira x perfume
+  assert.equal(mesmoProduto("Cadeira de Escritório Giratória Mash Columbus Presidente", "Perfume Natura Homem Evolut•io 100 ml"), false);
+  // mesmo produto repostado com titulo diferente
+  assert.equal(mesmoProduto("Perfume Natura Homem Evolutio 100ml", "Natura Homem Evolutio Deo Parfum 100 ml"), true);
+});

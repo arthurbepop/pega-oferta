@@ -5,7 +5,7 @@
  * Config em `configuracoes` (chave posts_especiais). Roda pelo relogio do servidor (instrumentation-node).
  */
 import { getConfigOperacao, getDb, type Conexao } from "./db";
-import { enviarParaConexao, inicioDoDiaISO, PREFIXO_TELEGRAM } from "./disparador";
+import { enviarParaConexao, fotoConfiavel, inicioDoDiaISO, PREFIXO_TELEGRAM } from "./disparador";
 import { PREFIXO_BUFFER, publicarSequenciaX } from "./buffer";
 import { cabecalhosWhatsapp } from "./segredo-interno";
 import { notaOferta, type DadosNota } from "./nota-oferta";
@@ -177,7 +177,7 @@ export function melhoresDoDia(jid: string, quantidade = 3): ItemCorre[] {
     .filter((x) => x.link)
     .sort((a, b) => b.nota - a.nota)
     .slice(0, quantidade)
-    .map(({ o, link }) => ({ titulo: o.titulo, preco: o.preco, desconto_pct: o.desconto_pct, link, imagem_url: o.imagem_url || "" }));
+    .map(({ o, link }) => ({ titulo: o.titulo, preco: o.preco, desconto_pct: o.desconto_pct, link, imagem_url: fotoConfiavel(o) }));
 }
 
 /** Texto que sairia agora neste destino (null = nao tem o que postar). */

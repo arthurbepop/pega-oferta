@@ -16,6 +16,7 @@ import { linkDoDestino } from "./rastreio";
 import { EnderecoBloqueado, fetchConexao } from "./rede-segura";
 import { linkComTagDoUsuario, linkDeLojaOficial } from "./afiliado";
 import { encurtarLinkShopee } from "./link-shopee";
+import { fotoComTemplate, idDaFotoML, mesmoProduto } from "./foto-confiavel";
 import { credenciaisShopee } from "./shopee-api";
 import { cabecalhosWhatsapp } from "./segredo-interno";
 import { PREFIXO_BUFFER, publicarOfertaNoBuffer } from "./buffer";
@@ -413,7 +414,7 @@ export async function dispararOferta(
   let ultimoDetalhe = "";
 
   for (const cnx of conexoes) {
-    const r = await enviarParaConexao(cnx, mensagem, oferta.imagem_url);
+    const r = await enviarParaConexao(cnx, mensagem, fotoConfiavel(oferta));
     db.prepare(
       "INSERT INTO envios (id, oferta_id, conexao_id, canal, destino, status, detalhe, mensagem, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ).run(
@@ -521,6 +522,31 @@ export interface ResultadoDisparoGrupos {
 }
 
 /** Posta a oferta direto nos grupos do WhatsApp (QR/Baileys). Usado pelo botao da Esteira e pelo Piloto. */
+/**
+ * Fork: a foto da oferta, ou "" quando nao da pra confiar nela: endereco com template nao preenchido,
+ * ou a mesma foto do ML que outra oferta de produto diferente ja usou antes (nos 3 dias anteriores).
+ * So a oferta que chegou depois perde a foto: a primeira (a dona da foto) continua com ela.
+ * Melhor sair sem foto do que com a foto de outro produto.
+ */
+export function fotoConfiavel(o: Pick<Oferta, "id" | "titulo" | "imagem_url"> & { criado_em?: string }): string {
+  const url = o.imagem_url || "";
+  if (!url) return "";
+  if (fotoComTemplate(url)) return "";
+  const id = idDaFotoML(url);
+  if (!id) return url;
+  try {
+    const ate = o.criado_em || new Date().toISOString();
+    const desde = new Date(new Date(ate).getTime() - 3 * 86400_000).toISOString();
+    const outras = getDb()
+      .prepare("SELECT titulo FROM ofertas WHERE id != ? AND criado_em >= ? AND criado_em < ? AND imagem_url LIKE ? LIMIT 20")
+      .all(o.id, desde, ate, `%${id}%`) as { titulo: string }[];
+    if (outras.some((x) => !mesmoProduto(x.titulo, o.titulo))) return "";
+  } catch {
+    /* sem banco: usa a foto */
+  }
+  return url;
+}
+
 export async function dispararOfertaEmGrupos(
   ofertaId: string,
   destinosBrutos: string[],
@@ -533,7 +559,9 @@ export async function dispararOfertaEmGrupos(
   } = {}
 ): Promise<ResultadoDisparoGrupos | null> {
   const db = getDb();
-  const oferta = db.prepare("SELECT * FROM ofertas WHERE id = ?").get(ofertaId) as Oferta | undefined;
+  const ofertaDoBanco = db.prepare("SELECT * FROM ofertas WHERE id = ?").get(ofertaId) as Oferta | undefined;
+  // Fork: foto que nao e do produto (template quebrado ou foto de outra oferta) sai sem foto
+  const oferta = ofertaDoBanco ? { ...ofertaDoBanco, imagem_url: fotoConfiavel(ofertaDoBanco) } : undefined;
   if (!oferta) return null;
   const marca = db.prepare("SELECT * FROM marcas WHERE id = ?").get(oferta.marca_id) as Marca | undefined;
   const templatePadrao =
