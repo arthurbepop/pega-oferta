@@ -60,6 +60,26 @@ Base: princípios de contenção de cor (Isaac, "Color for Designers", dez/2026)
 ## Para agentes de IA
 Ao criar ou alterar interface, siga este guia e use somente os tokens definidos aqui. Se precisar de uma cor nova, proponha o token, o papel e o motivo em vez de usar um hex direto.
 
+## Paleta oficial
+
+| Papel | Valor | Onde |
+|---|---|---|
+| Marca | Escala `--marca-50` a `--marca-900`, com 500 = #f06526 (laranja do logo e dos stickers) | Tudo |
+| Marca na interface | `--fogo` = marca-700 (#af4d21, contraste 5.4:1 no branco) | Painel, vitrine, bio |
+| Neutros quentes | #f7f5f0, #efeae2, #d9d4cc, #857e75, #57524b, #181614, #121110 | Tudo |
+| Estados | ok #15803d, alerta #a16207, erro #be123c, sempre com ícone ou texto | Painel |
+| Paleta de expressão | laranja #f06526, amarelo #f9c716 (destaque de preço), azul #1a55da (mascote pilinha), contorno #181614 | Só stickers, artes das redes e mascotes |
+
+Os mesmos valores estão em `src/lib/marca.ts`, para as artes geradas como imagem, onde variável CSS não funciona.
+
+## Exceções (mantêm cores próprias)
+
+| Item | Motivo |
+|---|---|
+| Logos de lojas e redes (Amazon, Shopee, Instagram, WhatsApp, Telegram) | São marcas de terceiros |
+| Prévia de mensagem do WhatsApp | Imita a interface real do app |
+| Mascotes da tela de acesso e stickers | Usam a paleta de expressão, que é intencional; o resto da interface fica contido |
+
 ## Tokens atuais (src/app/globals.css)
 
 | Papel | Token | Situação |
@@ -78,7 +98,7 @@ Ao criar ou alterar interface, siga este guia e use somente os tokens definidos 
 | Cinzas e sombras tingidos | Neutros quentes (#f7f5f0, #efeae2) e sombras em rgba(24, 22, 20), combinando com o terracota |
 | Modo escuro | Existe e usa quase-preto quente (#121110), não preto puro |
 
-## Pontos corrigidos
+## Pontos a corrigir
 
 | Ponto | Por que vai contra o guia | Proposta |
 |---|---|---|
@@ -89,4 +109,4 @@ Ao criar ou alterar interface, siga este guia e use somente os tokens definidos 
 | Ícones e títulos decorativos usando cores de estado (verde, rosa) por seção | Vermelho e verde ficam reservados para erro e sucesso | Ícones das seções em `--tinta-2` |
 | Falta a escala 50 a 900 da marca | Os tons `--fogo-2`, `--fogo-forte` e `--fogo-suave` foram escolhidos soltos | Gerar a escala do terracota e mapear os tokens nela |
 
-Status: correções aplicadas em dez/2026 (escala `--marca-50` a `--marca-900`, seções neutras com a ativa em terracota, foco na marca, info neutra e alerta em âmbar próprio). Os hex avulsos dos logos das plataformas continuam, de propósito.
+Nenhuma dessas mudanças foi aplicada no CSS ainda. Elas dependem da aprovação do Arthur.

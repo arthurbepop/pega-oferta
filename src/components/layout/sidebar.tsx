@@ -128,7 +128,7 @@ function Cancela() {
           <rect x="4" y="8" width="19" height="4" rx="2" fill="#fff" stroke="#c0262d" strokeWidth="0.8" />
           <path d="M8 8h3l-2 4H6zM14 8h3l-2 4h-3zM20 8h2.5v1.5L21 12h-3z" fill="#c0262d" />
         </g>
-        <circle cx="5" cy="10" r="1.6" fill="#e3ad35" />
+        <circle cx="5" cy="10" r="1.6" fill="var(--alerta)" />
       </svg>
     </span>
   );
@@ -217,7 +217,7 @@ function ItemMenu({
         className={`grid h-7 w-7 shrink-0 place-items-center rounded-[8px] transition group-hover:scale-105 ${
           ativo && temFilhos ? "ring-2 ring-[color:var(--fogo)]/25" : ""
         }`}
-        style={ativo ? { backgroundColor: "var(--fogo-suave)", color: "var(--fogo)" } : { backgroundColor: item.corBg, color: item.corFg }}
+        style={{ backgroundColor: item.corBg, color: item.corFg }}
       >
         <Icon className="h-[15px] w-[15px]" />
       </span>
@@ -476,9 +476,9 @@ export function Sidebar({
 
   const miniCanais = [
     { id: "wa", title: "WhatsApp", ok: status.whatsapp, icon: MessageCircle, bg: "#dcfce7", fg: "#15803d" },
-    { id: "tg", title: "Telegram", ok: status.telegram, icon: Send, bg: "#dbeafe", fg: "#1d4ed8" },
-    { id: "ft", title: "Fontes", ok: status.fontes, icon: Radio, bg: "#ffedd5", fg: "#c2410c" },
-    { id: "vt", title: "Vitrine", ok: status.vitrine, icon: Store, bg: "#f3e8ff", fg: "#7e22ce" },
+    { id: "tg", title: "Telegram", ok: status.telegram, icon: Send, bg: "var(--rebaixo)", fg: "var(--tinta-2)" },
+    { id: "ft", title: "Fontes", ok: status.fontes, icon: Radio, bg: "var(--rebaixo)", fg: "var(--tinta-2)" },
+    { id: "vt", title: "Vitrine", ok: status.vitrine, icon: Store, bg: "var(--rebaixo)", fg: "var(--tinta-2)" },
   ];
 
   const conteudo = (mini: boolean) => (

@@ -7,9 +7,9 @@ import { Gaveta } from "@/components/ui/gaveta";
 import { FONTES_GERAIS, NICHOS } from "@/lib/nichos";
 
 const COR_NICHO: Record<string, string> = {
-  tech: "#1E293B", celulares: "#0284C7", games: "#4F46E5", casa: "#B45309", beleza: "#DB2777",
-  moda: "#7C3AED", fitness: "#15803D", bebes: "#0EA5E9", pet: "#A16207", mercado: "#DC2626",
-  ferramentas: "#475569", auto: "#334155", livros: "#9333EA", viagem: "#0F766E",
+  tech: "#57524b", celulares: "#57524b", games: "#57524b", casa: "#57524b", beleza: "#57524b",
+  moda: "#57524b", fitness: "#57524b", bebes: "#57524b", pet: "#57524b", mercado: "#57524b",
+  ferramentas: "#57524b", auto: "#57524b", livros: "#57524b", viagem: "#57524b",
 };
 
 interface FonteCatalogo {
@@ -35,7 +35,7 @@ const FONTES_GRATUITAS_BR: FonteCatalogo[] = [
   },
   {
     sigla: "%",
-    cor: "#B45309",
+    cor: "#af4d21",
     nome: "Promobit · Central de Cupons",
     url: "https://www.promobit.com.br/cupons/",
     categoria: "Radar de Cupons",
@@ -110,8 +110,8 @@ function IlustracaoRato() {
       <path d="M22 48C22 33 34 24 48 24C62 24 74 33 74 48C74 64 60 76 48 76C36 76 22 64 22 48Z" fill="#181B22" />
       <circle cx="38" cy="47" r="4.5" fill="#FFFFFF" />
       <circle cx="58" cy="47" r="4.5" fill="#FFFFFF" />
-      <circle cx="39" cy="47" r="2" fill="#111318" />
-      <circle cx="59" cy="47" r="2" fill="#111318" />
+      <circle cx="39" cy="47" r="2" fill="#181614" />
+      <circle cx="59" cy="47" r="2" fill="#181614" />
       <ellipse cx="48" cy="61" rx="6" ry="4.5" fill="#F06526" />
       <path d="M16 56L32 58M15 63L32 62M80 56L64 58M81 63L64 62" stroke="#9CA3AF" strokeWidth="2.5" strokeLinecap="round" />
     </svg>
@@ -121,9 +121,9 @@ function IlustracaoRato() {
 function IlustracaoGuerreiro() {
   return (
     <svg viewBox="0 0 96 96" className="h-20 w-20 shrink-0" fill="none" aria-hidden="true">
-      <path d="M48 12L78 24V48C78 66 64 79 48 85C32 79 18 66 18 48V24L48 12Z" fill="#16A34A" opacity="0.16" stroke="#16A34A" strokeWidth="3.5" />
+      <path d="M48 12L78 24V48C78 66 64 79 48 85C32 79 18 66 18 48V24L48 12Z" fill="#15803d" opacity="0.16" stroke="#15803d" strokeWidth="3.5" />
       <path d="M36 42C36 33 41 28 48 28C55 28 60 33 60 42V55L48 63L36 55V42Z" fill="#181B22" />
-      <path d="M48 20V34" stroke="#16A34A" strokeWidth="4" strokeLinecap="round" />
+      <path d="M48 20V34" stroke="#15803d" strokeWidth="4" strokeLinecap="round" />
       <path d="M39 45H57" stroke="#FFFFFF" strokeWidth="4" strokeLinecap="round" />
       <path d="M48 45V56" stroke="#FFFFFF" strokeWidth="3.5" strokeLinecap="round" />
     </svg>

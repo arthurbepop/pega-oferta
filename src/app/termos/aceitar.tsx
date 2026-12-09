@@ -39,7 +39,7 @@ export function AceitarTermos({ versao }: { versao: string }) {
           type="checkbox"
           checked={ciente}
           onChange={(e) => setCiente(e.target.checked)}
-          className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--acao,#16a34a)]"
+          className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--acao,#15803d)]"
         />
         <span>
           Li e aceito os termos. Sou responsável pelos meus grupos e canais, pelo que eu divulgo e pelas fontes que eu ligar.

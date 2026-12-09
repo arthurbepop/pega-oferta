@@ -360,7 +360,7 @@ export default function ConexoesPage() {
                       >
                         <span
                           className={`h-2 w-2 rounded-full ${
-                            conectado ? "bg-[#15803d]" : "bg-[#b45309]"
+                            conectado ? "bg-[#15803d]" : "bg-[#af4d21]"
                           }`}
                         />
                         {conectado

@@ -9,9 +9,9 @@
   --ac-campo: #ffffff;
   --ac-acao: #181614;
   --ac-acao-texto: #ffffff;
-  --ac-destaque: #b45309;
+  --ac-destaque: #af4d21;
   --ac-ok: #15803d;
-  --ac-erro: #b3261e;
+  --ac-erro: #be123c;
   --ac-equipe: #ece8df;
 }
 
@@ -34,7 +34,7 @@
   overflow: hidden;
   padding: 48px 56px;
   background:
-    radial-gradient(80% 60% at 0% 0%, color-mix(in srgb, #b45309 10%, transparent), transparent 70%),
+    radial-gradient(80% 60% at 0% 0%, color-mix(in srgb, #af4d21 10%, transparent), transparent 70%),
     radial-gradient(60% 50% at 100% 100%, color-mix(in srgb, #15803d 9%, transparent), transparent 70%),
     var(--ac-equipe);
   border-right: 1px solid var(--ac-linha);

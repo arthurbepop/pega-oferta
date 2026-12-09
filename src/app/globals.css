@@ -19,20 +19,20 @@
   --linha-forte: rgba(24, 22, 20, 0.16);
   --listra-fundo: rgba(24, 22, 20, 0.026);
 
-  /* Escala da marca (terracota), 50 a 900. Tons de marca saem daqui. */
-  --marca-50: #faf3ee;
-  --marca-100: #f4e5da;
-  --marca-200: #e8cbb5;
-  --marca-300: #dbac89;
-  --marca-400: #cc8a58;
-  --marca-500: #bf6d2e;
-  --marca-600: #b45309;
-  --marca-700: #95470b;
-  --marca-800: #793c0d;
-  --marca-900: #5e310f;
+  /* Escala da marca: laranja do logo e dos stickers (#f06526 = 500). Tons de marca saem daqui. */
+  --marca-50: #fef3ee;
+  --marca-100: #fde6dc;
+  --marca-200: #faceba;
+  --marca-300: #f7af8e;
+  --marca-400: #f48d5e;
+  --marca-500: #f06526;
+  --marca-600: #cd5823;
+  --marca-700: #af4d21;
+  --marca-800: #8d411e;
+  --marca-900: #6a341b;
 
-  /* Cor de acento: terracota fosco super discreto (zero neon) */
-  --fogo: #b45309;
+  /* Marca na interface: tom 700 da escala (contraste 5.4:1 no branco) */
+  --fogo: var(--marca-700);
   --fogo-2: var(--marca-500);
   --fogo-forte: var(--marca-700);
   --fogo-suave: var(--marca-50);
@@ -117,10 +117,10 @@
     --linha-forte: rgba(255, 250, 244, 0.16);
     --listra-fundo: rgba(255, 250, 244, 0.025);
 
-    --fogo: #c97a40;
-    --fogo-2: #d98e57;
-    --fogo-forte: #b4652e;
-    --fogo-suave: rgba(201, 122, 64, 0.12);
+    --fogo: var(--marca-400);
+    --fogo-2: var(--marca-300);
+    --fogo-forte: var(--marca-500);
+    --fogo-suave: rgba(240, 101, 38, 0.14);
 
     --acao: #f5f3ef;
     --acao-forte: #ffffff;
@@ -179,10 +179,10 @@
   --linha-forte: rgba(255, 250, 244, 0.16);
   --listra-fundo: rgba(255, 250, 244, 0.025);
 
-  --fogo: #c97a40;
-  --fogo-2: #d98e57;
-  --fogo-forte: #b4652e;
-  --fogo-suave: rgba(201, 122, 64, 0.12);
+  --fogo: var(--marca-400);
+  --fogo-2: var(--marca-300);
+  --fogo-forte: var(--marca-500);
+  --fogo-suave: rgba(240, 101, 38, 0.14);
 
   --acao: #f5f3ef;
   --acao-forte: #ffffff;
