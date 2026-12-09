@@ -11,6 +11,7 @@ import { comentarioDaOferta } from "./comentario";
 import { conferenciaLigada, conferirPrecoNaLoja } from "./conferir-preco";
 import { lerRegrasRedes, type RegrasRedes } from "./regras-redes";
 import { motivoAcessorio, pesoNaFila } from "./prioridade-nicho";
+import { MOTIVO_VENCIDA, limiteValidadeISO, ofertaVencida } from "./validade-fila";
 
 /** Canais das outras redes entram na esteira como "buffer:<id do canal>" (ver lib/buffer). */
 const PREFIXO_REDE = "buffer:";
@@ -445,6 +446,8 @@ interface OfertaTriagem {
   url_afiliado: string;
   nichos: string | null;
   hash_dedup?: string | null;
+  /** Hora do post na fonte. */
+  criado_em?: string;
 }
 
 /** Motivo de quando o link nao leva a tag do usuario (ver religar-links). */
@@ -507,7 +510,7 @@ export function triarGrupo(jid: string): { fila: number; descartadas: number } {
   const espera = sqlAguardandoPrecoDaLoja();
   const novas = db
     .prepare(
-      `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.imagem_url, o.desconto_pct, o.cupom, o.url_afiliado, o.nichos, o.hash_dedup
+      `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.imagem_url, o.desconto_pct, o.cupom, o.url_afiliado, o.nichos, o.hash_dedup, o.criado_em
        FROM ofertas o
        WHERE o.exemplo = 0 AND o.status != 'descartada'
          AND NOT EXISTS (SELECT 1 FROM grupo_esteira x WHERE x.jid = ? AND x.oferta_id = o.id)
@@ -535,7 +538,9 @@ export function triarGrupo(jid: string): { fila: number; descartadas: number } {
       ins.run(jid, o.id, "enviada", "", agora, agora);
       continue;
     }
-    let motivo = motivoDescarte(g, o, regras);
+    // Fork (09/12/2026): oferta que chegou ha mais de 3h nem entra (ex.: o que a fonte postou
+    // enquanto o bot estava desligado); o preco provavelmente ja mudou
+    let motivo = ofertaVencida(o.criado_em) ? MOTIVO_VENCIDA : motivoDescarte(g, o, regras);
     if (!motivo && desdeRepetir && repetido.get(jid, desdeRepetir, o.titulo, o.id)) {
       motivo = `Já saiu neste canal nos últimos ${regras!.nao_repetir_dias} dias`;
     }
@@ -548,6 +553,41 @@ export function triarGrupo(jid: string): { fila: number; descartadas: number } {
 
 export function triarTodos() {
   for (const g of listarGrupos()) triarGrupo(g.jid);
+  limparFilas();
+}
+
+/**
+ * Fork (09/12/2026): a fila so guarda o que ainda pode sair com o preco certo.
+ * - Oferta que chegou ha mais de 3h sai da fila (lib/validade-fila). "Mandar pra fila" na mao fica.
+ * - Espelho (ex.: grupo do WhatsApp que posta junto com o Telegram) nao escolhe oferta sozinho:
+ *   o que o destino principal ja postou sem ele sai da fila dele, em vez de acumular.
+ */
+export function limparFilas(): { vencidas: number; espelho: number } {
+  const db = getDbGrupos();
+  const agora = new Date().toISOString();
+  const vencidas = db
+    .prepare(
+      `UPDATE grupo_esteira SET status = 'descartada', motivo = ?, atualizado_em = ?
+       WHERE status = 'fila' AND manual = 0
+         AND oferta_id IN (SELECT id FROM ofertas WHERE criado_em < ?)`
+    )
+    .run(MOTIVO_VENCIDA, agora, limiteValidadeISO()).changes;
+  let espelho = 0;
+  for (const g of listarGrupos()) {
+    if (!g.ativo || g.modo !== "auto" || !g.espelhos.length) continue;
+    for (const jid of g.espelhos) {
+      espelho += Number(
+        db
+          .prepare(
+            `UPDATE grupo_esteira SET status = 'descartada', motivo = ?, atualizado_em = ?
+             WHERE jid = ? AND status = 'fila' AND manual = 0
+               AND oferta_id IN (SELECT oferta_id FROM grupo_esteira WHERE jid = ? AND status = 'enviada')`
+          )
+          .run(`Saiu em ${g.nome || "outro destino"} sem este grupo`, agora, jid, g.jid).changes
+      );
+    }
+  }
+  return { vencidas: Number(vencidas), espelho };
 }
 
 export interface ItemEsteira {
@@ -808,7 +848,10 @@ export async function enviarDoGrupo(
   // Oferta mais velha que o "expirar ofertas" nao sai da fila sozinha (o preco provavelmente ja mudou).
   // Vale tambem pra oferta que ja foi pra outro grupo (status "enviada"), que a expiracao geral nao pega.
   const horas = Number(getConfigOperacao().expirar_ofertas_horas) || 0;
-  const desde = horas > 0 ? new Date(Date.now() - horas * 3600_000).toISOString() : "";
+  const desdeConfig = horas > 0 ? new Date(Date.now() - horas * 3600_000).toISOString() : "";
+  // Fork (09/12/2026): nunca pega da fila oferta com mais de 3h (lib/validade-fila)
+  const validade = limiteValidadeISO();
+  const desde = desdeConfig > validade ? desdeConfig : validade;
   const quantidade = Math.max(1, opcoes.quantidade ?? g.por_ciclo);
   // Fork: grupos de WhatsApp/Telegram tambem mandam a melhor nota primeiro (antes: a mais nova)
   const ids = opcoes.ofertaId ? [opcoes.ofertaId] : melhoresDaFila(jid, desde, quantidade);
