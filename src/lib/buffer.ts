@@ -5,7 +5,7 @@
  */
 import { getDb, type Oferta } from "./db";
 import { gerarArteStory } from "./arte-story";
-import { textoParaRede, threadX } from "./texto-redes";
+import { textoParaRede, threadThreads, threadX, TOPICO_THREADS } from "./texto-redes";
 import { seloLojaOficial } from "./ganchos";
 import { escolhaDaOferta } from "./parser";
 import { condicoesDaOferta, linhaChegarNoValor, precoPorUnidade } from "./oferta-extras";
@@ -313,6 +313,22 @@ export async function publicarOfertaNoBuffer(
         input.assets = [{ image: idFoto ? { id: idFoto } : { url: oferta.imagem_url } }];
       }
       if (rede === "facebook") input.metadata = { facebook: { type: "post" } };
+      if (rede === "threads" && xLinkNaResposta()) {
+        // Fork: no Threads, como no X: o 1o post (com foto) sem link e o link na resposta.
+        // O topico "Promoções" leva o post a quem acompanha o tema. Se o Buffer recusar, sai o post normal.
+        const { post, resposta } = threadThreads(comGancho);
+        const primeiro: Record<string, unknown> = { text: post };
+        if (input.assets) primeiro.assets = input.assets;
+        const emThread = { ...input, text: post, metadata: { threads: { type: "post", topic: TOPICO_THREADS, thread: [primeiro, { text: resposta }] } } };
+        delete (emThread as Record<string, unknown>).assets;
+        try {
+          const d = await graphql<ResultadoPost>(conta.chave, CRIAR_POST, { input: emThread });
+          const p = d.createPost?.post;
+          if (p && p.status !== "error") return { ok: true, detalhe: "Publicado pelo Buffer (Threads, link na resposta)." };
+        } catch {
+          // segue para o post normal, com o link no proprio post
+        }
+      }
       if (rede === "twitter" && xLinkNaResposta()) {
         // Fork: thread de 2 posts. O 1o (com foto) e o que o X distribui; o link fica no 2o
         const { post, resposta } = threadX(comGancho);

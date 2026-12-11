@@ -114,14 +114,14 @@ function restoComGancho(oferta: OfertaTexto, nivel: number, separar = false): st
   return `${separar ? "\n\n" : "\n"}${linhas.join("\n")}\n👉 `;
 }
 
-export function textoCurto(oferta: OfertaTexto, limite: number, tamanhoLink: number, contaComoX = false): string {
+export function textoCurto(oferta: OfertaTexto, limite: number, tamanhoLink: number, contaComoX = false, textoSimples = contaComoX): string {
   const cupom = oferta.cupom ? ` · cupom ${oferta.cupom}` : "";
   const desconto = oferta.desconto_pct ? ` (-${oferta.desconto_pct}%)` : "";
   // Fork: com gancho, a voz do dois pila (gancho, produto, preco, link); sem ele, o formato original.
-  // No X o produto sai em texto normal (letra em negrito do Unicode nao aparece na busca do X
-  // e leitor de tela soletra) e uma linha em branco separa o produto das infos.
+  // No X e no Threads (textoSimples) o produto sai em texto normal (letra em negrito do Unicode
+  // nao aparece na busca e leitor de tela soletra) e uma linha em branco separa o produto das infos.
   // Nas outras redes curtas (Bluesky) o produto continua em negrito.
-  const noX = contaComoX;
+  const noX = textoSimples;
   const ganchoLimpo = oferta.gancho?.trim();
   const gancho = ganchoLimpo && noX ? colarEmojiFinal(ganchoLimpo) : ganchoLimpo;
   const inicio = gancho ? `${gancho}\n\n` : "🔥 ";
@@ -151,6 +151,19 @@ export function threadX(oferta: OfertaTexto): { post: string; resposta: string }
   const corpo = textoCurto({ ...oferta, url_afiliado: "" }, 280 - pesoX(aviso), 0, true).replace(/\n(👉|🛒) $/, "");
   return { post: `${corpo}${aviso}`, resposta: `👉 pega aqui: ${oferta.url_afiliado}` };
 }
+
+/**
+ * Fork: no Threads, igual ao X: post sem link (gancho, produto, preco) e o link numa resposta.
+ * O Threads aceita 500 caracteres e conta cada caractere como 1.
+ */
+export function threadThreads(oferta: OfertaTexto): { post: string; resposta: string } {
+  const aviso = "\n👇 link na resposta";
+  const corpo = textoCurto({ ...oferta, url_afiliado: "" }, 500 - [...aviso].length, 0, false, true).replace(/\n(👉|🛒) $/, "");
+  return { post: `${corpo}${aviso}`, resposta: `👉 pega aqui: ${oferta.url_afiliado}` };
+}
+
+/** Fork: topico do Threads em que os posts de oferta entram (ajuda quem segue o tema a achar). */
+export const TOPICO_THREADS = "Promoções";
 
 export function textoParaRede(rede: string, oferta: OfertaTexto, mensagem: string): string {
   if (rede === "twitter") return textoCurto(oferta, 280, 23, true);

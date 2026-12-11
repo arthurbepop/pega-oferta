@@ -45,7 +45,7 @@ function relogio(): { dia: string; diaCurto: string; minuto: number } {
   return { dia: `${v("year")}-${v("month")}-${v("day")}`, diaCurto: `${v("day")}/${v("month")}`, minuto: Number(v("hour")) * 60 + Number(v("minute")) };
 }
 
-const NOME_CANAL: Record<string, string> = { whatsapp_baileys: "whatsapp", telegram: "telegram", buffer: "x" };
+const NOME_CANAL: Record<string, string> = { whatsapp_baileys: "whatsapp", telegram: "telegram", buffer: "x/threads" };
 
 /** Os numeros do dia, prontos para o texto. */
 export function dadosDoDia(): DadosRelatorio {
@@ -54,10 +54,24 @@ export function dadosDoDia(): DadosRelatorio {
   const cfg = getConfigOperacao();
   const contar = (canal: string) =>
     (db.prepare("SELECT COUNT(*) AS n FROM envios WHERE canal = ? AND status = 'enviado' AND criado_em >= ?").get(canal, desde) as { n: number }).n;
+  // Fork: as redes do Buffer contam por rede (a rede fica no campo instancia do destino)
+  const contarRede = (rede: string) =>
+    (
+      db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM envios e JOIN grupos_auto g ON g.jid = e.destino WHERE e.canal = 'buffer' AND e.status = 'enviado' AND e.criado_em >= ? AND g.instancia = ?"
+        )
+        .get(desde, rede) as { n: number }
+    ).n;
+  const temThreads = Boolean(
+    db.prepare("SELECT 1 FROM grupos_auto WHERE jid LIKE 'buffer:%' AND instancia = 'threads' AND ativo = 1").get()
+  );
+  const limiteRedes = lerRegrasRedes().limite_dia || null;
   const canais = [
     { nome: "whatsapp", enviados: contar("whatsapp_baileys"), limite: cfg.limite_diario || null },
     { nome: "telegram", enviados: contar("telegram"), limite: cfg.limite_telegram || null },
-    { nome: "x", enviados: contar("buffer"), limite: lerRegrasRedes().limite_dia || null },
+    { nome: "x", enviados: temThreads ? contarRede("twitter") : contar("buffer"), limite: limiteRedes },
+    ...(temThreads ? [{ nome: "threads", enviados: contarRede("threads"), limite: limiteRedes }] : []),
   ];
   const coletadas = (db.prepare("SELECT COUNT(*) AS n FROM ofertas WHERE criado_em >= ?").get(desde) as { n: number }).n;
   const postadas = (db.prepare("SELECT COUNT(DISTINCT oferta_id) AS n FROM envios WHERE status = 'enviado' AND criado_em >= ? AND oferta_id IS NOT NULL").get(desde) as { n: number }).n;

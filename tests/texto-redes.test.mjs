@@ -118,3 +118,15 @@ test("X: emoji do fim do gancho fica colado na ultima palavra", async () => {
   assert.equal(colarEmojiFinal("🚨 bug de preço! corre"), "🚨 bug de preço! corre");
   assert.equal(colarEmojiFinal("sem emoji"), "sem emoji");
 });
+
+test("Threads: post sem link e sem negrito, link na resposta, cabe em 500", async () => {
+  const { threadThreads } = await import("../src/lib/texto-redes.ts");
+  const o = { titulo: "Cadeira Gamer ThunderX3", preco: 849, preco_antigo: 1299, desconto_pct: 35, cupom: "", url_afiliado: LINK_ML, gancho: "sua coluna agradece 🪑" };
+  const { post, resposta } = threadThreads(o);
+  assert.equal(post, "sua coluna agradece\u00a0🪑\n\nCadeira Gamer ThunderX3\n\nde R$ 1.299 por R$ 849 (-35%)\n👇 link na resposta");
+  assert.equal(resposta, `👉 pega aqui: ${LINK_ML}`);
+  const { post: longo } = threadThreads({ ...longa, gancho: "seu carro agradece 🚗" });
+  assert.ok([...longo].length <= 500, `ficou com ${[...longo].length}`);
+  assert.ok(!longo.includes("http"));
+  assert.doesNotMatch(longo, /[\u{1D400}-\u{1D7FF}]/u);
+});
