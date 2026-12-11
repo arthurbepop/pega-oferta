@@ -108,5 +108,14 @@ export async function dadosDePrecoML(url: string): Promise<Record<string, unknow
   if (!alvo) return null;
   const t = await tokenML();
   if (!t) return null;
-  return api(alvo.tipo === "produto" ? `/products/${alvo.id}` : `/items/${alvo.id}`, t);
+  const d = await api(alvo.tipo === "produto" ? `/products/${alvo.id}` : `/items/${alvo.id}`, t);
+  if (!d) return null;
+  if (alvo.tipo === "produto") {
+    const vencedor = d.buy_box_winner as { item_id?: string; original_price?: unknown } | undefined;
+    if (!vencedor?.original_price && vencedor?.item_id) {
+      const item = await api(`/items/${vencedor.item_id}`, t);
+      if (item) return item;
+    }
+  }
+  return d;
 }

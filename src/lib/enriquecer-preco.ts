@@ -13,7 +13,17 @@
 import { getDb } from "./db";
 import { fetchSeguro } from "./rede-segura";
 import { appMLConfigurado, dadosDePrecoML } from "./ml-api";
-import { asinDaUrl, paginaBloqueada, precoAnteriorAmazon, precoAnteriorML } from "./preco-loja";
+import { credenciaisShopee, dadosDePrecoShopee } from "./shopee-api";
+import { amostrasDoHistorico } from "./contexto-nota";
+import { analisarHistorico } from "./historico-preco";
+import {
+  asinDaUrl,
+  paginaBloqueada,
+  precoAnteriorAmazon,
+  precoAnteriorDoHistorico,
+  precoAnteriorML,
+  precoAnteriorShopee,
+} from "./preco-loja";
 
 /** Quanto tempo a esteira espera a conferencia de uma oferta nova antes de seguir sem ela. */
 export const ESPERA_MAX_MIN = 30;
@@ -43,6 +53,7 @@ export function lojasConferiveis(): string[] {
   const lojas: string[] = [];
   if (CONFERIR_AMAZON_PELA_PAGINA) lojas.push("amazon");
   if (app.client_id && app.tem_secret) lojas.push("mercadolivre");
+  if (credenciaisShopee()) lojas.push("shopee");
   return lojas;
 }
 
@@ -87,13 +98,56 @@ async function anteriorNoML(o: Pendente): Promise<{ anterior: number | null; sta
   return { anterior, status: anterior ? "achou" : "sem_desconto", detalhe: anterior ? `de R$ ${anterior}` : "anúncio sem preço original" };
 }
 
+async function anteriorNaShopee(o: Pendente): Promise<{ anterior: number | null; status: string; detalhe: string }> {
+  const dados = (await dadosDePrecoShopee(o.url_original)) || (await dadosDePrecoShopee(o.url_afiliado));
+  if (!dados) return { anterior: null, status: "sem_desconto", detalhe: "Open API Shopee sem dados do item" };
+  const anterior = precoAnteriorShopee(dados, o.preco);
+  return { anterior, status: anterior ? "achou" : "sem_desconto", detalhe: anterior ? `de R$ ${anterior}` : "anúncio Shopee sem desconto" };
+}
+
+function gravarPrecoAnterior(ofertaId: string, precoAtual: number, anterior: number) {
+  const db = getDb();
+  const desconto = Math.round(((anterior - precoAtual) / anterior) * 100);
+  db.prepare("UPDATE ofertas SET preco_antigo = ?, desconto_pct = ? WHERE id = ?").run(anterior, desconto, ofertaId);
+  // Volta para a esteira onde tinha caido so por desconto ou nota
+  db.prepare(
+    "DELETE FROM grupo_esteira WHERE oferta_id = ? AND status = 'descartada' AND (motivo LIKE 'Desconto%' OR motivo LIKE 'Nota%')"
+  ).run(ofertaId);
+}
+
+/** Fallback local (sem rede): preenche preco_antigo com a mediana de 90 dias quando ja ha historico. */
+function enriquecerComHistorico(desde: string): string[] {
+  const db = getDb();
+  const semAntigo = db
+    .prepare(
+      `SELECT id, loja, preco, hash_dedup FROM ofertas
+       WHERE preco > 0 AND status != 'descartada'
+         AND (preco_antigo IS NULL OR preco_antigo <= preco)
+         AND hash_dedup IS NOT NULL AND hash_dedup != ''
+         AND criado_em >= ?
+       ORDER BY criado_em DESC LIMIT 15`
+    )
+    .all(desde) as Array<{ id: string; loja: string; preco: number; hash_dedup: string }>;
+  const notas: string[] = [];
+  for (const o of semAntigo) {
+    const analise = analisarHistorico(o.preco, null, amostrasDoHistorico(o.hash_dedup));
+    const anterior = precoAnteriorDoHistorico(analise, o.preco);
+    if (!anterior) continue;
+    gravarPrecoAnterior(o.id, o.preco, anterior);
+    marcar(o.id, "historico", anterior, `mediana 90d R$ ${anterior}`);
+    notas.push(`${o.loja} ${o.id}: mediana 90d R$ ${anterior}`);
+  }
+  return notas;
+}
+
 /** Uma rodada: confere ate 3 ofertas recentes sem preco "de". Devolve notas para o log. */
 export async function tickPrecoDaLoja(): Promise<string[]> {
   garantirTabelaPrecoLoja();
   const db = getDb();
-  const lojas = lojasConferiveis();
-  if (!lojas.length) return [];
   const desde = new Date(Date.now() - 6 * 3600_000).toISOString();
+  const notas = enriquecerComHistorico(desde);
+  const lojas = lojasConferiveis();
+  if (!lojas.length) return notas;
   const pendentes = db
     .prepare(
       `SELECT o.id, o.loja, o.preco, o.url_original, o.url_afiliado FROM ofertas o
@@ -103,19 +157,16 @@ export async function tickPrecoDaLoja(): Promise<string[]> {
        ORDER BY o.criado_em DESC LIMIT ?`
     )
     .all(...lojas, desde, POR_RODADA) as unknown as Pendente[];
-  const notas: string[] = [];
   for (const o of pendentes) {
     try {
-      const r = o.loja === "amazon" ? await anteriorNaAmazon(o) : await anteriorNoML(o);
+      const r =
+        o.loja === "amazon"
+          ? await anteriorNaAmazon(o)
+          : o.loja === "shopee"
+            ? await anteriorNaShopee(o)
+            : await anteriorNoML(o);
       marcar(o.id, r.status, r.anterior, r.detalhe);
-      if (r.anterior) {
-        const desconto = Math.round(((r.anterior - o.preco) / r.anterior) * 100);
-        db.prepare("UPDATE ofertas SET preco_antigo = ?, desconto_pct = ? WHERE id = ?").run(r.anterior, desconto, o.id);
-        // Volta para a esteira onde tinha caido so por desconto ou nota
-        db.prepare(
-          "DELETE FROM grupo_esteira WHERE oferta_id = ? AND status = 'descartada' AND (motivo LIKE 'Desconto%' OR motivo LIKE 'Nota%')"
-        ).run(o.id);
-      }
+      if (r.anterior) gravarPrecoAnterior(o.id, o.preco, r.anterior);
       notas.push(`${o.loja} ${o.id}: ${r.detalhe}`);
     } catch (e) {
       marcar(o.id, "erro", null, e instanceof Error ? e.message : String(e));

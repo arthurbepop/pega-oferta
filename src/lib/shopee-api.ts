@@ -181,3 +181,23 @@ export async function fotoProdutoShopee(urlStr: string): Promise<string> {
   const imagem = r.ok ? r.data.productOfferV2?.nodes?.[0]?.imageUrl || "" : "";
   return /^https:\/\//i.test(imagem) ? imagem : "";
 }
+
+/**
+ * Dados de preco e desconto do produto pela Open API da Shopee (para recuperar o preco "de"
+ * quando a fonte so mandou o valor final).
+ */
+export async function dadosDePrecoShopee(
+  urlStr: string
+): Promise<{ priceMin?: number | string; priceMax?: number | string; priceDiscountRate?: number | string } | null> {
+  const ids = idsProdutoShopee(urlStr);
+  const cred = credenciaisShopee();
+  if (!ids || !cred) return null;
+  const r = await consultaShopee<{
+    productOfferV2?: { nodes?: Array<{ priceMin?: number | string; priceMax?: number | string; priceDiscountRate?: number | string }> };
+  }>(
+    `query{productOfferV2(shopId:${ids.shopId},itemId:${ids.itemId},limit:1){nodes{priceMin priceMax priceDiscountRate}}}`,
+    cred,
+    10_000
+  );
+  return r.ok ? r.data.productOfferV2?.nodes?.[0] || null : null;
+}

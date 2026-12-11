@@ -65,11 +65,52 @@ export function precoAnteriorAmazon(html: string, atual: number): number | null 
 
 /**
  * Preco anterior na resposta da API do Mercado Livre (/items/{id} ou o buy_box_winner de
- * /products/{id}): campo original_price, quando o anuncio esta com desconto.
+ * /products/{id}): campo original_price quando ha desconto direto, ou o price cheio do anuncio
+ * quando a oferta da fonte ja veio com cupom (price pelo menos 5% acima do valor final).
  */
 export function precoAnteriorML(dados: Record<string, unknown> | null | undefined, atual: number): number | null {
   if (!dados) return null;
   const caixa = (dados.buy_box_winner as Record<string, unknown> | undefined) || dados;
   const original = Number(caixa.original_price ?? caixa.regular_amount ?? 0);
-  return precoAnteriorPlausivel(original, atual);
+  const direto = precoAnteriorPlausivel(original, atual);
+  if (direto) return direto;
+  const cheio = Number(caixa.price ?? 0);
+  if (cheio > atual * 1.05) return precoAnteriorPlausivel(cheio, atual);
+  return null;
+}
+
+/**
+ * Preco anterior na Open API da Shopee (productOfferV2):
+ * - se priceDiscountRate vier (1..89), calcula o valor cheio a partir da taxa real da loja;
+ * - senao, se priceMin (menor preco cheio do anuncio) estiver 5%+ acima do valor com cupom, usa priceMin.
+ * Nunca usa priceMax sozinho porque pode ser outra variacao mais cara do anuncio.
+ */
+export function precoAnteriorShopee(
+  dados: { priceMin?: number | string | null; priceMax?: number | string | null; priceDiscountRate?: number | string | null } | null | undefined,
+  atual: number
+): number | null {
+  if (!dados || !(atual > 0)) return null;
+  const taxa = Number(dados.priceDiscountRate ?? 0);
+  const minLoja = Number(dados.priceMin ?? 0);
+  if (Number.isFinite(taxa) && taxa >= 1 && taxa <= 89) {
+    const base = minLoja > atual ? minLoja : atual;
+    return precoAnteriorPlausivel(base / (1 - taxa / 100), atual);
+  }
+  if (Number.isFinite(minLoja) && minLoja > atual * 1.05) {
+    return precoAnteriorPlausivel(minLoja, atual);
+  }
+  return null;
+}
+
+/**
+ * Fallback pelo proprio historico de 90 dias do bot: quando ha amostras suficientes e a mediana
+ * historica esta pelo menos 5% acima do preco atual, usa a mediana real como preco anterior.
+ */
+export function precoAnteriorDoHistorico(
+  analise: { suficiente: boolean; mediana: number | null } | null | undefined,
+  atual: number
+): number | null {
+  if (!analise?.suficiente || !analise.mediana || !(atual > 0)) return null;
+  if (analise.mediana <= atual * 1.05) return null;
+  return precoAnteriorPlausivel(analise.mediana, atual);
 }
