@@ -6,7 +6,8 @@
 import { getDb, type Oferta } from "./db";
 import { gerarArteStory } from "./arte-story";
 import { legendaInstagram, textoParaRede, threadThreads, threadX, TOPICO_THREADS, type OfertaTexto } from "./texto-redes";
-import { gerarArteFeedInstagram } from "./arte-achado";
+import { gerarArteApresentacao, gerarArteFeedInstagram } from "./arte-achado";
+import { APRESENTACAO_THREADS, LEGENDA_APRESENTACAO_INSTAGRAM, LIMITE_TEXTO, precisaApresentacao, validarTextoApresentacao } from "./apresentacao-redes";
 import { descontoDoAchado } from "./achado-criterio";
 import { contextoDaNota } from "./contexto-nota";
 import { lerRegrasInstagram } from "./regras-instagram";
@@ -531,5 +532,83 @@ export async function publicarSequenciaX(canalId: string, partes: string[], imag
     return { ok: true, detalhe: `Sequência publicada no X (${partes.length} posts).` };
   } catch (e) {
     return { ok: false, detalhe: e instanceof Error ? e.message : "Falha ao falar com o Buffer." };
+  }
+}
+
+/** Fork: canais (id) que ja tiveram o post de apresentacao, ou em que ele foi pulado. */
+const CFG_APRESENTACAO = "buffer_apresentacao";
+
+function apresentacoes(): Record<string, string> {
+  try {
+    return JSON.parse(lerCfg(CFG_APRESENTACAO) || "{}") as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+export function apresentacaoFeita(canalId: string): boolean {
+  return !!apresentacoes()[canalId];
+}
+
+/** Marca a apresentacao do canal (publicada ou pulada). */
+export function marcarApresentacao(canalId: string, como: "publicada" | "pulada") {
+  const a = apresentacoes();
+  a[canalId] = `${como} ${new Date().toISOString()}`;
+  gravarCfg(CFG_APRESENTACAO, JSON.stringify(a));
+}
+
+/** O automatico segura ofertas neste canal ate a apresentacao sair? (Threads e Instagram) */
+export function esperaApresentacao(canalId: string, rede: string): boolean {
+  return precisaApresentacao(rede, apresentacaoFeita(canalId));
+}
+
+/** Textos padrao da apresentacao, para a tela mostrar e deixar editar. */
+export function textosApresentacao() {
+  return { threads: APRESENTACAO_THREADS, instagram: { legenda: LEGENDA_APRESENTACAO_INSTAGRAM } };
+}
+
+export { gerarArteApresentacao };
+
+/**
+ * Fork: publica o post de apresentacao no canal, pelo botao da tela Redes (o dono decide).
+ * Threads: post com a pergunta e o link do grupo na resposta. Instagram: arte de apresentacao
+ * no feed com a legenda. Deu certo, marca o canal e o automatico passa a mandar ofertas.
+ */
+export async function publicarApresentacao(
+  canalId: string,
+  rede: string,
+  textos: { post?: unknown; resposta?: unknown; legenda?: unknown } = {}
+): Promise<{ ok: boolean; detalhe: string }> {
+  try {
+    const conta = await contaDoCanal(canalId);
+    const base = { channelId: canalId, schedulingType: "automatic", mode: "shareNow" };
+    if (rede === "threads") {
+      const post = validarTextoApresentacao(textos.post ?? APRESENTACAO_THREADS.post, LIMITE_TEXTO.threads);
+      if ("erro" in post) return { ok: false, detalhe: post.erro };
+      const resposta = validarTextoApresentacao(textos.resposta ?? APRESENTACAO_THREADS.resposta, LIMITE_TEXTO.threads);
+      if ("erro" in resposta) return { ok: false, detalhe: resposta.erro };
+      const r = await criarPost(
+        conta,
+        { ...base, text: post.texto, metadata: { threads: { type: "post", topic: TOPICO_THREADS, thread: [{ text: post.texto }, { text: resposta.texto }] } } },
+        "post de apresentação"
+      );
+      if (r.ok) marcarApresentacao(canalId, "publicada");
+      return r.ok ? { ok: true, detalhe: "Apresentação publicada no Threads. As ofertas já podem sair nesse canal." } : r;
+    }
+    if (rede === "instagram") {
+      const legenda = validarTextoApresentacao(textos.legenda ?? LEGENDA_APRESENTACAO_INSTAGRAM, LIMITE_TEXTO.instagram);
+      if ("erro" in legenda) return { ok: false, detalhe: legenda.erro };
+      const id = await subirImagem(conta, await gerarArteApresentacao());
+      const r = await criarPost(
+        conta,
+        { ...base, text: legenda.texto, assets: [{ image: { id } }], metadata: { instagram: { type: "post", shouldShareToFeed: true } } },
+        "post de apresentação"
+      );
+      if (r.ok) marcarApresentacao(canalId, "publicada");
+      return r.ok ? { ok: true, detalhe: "Apresentação publicada no Instagram. As ofertas já podem sair nesse canal." } : r;
+    }
+    return { ok: false, detalhe: "Só Threads e Instagram têm post de apresentação." };
+  } catch (e) {
+    return { ok: false, detalhe: e instanceof Error ? e.message : "Falha ao publicar a apresentação." };
   }
 }

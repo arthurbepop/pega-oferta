@@ -20,6 +20,7 @@ import {
   type Destino,
   type Estado,
 } from "./comum";
+import { Apresentacoes } from "./apresentacoes";
 
 const POR_PAGINA = 20;
 const RITMOS = [5, 10, 15, 30, 45, 60, 120, 240];
@@ -118,6 +119,7 @@ export function AbaCanais({
 
   return (
     <div className="space-y-4">
+      <Apresentacoes estado={estado} acao={acao} ocupado={ocupado} />
       {/* FILTROS */}
       <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
         <div className="flex flex-1 flex-wrap items-center gap-2">

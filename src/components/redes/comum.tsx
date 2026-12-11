@@ -41,6 +41,8 @@ export interface Destino {
   erros_hoje: number;
   ultimo: string | null;
   fila: number;
+  /** Fork: Threads e Instagram esperam o post de apresentacao antes das ofertas (null nas outras redes). */
+  apresentacao?: "feita" | "pendente" | null;
 }
 
 export interface Conta {
@@ -75,6 +77,7 @@ export interface Estado {
   exemplos: Exemplo[];
   modelo: Modelo;
   modo_teste: boolean;
+  apresentacao_textos?: { threads: { post: string; resposta: string }; instagram: { legenda: string } };
 }
 
 export type Acao = (nome: string, corpo: Record<string, unknown>, sucesso: string) => Promise<boolean>;

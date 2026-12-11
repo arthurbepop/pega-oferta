@@ -12,7 +12,7 @@ import { conferenciaLigada, conferirPrecoNaLoja } from "./conferir-preco";
 import { lerRegrasRedes, type RegrasRedes } from "./regras-redes";
 import { lerRegrasInstagram } from "./regras-instagram";
 import { limiteDoDiaDaRede, motivoForaDoInstagram } from "./instagram-criterio";
-import { PREFIXO_BUFFER, cotaLiberaCanal } from "./buffer";
+import { PREFIXO_BUFFER, cotaLiberaCanal, esperaApresentacao } from "./buffer";
 import { motivoAcessorio, pesoNaFila } from "./prioridade-nicho";
 import { MOTIVO_VENCIDA, limiteValidadeISO, ofertaVencida } from "./validade-fila";
 import { PREFIXO_BUG } from "./bug-alerta";
@@ -818,6 +818,8 @@ function redeLiberada(jid: string): boolean {
   const instancia = (getDbGrupos().prepare("SELECT instancia FROM grupos_auto WHERE jid = ?").get(jid) as { instancia: string } | undefined)?.instancia || "";
   // Fork: nao estoura a cota mensal da API do Buffer (o que sobra e dividido pelos dias do mes)
   if (jid.startsWith(PREFIXO_BUFFER) && !cotaLiberaCanal(jid.slice(PREFIXO_BUFFER.length), instancia).ok) return false;
+  // Fork: Threads e Instagram so recebem oferta depois do post de apresentacao (botao na tela Redes)
+  if (jid.startsWith(PREFIXO_BUFFER) && esperaApresentacao(jid.slice(PREFIXO_BUFFER.length), instancia)) return false;
   const limite = limiteDoDiaDaRede(instancia, regras.limite_dia, lerRegrasInstagram());
   if (limite <= 0) return true;
   const hoje = (

@@ -307,3 +307,126 @@ export function gerarArteFeedInstagram(oferta: DadosArteAchado, desconto: number
     rodape: { linha: "o link tá no grupo do whats", destaque: "link na bio" },
   });
 }
+
+/**
+ * Fork: arte do post de apresentacao no Instagram (1080x1350), no visual da marca: o que o
+ * dois pila faz em tres cards e o rodape mandando para o grupo pelo link da bio.
+ */
+export async function gerarArteApresentacao(): Promise<Buffer> {
+  const logo = avatarDaMarca();
+  const etiqueta = stickerDaMarca("pilinha-etiqueta");
+  const borda = `3px solid ${C.tinta}`;
+  const passos: Array<[string, string]> = [
+    ["01", "garimpa oferta o dia todo"],
+    ["02", "confere o histórico de preço"],
+    ["03", "posta só o que baixou de verdade"],
+  ];
+
+  const arte = (
+    <div
+      style={{
+        width: 1080,
+        height: 1350,
+        display: "flex",
+        flexDirection: "column",
+        backgroundColor: C.papel,
+        backgroundImage: `linear-gradient(${C.grade} 2px, transparent 2px), linear-gradient(90deg, ${C.grade} 2px, transparent 2px)`,
+        backgroundSize: "42px 42px",
+        padding: "56px 64px 0",
+        fontFamily: "Display",
+        color: C.tinta,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", height: 110 }}>
+        <div style={{ display: "flex", alignItems: "center" }}>
+          {logo ? <img src={logo} width={84} height={84} style={{ borderRadius: 42, border: borda }} alt="" /> : null}
+          <div style={{ marginLeft: 20, fontSize: 52, fontWeight: 800, letterSpacing: -2.4 }}>dois pila</div>
+        </div>
+        <div
+          style={{
+            display: "flex",
+            fontFamily: "Sticker",
+            fontStyle: "italic",
+            fontWeight: 900,
+            fontSize: 44,
+            background: C.amarelo,
+            padding: "12px 28px",
+            border: `6px solid ${C.branco}`,
+            borderRadius: 10,
+            transform: "rotate(4deg)",
+          }}
+        >
+          prazer!
+        </div>
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", marginTop: 56 }}>
+        <div style={{ fontSize: 112, fontWeight: 800, letterSpacing: -5, lineHeight: 0.98 }}>chegou o</div>
+        <div style={{ display: "flex", alignItems: "center" }}>
+          <div style={{ fontSize: 112, fontWeight: 800, letterSpacing: -5, lineHeight: 0.98, color: C.azul }}>dois pila</div>
+          {etiqueta ? <img src={etiqueta} width={170} height={163} style={{ marginLeft: 18, marginTop: -10 }} alt="" /> : null}
+        </div>
+        <div style={{ fontSize: 40, fontWeight: 500, color: C.cinza, marginTop: 18 }}>oferta conferida, sem preço inflado</div>
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", marginTop: 44, flexGrow: 1 }}>
+        {passos.map(([n, texto]) => (
+          <div
+            key={n}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              height: 124,
+              marginBottom: 26,
+              padding: "0 34px",
+              background: C.branco,
+              border: borda,
+              borderRadius: 24,
+              boxShadow: `0 7px 0 ${C.tinta}`,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                fontFamily: "Mono",
+                fontWeight: 800,
+                fontSize: 40,
+                color: C.branco,
+                background: C.laranja,
+                border: borda,
+                borderRadius: 999,
+                padding: "4px 20px",
+                marginRight: 30,
+              }}
+            >
+              {n}
+            </div>
+            <div style={{ fontSize: 46, fontWeight: 800, letterSpacing: -1 }}>{texto}</div>
+          </div>
+        ))}
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          margin: "0 -64px",
+          height: 150,
+          padding: "0 64px",
+          background: C.azul,
+          color: C.branco,
+        }}
+      >
+        <div style={{ display: "flex", flexDirection: "column" }}>
+          <div style={{ fontSize: 30, fontWeight: 500, opacity: 0.9 }}>no grupo do whats sai tudo, antes</div>
+          <div style={{ fontFamily: "Mono", fontWeight: 800, fontSize: 46, marginTop: 6 }}>link na bio</div>
+        </div>
+        <div style={{ fontSize: 30, fontWeight: 500, textAlign: "right", opacity: 0.9, width: 260 }}>cada pila conferido</div>
+      </div>
+    </div>
+  );
+
+  const png = Buffer.from(await new ImageResponse(arte, { width: 1080, height: 1350, fonts: fontesDaMarca() }).arrayBuffer());
+  return sharp(png).flatten({ background: C.papel }).jpeg({ quality: 92, chromaSubsampling: "4:4:4" }).toBuffer();
+}

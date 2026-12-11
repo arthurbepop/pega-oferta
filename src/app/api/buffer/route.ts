@@ -9,9 +9,14 @@ import {
   renomearContaBuffer,
   salvarContaBuffer,
   situacaoCotaDaConta,
+  apresentacaoFeita,
+  marcarApresentacao,
+  publicarApresentacao,
+  textosApresentacao,
   type CanalBuffer,
 } from "@/lib/buffer";
 import { lerRegrasRedes } from "@/lib/regras-redes";
+import { REDES_COM_APRESENTACAO } from "@/lib/apresentacao-redes";
 import { aplicarRegrasNoCanal } from "@/lib/regras-redes-canais";
 import { lerModeloArte, salvarModeloArte, validarModelo } from "@/lib/arte-story";
 import { adicionarGrupo, atualizarGrupo, listarGrupos, removerGrupo } from "@/lib/grupos";
@@ -62,6 +67,12 @@ function destinos() {
       erros_hoje: numeros.get(g.jid)?.erros_hoje || 0,
       ultimo: numeros.get(g.jid)?.ultimo || null,
       fila: fila.get(g.jid) || 0,
+      // Fork: Threads e Instagram esperam o post de apresentacao antes das ofertas
+      apresentacao: REDES_COM_APRESENTACAO.includes(g.instancia)
+        ? apresentacaoFeita(g.jid.slice(PREFIXO_BUFFER.length))
+          ? "feita"
+          : "pendente"
+        : null,
     }));
 }
 
@@ -127,6 +138,7 @@ export async function GET(req: Request) {
     exemplos: exemplos(),
     modelo: lerModeloArte(),
     modo_teste: getConfigOperacao().modo_teste,
+    apresentacao_textos: textosApresentacao(),
   });
 }
 
@@ -138,6 +150,9 @@ type Corpo = {
   canal_id?: string;
   canal_ids?: string[];
   modelo?: unknown;
+  post?: string;
+  resposta?: string;
+  legenda?: string;
 };
 
 /** Liga o canal na Esteira. Devolve o motivo quando nao da. */
@@ -189,6 +204,18 @@ export async function POST(req: Request) {
         if (falhas.length === ids.size && ids.size > 0) return NextResponse.json({ erro: falhas[0] }, { status: 400 });
         break;
       }
+      case "publicar_apresentacao": {
+        // O dono aperta o botao na tela: e ele quem publica
+        const canalId = String(body.canal_id || "");
+        const destino = listarGrupos().find((g) => g.jid === `${PREFIXO_BUFFER}${canalId}`);
+        if (!destino) return NextResponse.json({ erro: "Ligue o canal na Esteira antes." }, { status: 400 });
+        const r = await publicarApresentacao(canalId, destino.instancia, { post: body.post, resposta: body.resposta, legenda: body.legenda });
+        if (!r.ok) return NextResponse.json({ erro: r.detalhe }, { status: 400 });
+        break;
+      }
+      case "pular_apresentacao":
+        marcarApresentacao(String(body.canal_id || ""), "pulada");
+        break;
       case "desligar":
         removerGrupo(`${PREFIXO_BUFFER}${String(body.canal_id || "")}`);
         break;
