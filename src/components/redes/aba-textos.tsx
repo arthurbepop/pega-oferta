@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { pesoX, textoParaRede, threadX } from "@/lib/texto-redes";
+import { pesoX, textoParaRede, threadThreads, threadX } from "@/lib/texto-redes";
 import { escolherGancho } from "@/lib/ganchos";
 import { REDES, SeloRede, Vazio, botao, reais, type Estado } from "./comum";
 
@@ -34,6 +34,15 @@ export function AbaTextos({ estado }: { estado: Estado }) {
   useEffect(() => {
     fetch("/api/config/x").then((r) => r.json()).then((d) => setLinkNaResposta(d.link_na_resposta !== false)).catch(() => {});
   }, []);
+  // Fork: Threads so em texto (sem a foto)
+  const [threadsSoTexto, setThreadsSoTexto] = useState(false);
+  useEffect(() => {
+    fetch("/api/config/threads").then((r) => r.json()).then((d) => setThreadsSoTexto(d.so_texto === true)).catch(() => {});
+  }, []);
+  const trocarThreadsSoTexto = (ligado: boolean) => {
+    setThreadsSoTexto(ligado);
+    fetch("/api/config/threads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ so_texto: ligado }) }).catch(() => {});
+  };
   const trocarLinkNaResposta = (ligado: boolean) => {
     setLinkNaResposta(ligado);
     fetch("/api/config/x", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ link_na_resposta: ligado }) }).catch(() => {});
@@ -75,7 +84,8 @@ export function AbaTextos({ estado }: { estado: Estado }) {
       <div className="columns-1 gap-4 md:columns-2 xl:columns-3 [&>*]:mb-4">
         {redes.map((rede) => {
           const comGancho = { ...exemplo, gancho: escolherGancho(exemplo.titulo) };
-          const thread = rede === "twitter" && linkNaResposta ? threadX(comGancho) : null;
+          const thread = !linkNaResposta ? null : rede === "twitter" ? threadX(comGancho) : rede === "threads" ? threadThreads(comGancho) : null;
+          const semFoto = rede === "threads" && threadsSoTexto && Boolean(thread);
           const texto = thread ? thread.post : textoParaRede(rede, comGancho, exemplo.mensagem);
           const canal = estado.canais.find((c) => c.rede === rede && ligadas.has(rede)) || estado.canais.find((c) => c.rede === rede);
           // O X conta qualquer link como 23 caracteres
@@ -96,9 +106,23 @@ export function AbaTextos({ estado }: { estado: Estado }) {
               <p className="mt-3 whitespace-pre-wrap break-words text-[14px] leading-relaxed text-tinta">
                 <TextoComLinks texto={texto} />
               </p>
-              <div className="mt-3 flex h-40 items-center justify-center overflow-hidden rounded-[12px] bg-white ring-1 ring-linha">
-                <img src={exemplo.imagem_url} alt="" className="h-full object-contain p-3" loading="lazy" />
-              </div>
+              {!semFoto && (
+                <div className="mt-3 flex h-40 items-center justify-center overflow-hidden rounded-[12px] bg-white ring-1 ring-linha">
+                  <img src={exemplo.imagem_url} alt="" className="h-full object-contain p-3" loading="lazy" />
+                </div>
+              )}
+              {rede === "threads" && thread && (
+                <>
+                  <p className="mt-3 border-l-2 border-linha pl-3 text-[14px] leading-relaxed text-tinta">
+                    <span className="block text-xs text-tinta-3">resposta automática</span>
+                    <TextoComLinks texto={thread.resposta} />
+                  </p>
+                  <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-tinta-2">
+                    <input type="checkbox" checked={threadsSoTexto} onChange={(e) => trocarThreadsSoTexto(e.target.checked)} />
+                    só texto, sem a foto da oferta
+                  </label>
+                </>
+              )}
               {rede === "twitter" && (
                 <>
                   {thread && (
@@ -109,7 +133,7 @@ export function AbaTextos({ estado }: { estado: Estado }) {
                   )}
                   <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-tinta-2">
                     <input type="checkbox" checked={linkNaResposta} onChange={(e) => trocarLinkNaResposta(e.target.checked)} />
-                    link na resposta (o X corta o alcance de post com link)
+                    link na resposta, no X e no Threads (o X corta o alcance de post com link)
                   </label>
                 </>
               )}

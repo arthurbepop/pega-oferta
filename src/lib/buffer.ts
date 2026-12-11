@@ -240,6 +240,18 @@ export function definirXLinkNaResposta(ligado: boolean) {
   gravarCfg(CFG_X_LINK_NA_RESPOSTA, ligado ? "1" : "0");
 }
 
+/**
+ * Fork: no Threads, o post sai com a foto (no estudo do Buffer de 2026, post com imagem teve
+ * engajamento mediano maior que so texto). "1" = so texto, para testar a conversa sem foto.
+ */
+export const CFG_THREADS_SO_TEXTO = "threads_so_texto";
+export function threadsSoTexto(): boolean {
+  return lerCfg(CFG_THREADS_SO_TEXTO) === "1";
+}
+export function definirThreadsSoTexto(ligado: boolean) {
+  gravarCfg(CFG_THREADS_SO_TEXTO, ligado ? "1" : "0");
+}
+
 export function nomeDestinoBuffer(c: Pick<CanalBuffer, "nome" | "rede">): string {
   return `${REDES_BUFFER[c.rede] || c.rede} · ${c.nome}`;
 }
@@ -386,7 +398,7 @@ export async function publicarOfertaNoBuffer(
         // O topico "Promoções" leva o post a quem acompanha o tema. Se o Buffer recusar, sai o post normal.
         const { post, resposta } = threadThreads(comGancho);
         const primeiro: Record<string, unknown> = { text: post };
-        if (input.assets) primeiro.assets = input.assets;
+        if (input.assets && !threadsSoTexto()) primeiro.assets = input.assets;
         const emThread = { ...input, text: post, metadata: { threads: { type: "post", topic: TOPICO_THREADS, thread: [primeiro, { text: resposta }] } } };
         delete (emThread as Record<string, unknown>).assets;
         try {

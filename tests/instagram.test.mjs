@@ -38,6 +38,7 @@ test("instagram: legenda na voz da marca, sem link e com o link da bio", () => {
   assert.match(legenda, /R\$ 1\.499 por R\$ 899 \(-40%\)/);
   assert.ok(!/https?:\/\//.test(legenda), "link na legenda nao e clicavel no instagram");
   assert.ok(legenda.includes("link na bio"));
+  assert.ok(legenda.includes("salva pra não perder"));
   assert.ok(legenda.endsWith(HASHTAGS_INSTAGRAM));
   assert.ok([...legenda].length <= 2200);
 });

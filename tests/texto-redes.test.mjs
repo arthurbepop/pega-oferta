@@ -123,10 +123,30 @@ test("Threads: post sem link e sem negrito, link na resposta, cabe em 500", asyn
   const { threadThreads } = await import("../src/lib/texto-redes.ts");
   const o = { titulo: "Cadeira Gamer ThunderX3", preco: 849, preco_antigo: 1299, desconto_pct: 35, cupom: "", url_afiliado: LINK_ML, gancho: "sua coluna agradece 🪑" };
   const { post, resposta } = threadThreads(o);
-  assert.equal(post, "sua coluna agradece\u00a0🪑\n\nCadeira Gamer ThunderX3\n\nde R$ 1.299 por R$ 849 (-35%)\n👇 link na resposta");
+  const { perguntaThreads } = await import("../src/lib/texto-redes.ts");
+  assert.equal(post, `sua coluna agradece\u00a0🪑\n\ncadeira gamer thunderx3\nde R$ 1.299 por R$ 849 (-35%)\n\n${perguntaThreads(o.titulo)}\n👇 link na resposta`);
   assert.equal(resposta, `👉 pega aqui: ${LINK_ML}`);
   const { post: longo } = threadThreads({ ...longa, gancho: "seu carro agradece 🚗" });
   assert.ok([...longo].length <= 500, `ficou com ${[...longo].length}`);
   assert.ok(!longo.includes("http"));
   assert.doesNotMatch(longo, /[\u{1D400}-\u{1D7FF}]/u);
+});
+
+test("Threads: conversa, com extras e pergunta que varia entre produtos", async () => {
+  const { threadThreads, perguntaThreads, PERGUNTAS_THREADS } = await import("../src/lib/texto-redes.ts");
+  const o = {
+    titulo: "Chinelo Polo Wear Slide Masculino Original Conforto Verão",
+    preco: 44, preco_antigo: 119, desconto_pct: 63, cupom: "LOOKDODIA", url_afiliado: LINK_ML,
+    gancho: "melhor que andar descalço 🩴",
+    extras: { unidade: "R$ 22 cada", condicoes: "pra chegar no valor: cupom LOOKDODIA + pix", selo: "✅ loja oficial polo wear" },
+  };
+  const { post } = threadThreads(o);
+  assert.match(post, /^melhor que andar descalço\u00a0🩴\n\nchinelo polo wear slide masculino original conforto verão\n/);
+  assert.match(post, /de R\$ 119 por R\$ 44 \(-63%\) · R\$ 22 cada\npra chegar no valor: cupom LOOKDODIA \+ pix\n✅ loja oficial polo wear\n\n/);
+  assert.ok(post.endsWith(`${perguntaThreads(o.titulo)}\n👇 link na resposta`));
+  assert.ok(PERGUNTAS_THREADS.includes(perguntaThreads(o.titulo)));
+  assert.equal(perguntaThreads(o.titulo), perguntaThreads(o.titulo), "mesmo produto, mesma pergunta");
+  const varias = new Set(["Mouse Logitech G203", "Monitor LG 27", "Fone JBL Tune 520", "Teclado Redragon Kumara", "SSD Kingston 1TB", "Air Fryer Mondial"].map(perguntaThreads));
+  assert.ok(varias.size >= 3, "a pergunta varia entre produtos");
+  assert.doesNotMatch(post, /\n{3,}/);
 });
