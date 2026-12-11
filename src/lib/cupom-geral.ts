@@ -62,6 +62,48 @@ export interface CupomGeral {
   em_minutos: number | null;
   /** O cupom e ativado na pagina (sem codigo para digitar). */
   na_pagina: boolean;
+  /** Fork (10/12/2026): onde o cupom vale ("eletrônicos", "produtos selecionados"). null = loja toda ou nao informado. */
+  categoria?: string | null;
+}
+
+// ---------- categoria do cupom ----------
+
+/** Termo no post (sem acento, minusculo) -> como aparece no texto do dois pila. */
+const CATEGORIAS: Array<[RegExp, string]> = [
+  [/\beletronicos?\b/, "eletrônicos"],
+  [/\bcelulares?\b|\bsmartphones?\b/, "celulares"],
+  [/\binformatica\b/, "informática"],
+  [/\bgames?\b|\bgamer\b|\bvideo ?games?\b/, "games"],
+  [/\beletrodomesticos?\b/, "eletrodomésticos"],
+  [/\beletroportateis\b/, "eletroportáteis"],
+  [/\bperfum(e|es|aria)\b/, "perfumes"],
+  [/\bbeleza\b|\bcosmeticos?\b/, "beleza"],
+  [/\bmoda\b|\broupas?\b|\bcalcados?\b|\btenis\b/, "moda"],
+  [/\bsupermercado\b|\bmercado\b(?! ?livre| ?pago)/, "supermercado"],
+  [/\bcasa\b(?! e )|\bdecoracao\b|\bmoveis\b/, "casa"],
+  [/\besportes?\b|\bfitness\b|\bsuplementos?\b/, "esportes e fitness"],
+  [/\bbrinquedos?\b/, "brinquedos"],
+  [/\blivros?\b/, "livros"],
+  [/\bpet ?shop\b|\bpets?\b/, "pet"],
+  [/\bferramentas?\b/, "ferramentas"],
+  [/\bautomotivo\b|\bautopecas\b/, "automotivo"],
+  [/\binternaciona(l|is)\b|\bimportados? da china\b/, "itens internacionais"],
+  [/\blojas? oficia(l|is)\b/, "lojas oficiais"],
+  [/\bshopee choice\b/, "shopee choice"],
+  [/\b(produtos|itens) selecionados\b|\bselecionad[oa]s\b/, "produtos selecionados"],
+];
+
+/** Le em que categoria o cupom vale. Ignora links e o nome da loja. */
+export function categoriaDoCupom(texto: string): string | null {
+  const t = semAcento((texto || "").replace(/https?:\/\/\S+/gi, " "));
+  // "valido para: celulares e acessorios", "categoria: games" -> usa o que veio escrito, se for curto
+  const livre = t.match(/(?:valid[oa]s?\s*(?:para|em|nos?|nas?)|categoria|categorias|so\s*(?:para|em))\s*:?\s*([a-z][a-z ,&e]{2,40}?)(?:\.|!|\n|$| acima| a partir| em compras| limitad| ate r\$| min)/);
+  if (livre) {
+    const achada = CATEGORIAS.find(([r]) => r.test(livre[1]));
+    if (achada) return achada[1];
+  }
+  for (const [r, nome] of CATEGORIAS) if (r.test(t)) return nome;
+  return null;
 }
 
 const NOME_LOJA: Record<LojaCupom, string> = {
@@ -147,8 +189,16 @@ export function analisarCupomGeral(texto: string): CupomGeral | null {
   const valorOff = percentual
     ? null
     : numero(t.match(/r\$\s*([\d.,]+)\s*(?:de desconto|off|de volta)/)?.[1]);
+  // Fork (10/12/2026): mais jeitos de escrever o minimo ("compra minima: R$ 899", "valor minimo R$899",
+  // "acima de 899", "R$ 80 off em R$ 899")
   const minimo = numero(
-    t.match(/(?:acima de|a partir de|compras? (?:acima )?de|pedidos? (?:acima )?de|minimo de)\s*r\$\s*([\d.,]+)/)?.[1]
+    (
+      t.match(/(?:acima de|a partir de|compras? (?:acima )?de|pedidos? (?:acima )?de|minimo de)\s*r\$\s*([\d.,]+)/) ||
+      t.match(/(?:compra|pedido|valor|gasto)s?\s*minim[oa]s?\s*(?:de)?\s*:?\s*(?:r\$)?\s*([\d.,]+)/) ||
+      t.match(/\bminimo\s*:?\s*(?:r\$)?\s*([\d.,]+)/) ||
+      t.match(/(?:acima de|a partir de)\s*([\d.,]{2,})\b/) ||
+      t.match(/r\$\s*[\d.,]+\s*off\s*(?:em|nas?|nos?)\s*(?:compras?\s*(?:de)?\s*)?r\$\s*([\d.,]+)/)
+    )?.[1]
   );
   if (!percentual && !valorOff) return null;
   if (valorOff && valorOff > VALOR_OFF_MAXIMO) return null;
@@ -173,6 +223,7 @@ export function analisarCupomGeral(texto: string): CupomGeral | null {
     hora,
     em_minutos: emMin,
     na_pagina: /(ativ|resgat|peg)(a|ar|e)\s+(o\s+)?cupom|na pagina|no site|cupom no site/.test(t),
+    categoria: categoriaDoCupom(bruto),
   };
 }
 
@@ -189,7 +240,16 @@ export function resumoDoCupom(c: CupomGeral): string {
 
 /** Chave para nao postar o mesmo cupom duas vezes (fontes diferentes, aviso e liberacao). */
 export function chaveDoCupom(c: CupomGeral): string {
-  return [c.loja, c.percentual || "", c.valor_off || "", c.teto || "", c.minimo || ""].join(":");
+  const base = [c.loja, c.percentual || "", c.valor_off || "", c.teto || "", c.minimo || ""].join(":");
+  return c.categoria ? `${base}:${c.categoria}` : base;
+}
+
+/** Linhas de condicao: minimo e categoria ("em compras a partir de R$ 899" / "válido em eletrônicos"). */
+function condicoesDoCupom(c: CupomGeral): string {
+  const linhas: string[] = [];
+  if (c.minimo) linhas.push(`em compras a partir de ${reais(c.minimo)}`);
+  if (c.categoria) linhas.push(`válido em ${c.categoria}`);
+  return linhas.length ? `\n${linhas.join("\n")}` : "";
 }
 
 /** `hora`: "HH:MM" da liberacao. Com `c.em_minutos`, o aviso diz "em N minutos". */
@@ -199,12 +259,12 @@ export function textoAvisoCupom(c: CupomGeral, hora: string): string {
     : hora === "00:00"
       ? "à meia-noite"
       : `às ${hora.replace(/:00$/, "h").replace(":", "h")}`;
-  const minimo = c.minimo ? `\nem compras acima de ${reais(c.minimo)}` : "";
+  const minimo = condicoesDoCupom(c);
   return `⏰ *${quando}: cupom de ${resumoDoCupom(c)} no ${nomeDaLoja(c.loja)}*${minimo}\n\nprepara o carrinho que a gente posta aqui na hora 👀`;
 }
 
 export function textoCupom(c: CupomGeral, link: string): string {
-  const minimo = c.minimo ? `\nem compras acima de ${reais(c.minimo)}` : "";
+  const minimo = condicoesDoCupom(c);
   const codigo = c.codigo ? `\n\ncódigo: *${c.codigo}*` : "\n\nativa o cupom direto na página";
   const acao = c.codigo ? "👉 usa aqui" : "👉 ativa aqui";
   return `🎟️ *cupom no ${nomeDaLoja(c.loja)}: ${resumoDoCupom(c)}*${minimo}${codigo}\n${acao}: ${link}\n\n_cupom costuma acabar rápido_`;

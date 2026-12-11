@@ -42,7 +42,7 @@ test("textos na voz do dois pila, sem travessao", () => {
   const c = analisarCupomGeral("Cupom 40% Mercado Livre às 17:00, limitado a R$ 40, acima de R$ 99");
   const aviso = textoAvisoCupom(c, "17:00");
   assert.match(aviso, /^⏰ \*às 17h: cupom de 40% off \(até R\$ 40\) no mercado livre\*/);
-  assert.match(aviso, /acima de R\$ 99/);
+  assert.match(aviso, /a partir de R\$ 99/);
   const cup = textoCupom({ ...c, codigo: "SITE40" }, "https://meli.la/x");
   assert.match(cup, /código: \*SITE40\*\n👉 usa aqui: https:\/\/meli\.la\/x/);
   const pag = textoCupom(c, "https://meli.la/x");
@@ -65,4 +65,23 @@ test("porcentagem solta no post nao vira cupom de 99% (bug de 08/12)", () => {
   assert.equal(c.codigo, "OFERTAS");
   // cupom em reais absurdo tambem cai
   assert.equal(analisarCupomGeral("Cupom Shopee R$ 1500 OFF no celular https://s.shopee.com.br/x"), null);
+});
+
+test("cupom com categoria e minimo escrito de varios jeitos", () => {
+  const a = analisarCupomGeral("🎟️ Cupom Shopee R$ 80 OFF\nCompra mínima: R$ 899\nVálido para: Eletrônicos\nhttps://s.shopee.com.br/abc");
+  assert.equal(a.valor_off, 80);
+  assert.equal(a.minimo, 899);
+  assert.equal(a.categoria, "eletrônicos");
+  const t = textoCupom(a, "https://x");
+  assert.match(t, /R\$ 80 off/);
+  assert.match(t, /em compras a partir de R\$ 899/);
+  assert.match(t, /válido em eletrônicos/);
+  const b = analisarCupomGeral("Cupom de R$ 80 off em R$ 899 na Shopee em celulares");
+  assert.equal(b.minimo, 899);
+  assert.equal(b.categoria, "celulares");
+  const c = analisarCupomGeral("🔥 Cupom Mercado Livre em Selecionados\n\n45% OFF acima de R$ 99, limitado a R$ 70 de desconto");
+  assert.equal(c.categoria, "produtos selecionados");
+  const d = analisarCupomGeral("Cupom 40% Mercado Livre em 5 minutos! prepara o carrinho");
+  assert.equal(d.categoria, null);
+  assert.notEqual(chaveDoCupom(a), chaveDoCupom(analisarCupomGeral("Cupom Shopee R$ 80 OFF\nCompra mínima: R$ 899")));
 });
