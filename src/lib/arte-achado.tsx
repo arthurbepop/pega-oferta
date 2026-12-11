@@ -309,10 +309,11 @@ export function gerarArteFeedInstagram(oferta: DadosArteAchado, desconto: number
 }
 
 /**
- * Fork: arte do post de apresentacao no Instagram (1080x1350), no visual da marca: o que o
- * dois pila faz em tres cards e o rodape mandando para o grupo pelo link da bio.
+ * Fork: arte do post de apresentacao (1080x1350), no visual da marca: o que o dois pila faz em
+ * tres cards e o rodape mandando para o grupo (Instagram: link na bio; Threads: link na resposta).
  */
-export async function gerarArteApresentacao(): Promise<Buffer> {
+export async function gerarArteApresentacao(rede: "instagram" | "threads" = "instagram"): Promise<Buffer> {
+  const destaque = rede === "threads" ? "link na resposta" : "link na bio";
   const logo = avatarDaMarca();
   const etiqueta = stickerDaMarca("pilinha-etiqueta");
   const borda = `3px solid ${C.tinta}`;
@@ -420,7 +421,7 @@ export async function gerarArteApresentacao(): Promise<Buffer> {
       >
         <div style={{ display: "flex", flexDirection: "column" }}>
           <div style={{ fontSize: 30, fontWeight: 500, opacity: 0.9 }}>no grupo do whats sai tudo, antes</div>
-          <div style={{ fontFamily: "Mono", fontWeight: 800, fontSize: 46, marginTop: 6 }}>link na bio</div>
+          <div style={{ fontFamily: "Mono", fontWeight: 800, fontSize: 46, marginTop: 6 }}>{destaque}</div>
         </div>
         <div style={{ fontSize: 30, fontWeight: 500, textAlign: "right", opacity: 0.9, width: 260 }}>cada pila conferido</div>
       </div>

@@ -5,7 +5,7 @@ import { SeloRede, botao, botaoForte, type Acao, type Destino, type Estado } fro
 
 /**
  * Fork: Threads e Instagram so recebem oferta depois do post de apresentacao. Aqui o dono le e
- * ajusta o texto, ve a arte (Instagram) e publica, ou pula se ja apresentou o perfil por conta.
+ * ajusta o texto, ve a arte e publica, ou pula se ja apresentou o perfil por conta.
  */
 export function Apresentacoes({ estado, acao, ocupado }: { estado: Estado; acao: Acao; ocupado: string }) {
   const pendentes = estado.destinos.filter((d) => d.apresentacao === "pendente");
@@ -48,11 +48,13 @@ function CartaoApresentacao({
       <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-tinta">
         <SeloRede rede={destino.rede} tamanho={24} /> {destino.nome}
       </div>
-      <div className={`grid gap-4 ${ehThreads ? "" : "md:grid-cols-[240px_minmax(0,1fr)]"}`}>
-        {!ehThreads && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src="/api/buffer/apresentacao" alt="Arte do post de apresentação" className="w-full rounded-lg border border-linha" />
-        )}
+      <div className="grid gap-4 md:grid-cols-[240px_minmax(0,1fr)]">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={`/api/buffer/apresentacao?rede=${ehThreads ? "threads" : "instagram"}`}
+          alt="Arte do post de apresentação"
+          className="w-full rounded-lg border border-linha"
+        />
         <div className="space-y-3">
           {ehThreads ? (
             <>

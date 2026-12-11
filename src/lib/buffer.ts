@@ -571,7 +571,7 @@ export { gerarArteApresentacao };
 
 /**
  * Fork: publica o post de apresentacao no canal, pelo botao da tela Redes (o dono decide).
- * Threads: post com a pergunta e o link do grupo na resposta. Instagram: arte de apresentacao
+ * Threads: post com a arte e a pergunta, link do grupo na resposta. Instagram: arte de apresentacao
  * no feed com a legenda. Deu certo, marca o canal e o automatico passa a mandar ofertas.
  */
 export async function publicarApresentacao(
@@ -587,9 +587,13 @@ export async function publicarApresentacao(
       if ("erro" in post) return { ok: false, detalhe: post.erro };
       const resposta = validarTextoApresentacao(textos.resposta ?? APRESENTACAO_THREADS.resposta, LIMITE_TEXTO.threads);
       if ("erro" in resposta) return { ok: false, detalhe: resposta.erro };
+      // Com a arte: no Threads, post com imagem engaja mais que so texto (estudo do Buffer de 2026)
+      const primeiro: Record<string, unknown> = { text: post.texto };
+      const idArte = await subirImagem(conta, await gerarArteApresentacao("threads")).catch(() => "");
+      if (idArte) primeiro.assets = [{ image: { id: idArte } }];
       const r = await criarPost(
         conta,
-        { ...base, text: post.texto, metadata: { threads: { type: "post", topic: TOPICO_THREADS, thread: [{ text: post.texto }, { text: resposta.texto }] } } },
+        { ...base, text: post.texto, metadata: { threads: { type: "post", topic: TOPICO_THREADS, thread: [primeiro, { text: resposta.texto }] } } },
         "post de apresentação"
       );
       if (r.ok) marcarApresentacao(canalId, "publicada");
