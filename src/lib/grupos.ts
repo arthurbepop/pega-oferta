@@ -12,6 +12,7 @@ import { conferenciaLigada, conferirPrecoNaLoja } from "./conferir-preco";
 import { lerRegrasRedes, type RegrasRedes } from "./regras-redes";
 import { lerRegrasInstagram } from "./regras-instagram";
 import { limiteDoDiaDaRede, motivoForaDoInstagram } from "./instagram-criterio";
+import { PREFIXO_BUFFER, cotaLiberaCanal } from "./buffer";
 import { motivoAcessorio, pesoNaFila } from "./prioridade-nicho";
 import { MOTIVO_VENCIDA, limiteValidadeISO, ofertaVencida } from "./validade-fila";
 import { PREFIXO_BUG } from "./bug-alerta";
@@ -815,6 +816,8 @@ function redeLiberada(jid: string): boolean {
   if (!dentroDaJanela(regras.horario_inicio, regras.horario_fim)) return false;
   // Fork: o Instagram tem limite proprio (menor)
   const instancia = (getDbGrupos().prepare("SELECT instancia FROM grupos_auto WHERE jid = ?").get(jid) as { instancia: string } | undefined)?.instancia || "";
+  // Fork: nao estoura a cota mensal da API do Buffer (o que sobra e dividido pelos dias do mes)
+  if (jid.startsWith(PREFIXO_BUFFER) && !cotaLiberaCanal(jid.slice(PREFIXO_BUFFER.length), instancia).ok) return false;
   const limite = limiteDoDiaDaRede(instancia, regras.limite_dia, lerRegrasInstagram());
   if (limite <= 0) return true;
   const hoje = (

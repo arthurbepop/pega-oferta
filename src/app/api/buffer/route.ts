@@ -8,6 +8,7 @@ import {
   removerContaBuffer,
   renomearContaBuffer,
   salvarContaBuffer,
+  situacaoCotaDaConta,
   type CanalBuffer,
 } from "@/lib/buffer";
 import { lerRegrasRedes } from "@/lib/regras-redes";
@@ -118,6 +119,7 @@ export async function GET(req: Request) {
       criado_em: c.criado_em,
       canais: canais.filter((x) => x.conta_id === c.id).length,
       erro: erros[c.id] || "",
+      cota: situacaoCotaDaConta(c.id),
     })),
     canais,
     destinos: destinos(),

@@ -15,6 +15,7 @@ import { escolhaDaOferta } from "./parser";
 import { condicoesDaOferta, linhaChegarNoValor, precoPorUnidade } from "./oferta-extras";
 import { precoNoPix } from "./preco";
 import { fotoComMarca } from "./marca-dagua";
+import { custoDoPost, lerCabecalhoRateLimit, registrarLeitura, situacaoCota, type CotaConta, type SituacaoCota } from "./buffer-cota";
 
 const API = "https://api.buffer.com";
 const UPLOADS = "https://uploads.buffer.com/uploads";
@@ -105,6 +106,64 @@ export function mascararChave(chave: string): string {
   return chave ? `••••${chave.slice(-4)}` : "";
 }
 
+/** Fork: o que sobra da cota da API em cada conta, lido do cabecalho RateLimit de cada resposta. */
+const CFG_COTA = "buffer_cota";
+
+function diaLocal(agora = new Date()): string {
+  return agora.toLocaleDateString("sv-SE");
+}
+
+function lerCotas(): Record<string, CotaConta> {
+  try {
+    return JSON.parse(lerCfg(CFG_COTA) || "{}") as Record<string, CotaConta>;
+  } catch {
+    return {};
+  }
+}
+
+function anotarCota(chave: string, cabecalho: string | null, politica: string | null) {
+  try {
+    const janelas = lerCabecalhoRateLimit(cabecalho, politica);
+    if (!janelas.length) return;
+    const conta = contasBuffer().find((c) => c.chave === chave);
+    if (!conta) return;
+    const cotas = lerCotas();
+    const agora = new Date();
+    const nova = registrarLeitura(cotas[conta.id] || null, janelas, agora, diaLocal(agora));
+    if (!nova) return;
+    cotas[conta.id] = nova;
+    gravarCfg(CFG_COTA, JSON.stringify(cotas));
+  } catch {
+    // A cota e um extra: se nao der para anotar, o post segue
+  }
+}
+
+/** Situacao da cota de uma conta (para a tela): um pedido de custo. */
+export function situacaoCotaDaConta(contaId: string): SituacaoCota {
+  const agora = new Date();
+  return situacaoCota(lerCotas()[contaId] || null, 1, agora, diaLocal(agora));
+}
+
+/** Conta dona do canal sem ir ao Buffer: com uma conta so, e ela; senao, a da ultima lista de canais. */
+function contaDoCanalSemPedido(canalId: string): ContaBuffer | undefined {
+  const contas = contasBuffer();
+  if (contas.length === 1) return contas[0];
+  const canal = cacheCanais?.canais.find((c) => c.id === canalId);
+  return canal ? contas.find((c) => c.id === canal.conta_id) : undefined;
+}
+
+/**
+ * Fork: o automatico pode postar neste canal sem estourar a cota do Buffer? Divide o que sobra
+ * do mes pelos dias que faltam (ver lib/buffer-cota). Sem leitura ainda, libera.
+ */
+export function cotaLiberaCanal(canalId: string, rede: string): SituacaoCota {
+  const conta = contaDoCanalSemPedido(canalId);
+  if (!conta) return { ok: true, motivo: "" };
+  const agora = new Date();
+  const custo = custoDoPost(rede, rede === "instagram" && lerRegrasInstagram().story);
+  return situacaoCota(lerCotas()[conta.id] || null, custo, agora, diaLocal(agora));
+}
+
 async function graphql<T>(chave: string, query: string, variables: Record<string, unknown> = {}): Promise<T> {
   if (!chave) throw new Error("Conecte uma conta do Buffer em Outras Redes.");
   const res = await fetch(API, {
@@ -113,6 +172,7 @@ async function graphql<T>(chave: string, query: string, variables: Record<string
     body: JSON.stringify({ query, variables }),
     signal: AbortSignal.timeout(20_000),
   });
+  anotarCota(chave, res.headers.get("RateLimit"), res.headers.get("RateLimit-Policy"));
   if (res.status === 401 || res.status === 403) throw new Error("O Buffer recusou a chave. Confira ou gere outra em Buffer → API.");
   if (res.status === 429) throw new Error("Limite de pedidos do Buffer atingido. Tente mais tarde.");
   const corpo = (await res.json().catch(() => null)) as { data?: T; errors?: Array<{ message?: string; extensions?: { code?: string } }> } | null;
@@ -224,6 +284,9 @@ export async function canaisBuffer(forcar = false): Promise<CanalBuffer[]> {
 
 /** Conta do Buffer dona do canal. Se o canal e novo, atualiza a lista uma vez antes de desistir. */
 async function contaDoCanal(canalId: string): Promise<ContaBuffer> {
+  // Fork: com uma conta so, nao gasta pedido da cota listando canais a cada post
+  const unica = contasBuffer();
+  if (unica.length === 1) return unica[0];
   let canal = (await canaisBuffer()).find((c) => c.id === canalId);
   if (!canal) canal = (await canaisBuffer(true)).find((c) => c.id === canalId);
   const conta = canal && contasBuffer().find((c) => c.id === canal.conta_id);

@@ -50,6 +50,8 @@ export interface Conta {
   criado_em: string;
   canais: number;
   erro: string;
+  /** Fork: cota da API do Buffer (o que sobra no mes e a parte de hoje). Sem leitura ainda, vem sem hoje/mes. */
+  cota?: { ok: boolean; motivo: string; hoje?: { usado: number; orcamento: number }; mes?: { sobra: number; dias_para_zerar: number } };
 }
 
 export interface Exemplo {

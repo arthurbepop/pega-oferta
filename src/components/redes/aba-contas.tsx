@@ -127,6 +127,12 @@ export function AbaContas({ estado, acao, ocupado }: { estado: Estado; acao: Aca
                             </>
                           )}
                         </span>
+                        {!c.erro && c.cota?.mes && (
+                          <span className={`block text-xs ${c.cota.ok ? "text-tinta-3" : "text-erro"}`}>
+                            {`Cota da API: sobram ${c.cota.mes.sobra} pedidos no mês (zera em ${c.cota.mes.dias_para_zerar} dia(s)) · hoje ${c.cota.hoje?.usado ?? 0} de ${c.cota.hoje?.orcamento ?? 0}`}
+                            {!c.cota.ok && ` · ${c.cota.motivo}`}
+                          </span>
+                        )}
                       </>
                     )}
                   </span>
@@ -190,8 +196,9 @@ export function AbaContas({ estado, acao, ocupado }: { estado: Estado; acao: Aca
           canais de todas numa lista só.
         </p>
         <p className="text-xs text-tinta-3">
-          Cada conta tem os próprios limites do Buffer (cerca de 30 posts por dia em cada canal). A chave fica só no seu computador, e a tela mostra apenas o final
-          dela.
+          Cada conta tem a própria cota da API do Buffer: no grátis, 1.000 pedidos por canal a cada 30 dias (3.000 no máximo), e o conector do Claude gasta da
+          mesma cota. O pega divide o que sobra pelos dias do mês e segura o automático quando a parte do dia acaba. A chave fica só no seu computador, e a tela
+          mostra apenas o final dela.
         </p>
       </aside>
     </div>
