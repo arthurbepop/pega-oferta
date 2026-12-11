@@ -1,11 +1,15 @@
 /**
  * Outras redes pela API oficial do Buffer (https://developers.buffer.com).
- * Instagram vira story com a arte do pega; X, Threads, Bluesky, Mastodon, Facebook e LinkedIn
+ * Instagram vira post no feed (arte do dois pila) e story; X, Threads, Bluesky, Mastodon, Facebook e LinkedIn
  * viram post com texto, link e foto. Cada canal do Buffer e um destino da esteira: "buffer:<id>".
  */
 import { getDb, type Oferta } from "./db";
 import { gerarArteStory } from "./arte-story";
-import { textoParaRede, threadThreads, threadX, TOPICO_THREADS } from "./texto-redes";
+import { legendaInstagram, textoParaRede, threadThreads, threadX, TOPICO_THREADS, type OfertaTexto } from "./texto-redes";
+import { gerarArteFeedInstagram } from "./arte-achado";
+import { descontoDoAchado } from "./achado-criterio";
+import { contextoDaNota } from "./contexto-nota";
+import { lerRegrasInstagram } from "./regras-instagram";
 import { seloLojaOficial } from "./ganchos";
 import { escolhaDaOferta } from "./parser";
 import { condicoesDaOferta, linhaChegarNoValor, precoPorUnidade } from "./oferta-extras";
@@ -23,7 +27,7 @@ export const PREFIXO_BUFFER = "buffer:";
 
 /** Redes que o pega publica pelo Buffer. As outras (TikTok, YouTube, Pinterest...) pedem video ou outro formato. */
 export const REDES_BUFFER: Record<string, string> = {
-  instagram: "Instagram (story)",
+  instagram: "Instagram (feed e story)",
   twitter: "X",
   threads: "Threads",
   bluesky: "Bluesky",
@@ -269,6 +273,74 @@ const CRIAR_POST = `mutation($input: CreatePostInput!) {
   }
 }`;
 
+/** Desconto que a arte mostra: o real (historico de 90 dias) quando ha, senao o da loja. 0 se maquiado. */
+function descontoDaArte(oferta: Oferta): number {
+  try {
+    return descontoDoAchado(oferta, contextoDaNota(oferta as Parameters<typeof contextoDaNota>[0]).historico);
+  } catch {
+    return descontoDoAchado(oferta, null);
+  }
+}
+
+/** Cria um post e diz se deu certo (sem lancar erro). */
+async function criarPost(conta: ContaBuffer, input: Record<string, unknown>, onde: string): Promise<{ ok: boolean; detalhe: string }> {
+  try {
+    const d = await graphql<ResultadoPost>(conta.chave, CRIAR_POST, { input });
+    const p = d.createPost?.post;
+    if (!p) return { ok: false, detalhe: d.createPost?.message || `O Buffer não aceitou o ${onde}.` };
+    if (p.status === "error") return { ok: false, detalhe: `O Buffer aceitou, mas o Instagram recusou o ${onde}.` };
+    return { ok: true, detalhe: "" };
+  } catch (e) {
+    return { ok: false, detalhe: e instanceof Error ? e.message : `Falha no ${onde}.` };
+  }
+}
+
+/**
+ * Fork: no Instagram, cada oferta sai num post do feed (arte do dois pila em 4:5, legenda com
+ * "link na bio") e no story (arte do modelo de Conexoes). Se um dos dois falhar, o outro segue.
+ * Quais ofertas chegam aqui (so as melhores, poucas por dia) fica em lib/instagram-criterio.
+ */
+async function publicarNoInstagram(
+  conta: ContaBuffer,
+  base: Record<string, unknown>,
+  oferta: Oferta,
+  comGancho: OfertaTexto
+): Promise<{ ok: boolean; detalhe: string }> {
+  const ig = lerRegrasInstagram();
+  let feed: { ok: boolean; detalhe: string };
+  try {
+    const arte = await gerarArteFeedInstagram(oferta, descontoDaArte(oferta));
+    const id = await subirImagem(conta, arte);
+    feed = await criarPost(
+      conta,
+      { ...base, text: legendaInstagram(comGancho), assets: [{ image: { id } }], metadata: { instagram: { type: "post", shouldShareToFeed: true } } },
+      "post do feed"
+    );
+  } catch (e) {
+    // Sem foto do produto nao ha arte do feed: fica so o story
+    feed = { ok: false, detalhe: e instanceof Error ? e.message : "Falha na arte do feed." };
+  }
+  let story = { ok: false, detalhe: "" };
+  if (ig.story) {
+    try {
+      // Story: o texto nao aparece, vai so para o historico do Buffer
+      const arte = await gerarArteStory(oferta);
+      const id = await subirImagem(conta, arte);
+      story = await criarPost(
+        conta,
+        { ...base, text: oferta.titulo.slice(0, 200), assets: [{ image: { id } }], metadata: { instagram: { type: "story", shouldShareToFeed: false } } },
+        "story"
+      );
+    } catch (e) {
+      story = { ok: false, detalhe: e instanceof Error ? e.message : "Falha na arte do story." };
+    }
+  }
+  if (feed.ok && (!ig.story || story.ok)) return { ok: true, detalhe: `Publicado pelo Buffer (Instagram: ${ig.story ? "feed e story" : "feed"}).` };
+  if (feed.ok) return { ok: true, detalhe: `Publicado pelo Buffer (Instagram: feed; o story falhou: ${story.detalhe})` };
+  if (story.ok) return { ok: true, detalhe: `Publicado pelo Buffer (Instagram: só o story; o feed falhou: ${feed.detalhe})` };
+  return { ok: false, detalhe: feed.detalhe || story.detalhe || "O Instagram não aceitou o post." };
+}
+
 /** Publica a oferta agora no canal do Buffer. A rede vem da esteira (salva quando o canal foi ligado). */
 export async function publicarOfertaNoBuffer(
   canalId: string,
@@ -283,27 +355,23 @@ export async function publicarOfertaNoBuffer(
     const conta = await contaDoCanal(canalId);
 
     const input: Record<string, unknown> = { channelId: canalId, schedulingType: "automatic", mode: "shareNow" };
+    // Fork: gancho + linhas extras (preco por unidade, pra chegar no valor, loja oficial)
+    const condicoes = condicoesDaOferta(oferta.texto_original, oferta.cupom, precoNoPix(oferta.texto_original, oferta.preco));
+    // Mesmo gancho dos grupos (mesma escolha) e o titulo limpo (sem emoji colado da fonte)
+    const escolha = escolhaDaOferta(oferta);
+    const comGancho = {
+      ...oferta,
+      titulo: escolha.tituloLimpo,
+      gancho: ganchoForcado || escolha.gancho,
+      extras: {
+        unidade: precoPorUnidade(oferta.titulo, oferta.preco),
+        condicoes: linhaChegarNoValor(condicoes),
+        selo: seloLojaOficial(oferta.texto_original),
+      },
+    };
     if (rede === "instagram") {
-      // Story: o texto nao aparece, vai so para o historico do Buffer
-      const arte = await gerarArteStory(oferta);
-      input.text = oferta.titulo.slice(0, 200);
-      input.assets = [{ image: { id: await subirImagem(conta, arte) } }];
-      input.metadata = { instagram: { type: "story", shouldShareToFeed: false } };
+      return await publicarNoInstagram(conta, input, oferta, comGancho);
     } else {
-      // Fork: gancho + linhas extras (preco por unidade, pra chegar no valor, loja oficial)
-      const condicoes = condicoesDaOferta(oferta.texto_original, oferta.cupom, precoNoPix(oferta.texto_original, oferta.preco));
-      // Mesmo gancho dos grupos (mesma escolha) e o titulo limpo (sem emoji colado da fonte)
-      const escolha = escolhaDaOferta(oferta);
-      const comGancho = {
-        ...oferta,
-        titulo: escolha.tituloLimpo,
-        gancho: ganchoForcado || escolha.gancho,
-        extras: {
-          unidade: precoPorUnidade(oferta.titulo, oferta.preco),
-          condicoes: linhaChegarNoValor(condicoes),
-          selo: seloLojaOficial(oferta.texto_original),
-        },
-      };
       input.text = textoParaRede(rede, comGancho, mensagem);
       if (/^https:\/\//i.test(oferta.imagem_url || "")) {
         // Fork: foto com a marca d'agua do dois pila; se nao der, a URL original

@@ -10,6 +10,8 @@ import { motivoDesconfianca } from "./confianca";
 import { comentarioDaOferta } from "./comentario";
 import { conferenciaLigada, conferirPrecoNaLoja } from "./conferir-preco";
 import { lerRegrasRedes, type RegrasRedes } from "./regras-redes";
+import { lerRegrasInstagram } from "./regras-instagram";
+import { limiteDoDiaDaRede, motivoForaDoInstagram } from "./instagram-criterio";
 import { motivoAcessorio, pesoNaFila } from "./prioridade-nicho";
 import { MOTIVO_VENCIDA, limiteValidadeISO, ofertaVencida } from "./validade-fila";
 import { PREFIXO_BUG } from "./bug-alerta";
@@ -498,6 +500,11 @@ export function motivoDescarte(g: GrupoAuto, o: OfertaTriagem, regras?: RegrasRe
     const { nota } = notaOferta({ ...o, loja }, contexto);
     if (nota < regras.nota_min) return `Nota ${nota} (mínimo ${regras.nota_min})`;
   }
+  // Fork: o Instagram leva so as melhores (nota propria, mais alta)
+  if (ehDestinoRede(g.jid) && g.instancia === "instagram") {
+    const fora = motivoForaDoInstagram(notaOferta({ ...o, loja }, contexto).nota, lerRegrasInstagram());
+    if (fora) return fora;
+  }
   return null;
 }
 
@@ -806,13 +813,16 @@ function melhoresDaFila(jid: string, desde: string, quantidade: number): string[
 function redeLiberada(jid: string): boolean {
   const regras = lerRegrasRedes();
   if (!dentroDaJanela(regras.horario_inicio, regras.horario_fim)) return false;
-  if (regras.limite_dia <= 0) return true;
+  // Fork: o Instagram tem limite proprio (menor)
+  const instancia = (getDbGrupos().prepare("SELECT instancia FROM grupos_auto WHERE jid = ?").get(jid) as { instancia: string } | undefined)?.instancia || "";
+  const limite = limiteDoDiaDaRede(instancia, regras.limite_dia, lerRegrasInstagram());
+  if (limite <= 0) return true;
   const hoje = (
     getDbGrupos()
       .prepare("SELECT COUNT(*) AS n FROM envios WHERE destino = ? AND status IN ('enviado', 'simulado') AND criado_em >= ?")
       .get(jid, inicioDoDiaISO()) as { n: number }
   ).n;
-  return hoje < regras.limite_dia;
+  return hoje < limite;
 }
 
 /**

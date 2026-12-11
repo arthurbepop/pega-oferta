@@ -172,3 +172,15 @@ export function textoParaRede(rede: string, oferta: OfertaTexto, mensagem: strin
   const texto = semMarcacao(mensagem);
   return [...texto].length <= limite ? texto : textoCurto(oferta, limite, oferta.url_afiliado.length);
 }
+
+/** Fork: hashtags do Instagram (poucas e do tema; o Instagram recomenda de 3 a 5). */
+export const HASHTAGS_INSTAGRAM = "#promoção #ofertas #achadinhos #descontos #doispila";
+
+/**
+ * Fork: legenda do post do feed no Instagram. Link na legenda nao e clicavel, entao o post manda
+ * para o link da bio (o grupo do WhatsApp), onde sai o link de cada oferta.
+ */
+export function legendaInstagram(oferta: OfertaTexto): string {
+  const corpo = textoCurto({ ...oferta, url_afiliado: "" }, 1800, 0, false, true).replace(/\n(👉|🛒) $/, "");
+  return `${corpo}\n\n🔗 o link tá no grupo do whats, link na bio\n\n${HASHTAGS_INSTAGRAM}`;
+}

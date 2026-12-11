@@ -120,13 +120,28 @@ function tituloDaArte(t: string): string {
   return `${corte.slice(0, Math.max(40, corte.lastIndexOf(" "))).replace(/[\s,.;:-]+$/, "")}…`;
 }
 
+/** Variacao da arte: com ou sem o sticker "achadão" e o texto do rodape. */
+export interface EstiloArteAchado {
+  /** false = sem o sticker "achadão" no topo (oferta boa, mas nao absurda). */
+  sticker?: boolean;
+  /** Rodape no lugar do convite com link (ex.: no Instagram, "link na bio"). */
+  rodape?: { linha: string; destaque: string };
+}
+
 /** Gera a arte em JPEG. `convite`: link do grupo (ex.: bit.ly/doispila-whats). `desconto`: o desconto que vale. */
-export async function gerarArteAchado(oferta: DadosArteAchado, convite: string, desconto: number, fotoBaixada?: Buffer): Promise<Buffer> {
+export async function gerarArteAchado(
+  oferta: DadosArteAchado,
+  convite: string,
+  desconto: number,
+  fotoBaixada?: Buffer,
+  estilo: EstiloArteAchado = {}
+): Promise<Buffer> {
   const foto = await fotoPronta(oferta.imagem_url, fotoBaixada);
   // Sem a foto do produto a arte nao vende: quem chama manda a oferta normal
   if (!foto) throw new Error("sem foto do produto");
   const logo = avatarDaMarca();
-  const achadao = stickerDaMarca("achadao");
+  const comSticker = estilo.sticker !== false;
+  const achadao = comSticker ? stickerDaMarca("achadao") : "";
   const antigo = oferta.preco_antigo && oferta.preco_antigo > oferta.preco ? oferta.preco_antigo : null;
   const loja = LOJAS[oferta.loja] || oferta.loja || "";
   const linkConvite = conviteLegivel(convite);
@@ -153,7 +168,7 @@ export async function gerarArteAchado(oferta: DadosArteAchado, convite: string, 
           {logo ? <img src={logo} width={84} height={84} style={{ borderRadius: 42, border: borda }} alt="" /> : null}
           <div style={{ marginLeft: 20, fontSize: 52, fontWeight: 800, letterSpacing: -2.4 }}>dois pila</div>
         </div>
-        {achadao ? (
+        {!comSticker ? null : achadao ? (
           <img src={achadao} width={300} height={217} style={{ marginTop: -24, marginRight: -18 }} alt="" />
         ) : (
           <div
@@ -268,9 +283,9 @@ export async function gerarArteAchado(oferta: DadosArteAchado, convite: string, 
         }}
       >
         <div style={{ display: "flex", flexDirection: "column" }}>
-          <div style={{ fontSize: 30, fontWeight: 500, opacity: 0.9 }}>link no grupo, entra aqui:</div>
-          <div style={{ fontFamily: "Mono", fontWeight: 800, fontSize: linkConvite.length > 28 ? 34 : 46, marginTop: 6 }}>
-            {linkConvite || "dois pila"}
+          <div style={{ fontSize: 30, fontWeight: 500, opacity: 0.9 }}>{estilo.rodape?.linha || "link no grupo, entra aqui:"}</div>
+          <div style={{ fontFamily: "Mono", fontWeight: 800, fontSize: (estilo.rodape?.destaque || linkConvite).length > 28 ? 34 : 46, marginTop: 6 }}>
+            {estilo.rodape?.destaque || linkConvite || "dois pila"}
           </div>
         </div>
         <div style={{ fontSize: 30, fontWeight: 500, textAlign: "right", opacity: 0.9, width: 260 }}>cada pila conferido</div>
@@ -280,4 +295,15 @@ export async function gerarArteAchado(oferta: DadosArteAchado, convite: string, 
 
   const png = Buffer.from(await new ImageResponse(arte, { width: 1080, height: 1350, fonts: fontesDaMarca() }).arrayBuffer());
   return sharp(png).flatten({ background: C.papel }).jpeg({ quality: 92, chromaSubsampling: "4:4:4" }).toBuffer();
+}
+
+/**
+ * Fork: arte do post do feed do Instagram (mesmo visual, 4:5). O sticker "achadão" so aparece
+ * quando o desconto e de achado (60% ou mais); o rodape manda para o link da bio.
+ */
+export function gerarArteFeedInstagram(oferta: DadosArteAchado, desconto: number, fotoBaixada?: Buffer): Promise<Buffer> {
+  return gerarArteAchado(oferta, "", desconto, fotoBaixada, {
+    sticker: desconto >= 60,
+    rodape: { linha: "o link tá no grupo do whats", destaque: "link na bio" },
+  });
 }
