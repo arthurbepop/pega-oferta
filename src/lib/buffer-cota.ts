@@ -134,7 +134,7 @@ export function situacaoCota(cota: CotaConta | null, custo: number, agora: Date,
   return { ok: true, motivo: "", ...info };
 }
 
-/** Pedidos que um post gasta na rede: no Instagram sao dois (feed e story). */
+/** Pedidos que um post gasta na rede: no Instagram, conta dois (story e, nas bombas, o feed). */
 export function custoDoPost(rede: string, comStory: boolean): number {
   return rede === "instagram" && comStory ? 2 : 1;
 }

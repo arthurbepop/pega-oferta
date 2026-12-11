@@ -1,20 +1,23 @@
 /**
- * Fork: o Instagram do dois pila leva so as melhores ofertas do dia. Cada oferta sai num post do
- * feed com a arte da marca (4:5) e no story. Limite por dia e nota minima proprios, mais apertados
- * que os das outras redes: no Instagram, poucas e boas rendem mais que muitas.
+ * Fork: regras do Instagram do dois pila. O story sai no mesmo ritmo do X (toda oferta que a
+ * esteira manda, dentro do limite geral das redes). O post do feed, com a arte da marca (4:5),
+ * fica so para as bombas (nota 80 ou mais, o mesmo "bombas" das Regras das redes), poucas por dia.
  * Puro, sem banco: testado em tests/instagram.test.mjs.
  */
 
 export interface RegrasInstagram {
-  /** Posts por dia no Instagram (feed + story contam como 1). */
+  /** Posts no feed por dia (so bombas). O story nao conta aqui: segue o limite geral das redes. */
   limite_dia: number;
-  /** Nota minima da oferta (0 a 100; "boas" = 60, "bombas" = 80). */
+  /** Nota minima para ir ao feed (0 a 100; "bombas" = 80). */
   nota_min: number;
-  /** Tambem posta o story junto com o feed. */
+  /** Posta o story de toda oferta que chega ao Instagram. */
   story: boolean;
 }
 
-export const INSTAGRAM_PADRAO: RegrasInstagram = { limite_dia: 4, nota_min: 75, story: true };
+/** Nota das "bombas" nas Regras das redes (lib/regras-redes, NOTA_DO_NIVEL.bombas). */
+export const NOTA_BOMBA = 80;
+
+export const INSTAGRAM_PADRAO: RegrasInstagram = { limite_dia: 4, nota_min: NOTA_BOMBA, story: true };
 
 export function validarRegrasInstagram(bruto: unknown): RegrasInstagram {
   const b = (bruto && typeof bruto === "object" ? bruto : {}) as Partial<Record<keyof RegrasInstagram, unknown>>;
@@ -29,13 +32,25 @@ export function validarRegrasInstagram(bruto: unknown): RegrasInstagram {
   };
 }
 
-/** Limite do dia de um canal das redes: no Instagram, o menor entre o geral e o do Instagram. */
+/**
+ * Limite do dia de um canal das redes. Com o story ligado, o Instagram segue o limite geral (como
+ * o X). Sem story, so sai feed, entao vale o limite do feed.
+ */
 export function limiteDoDiaDaRede(instancia: string, limiteGeral: number, ig: RegrasInstagram): number {
-  if (instancia !== "instagram") return limiteGeral;
+  if (instancia !== "instagram" || ig.story) return limiteGeral;
   return limiteGeral > 0 ? Math.min(limiteGeral, ig.limite_dia) : ig.limite_dia;
 }
 
-/** null = a oferta serve para o Instagram. Texto = motivo do descarte. */
+/** A oferta vai tambem para o feed? So bomba, e enquanto houver vaga no feed do dia. */
+export function vaiProFeed(nota: number, feedHoje: number, ig: RegrasInstagram): boolean {
+  return nota >= ig.nota_min && feedHoje < ig.limite_dia;
+}
+
+/**
+ * null = a oferta serve para o Instagram. Com story, toda oferta serve (o feed decide na hora).
+ * Sem story, so as bombas.
+ */
 export function motivoForaDoInstagram(nota: number, ig: RegrasInstagram): string | null {
-  return nota < ig.nota_min ? `Instagram leva só as melhores: nota ${nota} (mínimo ${ig.nota_min})` : null;
+  if (ig.story) return null;
+  return nota < ig.nota_min ? `Instagram sem story leva só bombas: nota ${nota} (mínimo ${ig.nota_min})` : null;
 }

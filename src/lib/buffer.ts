@@ -11,6 +11,9 @@ import { APRESENTACAO_THREADS, LEGENDA_APRESENTACAO_INSTAGRAM, LIMITE_TEXTO, pre
 import { descontoDoAchado } from "./achado-criterio";
 import { contextoDaNota } from "./contexto-nota";
 import { lerRegrasInstagram } from "./regras-instagram";
+import { vaiProFeed } from "./instagram-criterio";
+import { notaOferta } from "./nota-oferta";
+import { detectarLoja } from "./afiliado";
 import { seloLojaOficial } from "./ganchos";
 import { escolhaDaOferta } from "./parser";
 import { condicoesDaOferta, linhaChegarNoValor, precoPorUnidade } from "./oferta-extras";
@@ -29,7 +32,7 @@ export const PREFIXO_BUFFER = "buffer:";
 
 /** Redes que o pega publica pelo Buffer. As outras (TikTok, YouTube, Pinterest...) pedem video ou outro formato. */
 export const REDES_BUFFER: Record<string, string> = {
-  instagram: "Instagram (feed e story)",
+  instagram: "Instagram (story e feed das bombas)",
   twitter: "X",
   threads: "Threads",
   bluesky: "Bluesky",
@@ -371,10 +374,46 @@ async function criarPost(conta: ContaBuffer, input: Record<string, unknown>, ond
   }
 }
 
+/** Fork: posts no feed do Instagram hoje, por canal (o story nao conta). */
+const CFG_FEED_HOJE = "instagram_feed_hoje";
+
+function feedHoje(canalId: string): number {
+  try {
+    const d = JSON.parse(lerCfg(CFG_FEED_HOJE) || "{}") as { dia?: string; n?: Record<string, number> };
+    return d.dia === diaLocal() ? d.n?.[canalId] || 0 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function contarFeed(canalId: string) {
+  let d: { dia?: string; n?: Record<string, number> } = {};
+  try {
+    d = JSON.parse(lerCfg(CFG_FEED_HOJE) || "{}");
+  } catch {
+    d = {};
+  }
+  const hoje = diaLocal();
+  const n = d.dia === hoje ? d.n || {} : {};
+  n[canalId] = (n[canalId] || 0) + 1;
+  gravarCfg(CFG_FEED_HOJE, JSON.stringify({ dia: hoje, n }));
+}
+
+/** Nota da oferta (a mesma da esteira); 0 se nao der para calcular. */
+function notaDaOferta(oferta: Oferta): number {
+  try {
+    // Mesma conta da esteira (lib/grupos, motivoDescarte): loja pelo link de afiliado
+    const o = oferta as Parameters<typeof contextoDaNota>[0];
+    return notaOferta({ ...oferta, loja: detectarLoja(oferta.url_afiliado || "") } as Parameters<typeof notaOferta>[0], contextoDaNota(o)).nota;
+  } catch {
+    return 0;
+  }
+}
+
 /**
- * Fork: no Instagram, cada oferta sai num post do feed (arte do dois pila em 4:5, legenda com
- * "link na bio") e no story (arte do modelo de Conexoes). Se um dos dois falhar, o outro segue.
- * Quais ofertas chegam aqui (so as melhores, poucas por dia) fica em lib/instagram-criterio.
+ * Fork: no Instagram, toda oferta que chega sai no story (mesmo ritmo do X). As bombas (nota 80+)
+ * tambem vao para o feed com a arte do dois pila (4:5) e legenda com "link na bio", poucas por dia.
+ * Se um dos dois falhar, o outro segue. A regra fica em lib/instagram-criterio.
  */
 async function publicarNoInstagram(
   conta: ContaBuffer,
@@ -383,20 +422,25 @@ async function publicarNoInstagram(
   comGancho: OfertaTexto
 ): Promise<{ ok: boolean; detalhe: string }> {
   const ig = lerRegrasInstagram();
-  let feed: { ok: boolean; detalhe: string };
-  try {
-    const arte = await gerarArteFeedInstagram(oferta, descontoDaArte(oferta));
-    const id = await subirImagem(conta, arte);
-    feed = await criarPost(
-      conta,
-      { ...base, text: legendaInstagram(comGancho), assets: [{ image: { id } }], metadata: { instagram: { type: "post", shouldShareToFeed: true } } },
-      "post do feed"
-    );
-  } catch (e) {
-    // Sem foto do produto nao ha arte do feed: fica so o story
-    feed = { ok: false, detalhe: e instanceof Error ? e.message : "Falha na arte do feed." };
+  const canalId = String(base.channelId || "");
+  const comFeed = vaiProFeed(notaDaOferta(oferta), feedHoje(canalId), ig);
+  let feed: { ok: boolean; detalhe: string } | null = null;
+  if (comFeed) {
+    try {
+      const arte = await gerarArteFeedInstagram(oferta, descontoDaArte(oferta));
+      const id = await subirImagem(conta, arte);
+      feed = await criarPost(
+        conta,
+        { ...base, text: legendaInstagram(comGancho), assets: [{ image: { id } }], metadata: { instagram: { type: "post", shouldShareToFeed: true } } },
+        "post do feed"
+      );
+    } catch (e) {
+      // Sem foto do produto nao ha arte do feed: fica so o story
+      feed = { ok: false, detalhe: e instanceof Error ? e.message : "Falha na arte do feed." };
+    }
+    if (feed.ok) contarFeed(canalId);
   }
-  let story = { ok: false, detalhe: "" };
+  let story: { ok: boolean; detalhe: string } | null = null;
   if (ig.story) {
     try {
       // Story: o texto nao aparece, vai so para o historico do Buffer
@@ -411,10 +455,11 @@ async function publicarNoInstagram(
       story = { ok: false, detalhe: e instanceof Error ? e.message : "Falha na arte do story." };
     }
   }
-  if (feed.ok && (!ig.story || story.ok)) return { ok: true, detalhe: `Publicado pelo Buffer (Instagram: ${ig.story ? "feed e story" : "feed"}).` };
-  if (feed.ok) return { ok: true, detalhe: `Publicado pelo Buffer (Instagram: feed; o story falhou: ${story.detalhe})` };
-  if (story.ok) return { ok: true, detalhe: `Publicado pelo Buffer (Instagram: só o story; o feed falhou: ${feed.detalhe})` };
-  return { ok: false, detalhe: feed.detalhe || story.detalhe || "O Instagram não aceitou o post." };
+  if (!feed && !story) return { ok: false, detalhe: "Instagram sem story e a oferta não é bomba para o feed." };
+  if (feed?.ok && story?.ok) return { ok: true, detalhe: "Publicado pelo Buffer (Instagram: story e feed, é bomba)." };
+  if (story?.ok) return { ok: true, detalhe: feed ? `Publicado pelo Buffer (Instagram: story; o feed falhou: ${feed.detalhe})` : "Publicado pelo Buffer (Instagram: story)." };
+  if (feed?.ok) return { ok: true, detalhe: story ? `Publicado pelo Buffer (Instagram: feed; o story falhou: ${story.detalhe})` : "Publicado pelo Buffer (Instagram: feed)." };
+  return { ok: false, detalhe: story?.detalhe || feed?.detalhe || "O Instagram não aceitou o post." };
 }
 
 /** Publica a oferta agora no canal do Buffer. A rede vem da esteira (salva quando o canal foi ligado). */

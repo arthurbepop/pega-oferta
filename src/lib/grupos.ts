@@ -501,7 +501,7 @@ export function motivoDescarte(g: GrupoAuto, o: OfertaTriagem, regras?: RegrasRe
     const { nota } = notaOferta({ ...o, loja }, contexto);
     if (nota < regras.nota_min) return `Nota ${nota} (mínimo ${regras.nota_min})`;
   }
-  // Fork: o Instagram leva so as melhores (nota propria, mais alta)
+  // Fork: Instagram sem story leva so bombas (com story, toda oferta serve; o feed decide na hora)
   if (ehDestinoRede(g.jid) && g.instancia === "instagram") {
     const fora = motivoForaDoInstagram(notaOferta({ ...o, loja }, contexto).nota, lerRegrasInstagram());
     if (fora) return fora;
