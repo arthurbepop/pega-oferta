@@ -777,23 +777,27 @@ async function enviarUma(
  * Sai a melhor nota da fila, nao a mais nova (empate: a mais nova). Vale para todos os destinos:
  * a nota considera desconto real (historico de precos) e comissao estimada (lib/contexto-nota).
  * Fork (09/12/2026): na escolha, hardware de peso ganha pontos e acessorio perde (lib/prioridade-nicho).
+ * Fork (10/12/2026): oferta vinda do La Promotion fura a fila e sai antes das outras.
  */
 function melhoresDaFila(jid: string, desde: string, quantidade: number): string[] {
   const fila = getDbGrupos()
     .prepare(
-      `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.desconto_pct, o.cupom, o.imagem_url, o.criado_em, o.hash_dedup, o.nichos
+      `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.desconto_pct, o.cupom, o.imagem_url, o.criado_em, o.hash_dedup, o.nichos, o.origem_label
        FROM grupo_esteira x JOIN ofertas o ON o.id = x.oferta_id
        WHERE x.jid = ? AND x.status = 'fila' AND o.status != 'descartada' AND o.criado_em >= ?
        ORDER BY o.criado_em DESC LIMIT 300`
     )
-    .all(jid, desde) as unknown as Array<DadosNota & { id: string; criado_em: string; hash_dedup: string; nichos: string | null }>;
+    .all(jid, desde) as unknown as Array<
+    DadosNota & { id: string; criado_em: string; hash_dedup: string; nichos: string | null; origem_label: string | null }
+  >;
   return fila
     .map((o) => ({
       id: o.id,
       nota: notaOferta(o, contextoDaNota(o)).nota + pesoNaFila({ titulo: o.titulo, nichos: o.nichos }),
       criado_em: o.criado_em,
+      prioridade: /la promotion/i.test(o.origem_label || "") ? 1 : 0,
     }))
-    .sort((a, b) => b.nota - a.nota || b.criado_em.localeCompare(a.criado_em))
+    .sort((a, b) => b.prioridade - a.prioridade || b.nota - a.nota || b.criado_em.localeCompare(a.criado_em))
     .slice(0, quantidade)
     .map((o) => o.id);
 }

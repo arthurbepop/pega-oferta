@@ -119,6 +119,19 @@ const AJUSTES: Array<{ chave: string; aplicar: () => void }> = [
       }
     },
   },
+  {
+    // 10/12/2026: o grupo de ofertas do WhatsApp ficou em modo manual e parou de postar as 20:39;
+    // volta para automatico. O Telegram acumulava fila a noite: intervalo cai de 10 para 5 min.
+    chave: "whatsapp_auto_telegram_5min_2026_12_10",
+    aplicar: () => {
+      const db = getDb();
+      db.prepare(
+        `UPDATE grupos_auto SET modo = 'auto'
+         WHERE jid LIKE '%@g.us' AND (',' || nichos || ',') LIKE '%,monitores,%' AND modo = 'manual'`
+      ).run();
+      db.prepare("UPDATE grupos_auto SET intervalo_envio_min = 5 WHERE jid LIKE 'telegram:%' AND intervalo_envio_min > 5").run();
+    },
+  },
 ];
 
 export function aplicarAjustesUnicos(): string[] {
