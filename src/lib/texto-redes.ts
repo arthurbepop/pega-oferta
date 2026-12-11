@@ -71,22 +71,28 @@ export function pesoX(texto: string): number {
   return total;
 }
 
-/** Titulo em negrito que cabe em `espaco` (contando como a rede conta), com "…" se cortar. */
-function tituloNegrito(titulo: string, espaco: number, medir: (t: string) => number): string {
-  const inteiro = negrito(titulo);
+/**
+ * Titulo que cabe em `espaco` (contando como a rede conta), com "…" se cortar.
+ * `formatar` = negrito nas redes que usam; no X sai em texto normal.
+ */
+function tituloQueCabe(titulo: string, espaco: number, medir: (t: string) => number, formatar: (t: string) => string): string {
+  const inteiro = formatar(titulo);
   if (medir(inteiro) <= espaco) return inteiro;
   const letras = [...titulo];
   let fim = letras.length;
-  while (fim > 10 && medir(`${negrito(letras.slice(0, fim).join("").trim())}…`) > espaco) fim--;
-  return `${negrito(letras.slice(0, fim).join("").trim())}…`;
+  while (fim > 10 && medir(`${formatar(letras.slice(0, fim).join("").trim())}…`) > espaco) fim--;
+  return `${formatar(letras.slice(0, fim).join("").trim())}…`;
 }
 
 /** Texto curto para redes com limite apertado. tamanhoLink: quanto o link conta (no X, sempre 23). */
 /** Fork: menor espaco para o titulo antes de comecar a tirar as linhas extras. */
 const TITULO_MINIMO = 40;
 
-/** Linhas do post com gancho, depois do titulo. `nivel` 0 = tudo; cada nivel tira uma coisa. */
-function restoComGancho(oferta: OfertaTexto, nivel: number): string {
+/**
+ * Linhas do post com gancho, depois do titulo. `nivel` 0 = tudo; cada nivel tira uma coisa.
+ * `separar`: linha em branco entre o titulo e as infos (no X, onde o titulo nao vai em negrito).
+ */
+function restoComGancho(oferta: OfertaTexto, nivel: number, separar = false): string {
   const ex = oferta.extras ?? {};
   const desconto = oferta.desconto_pct ? ` (-${oferta.desconto_pct}%)` : "";
   const selo = nivel < 1 && ex.selo ? ex.selo : "";
@@ -97,23 +103,27 @@ function restoComGancho(oferta: OfertaTexto, nivel: number): string {
   // Com a linha de condicoes, o cupom ja aparece nela
   const cupom = oferta.cupom && !condicoes ? ` · cupom ${oferta.cupom}` : "";
   const linhas = [`${antigo}${reaisCurto(oferta.preco)}${desconto}${unidade}${cupom}`, condicoes, selo].filter(Boolean);
-  return `\n${linhas.join("\n")}\n👉 `;
+  return `${separar ? "\n\n" : "\n"}${linhas.join("\n")}\n👉 `;
 }
 
 export function textoCurto(oferta: OfertaTexto, limite: number, tamanhoLink: number, contaComoX = false): string {
   const cupom = oferta.cupom ? ` · cupom ${oferta.cupom}` : "";
   const desconto = oferta.desconto_pct ? ` (-${oferta.desconto_pct}%)` : "";
-  // Fork: com gancho, a voz do dois pila (gancho, produto em negrito, preco, link); sem ele, o formato original
+  // Fork: com gancho, a voz do dois pila (gancho, produto, preco, link); sem ele, o formato original.
+  // No X o produto sai em texto normal (letra em negrito do Unicode nao aparece na busca do X
+  // e leitor de tela soletra) e uma linha em branco separa o produto das infos.
+  // Nas outras redes curtas (Bluesky) o produto continua em negrito.
   const gancho = oferta.gancho?.trim();
+  const noX = contaComoX;
   const inicio = gancho ? `${gancho}\n\n` : "🔥 ";
   const medir = contaComoX ? pesoX : (t: string) => [...t].length;
   // emoji conta 2 em algumas redes, entao sobra folga
   const espacoPara = (resto: string) => limite - tamanhoLink - medir(resto) - medir(inicio) - 4;
-  let resto = gancho ? restoComGancho(oferta, 0) : `\n💰 ${reais(oferta.preco)}${desconto}${cupom}\n🛒 `;
-  for (let nivel = 1; gancho && nivel <= 4 && espacoPara(resto) < TITULO_MINIMO; nivel++) resto = restoComGancho(oferta, nivel);
+  let resto = gancho ? restoComGancho(oferta, 0, noX) : `\n💰 ${reais(oferta.preco)}${desconto}${cupom}\n🛒 `;
+  for (let nivel = 1; gancho && nivel <= 4 && espacoPara(resto) < TITULO_MINIMO; nivel++) resto = restoComGancho(oferta, nivel, noX);
   const espacoTitulo = espacoPara(resto);
   let titulo: string;
-  if (gancho) titulo = tituloNegrito(oferta.titulo, espacoTitulo, medir);
+  if (gancho) titulo = tituloQueCabe(oferta.titulo, espacoTitulo, medir, noX ? (t) => t : negrito);
   else
     titulo =
       [...oferta.titulo].length > espacoTitulo

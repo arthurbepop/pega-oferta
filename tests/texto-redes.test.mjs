@@ -72,11 +72,20 @@ test("negrito: letras, numeros e acentos; pontuacao intacta", async () => {
   assert.equal(negrito("Ação").replace(/[\u0300-\u036f]/g, ""), "𝗔𝗰𝗮𝗼");
 });
 
-test("X: titulo longo em negrito cabe em 280 pelo peso do X", async () => {
+test("X: titulo longo cabe em 280 pelo peso do X", async () => {
   const { pesoX } = await import("../src/lib/texto-redes.ts");
   const t = textoParaRede("twitter", { ...longa, gancho: "seu carro agradece 🚗" }, "");
   assert.ok(pesoX(t.replace(LINK_ML, "")) + 23 <= 280, `pesa ${pesoX(t.replace(LINK_ML, "")) + 23}`);
-  assert.match(t, /…\nR\$ 133/);
+  assert.match(t, /…\n\nR\$ 133/);
+});
+
+test("X: produto em texto normal e linha em branco antes das infos; Bluesky segue em negrito", async () => {
+  const { threadX } = await import("../src/lib/texto-redes.ts");
+  const o = { titulo: "Cadeira Gamer ThunderX3", preco: 849, preco_antigo: 1299, desconto_pct: 35, cupom: "", url_afiliado: LINK_ML, gancho: "sua coluna agradece 🪑" };
+  const { post } = threadX(o);
+  assert.equal(post, "sua coluna agradece 🪑\n\nCadeira Gamer ThunderX3\n\nde R$ 1.299 por R$ 849 (-35%)\n👇 link na resposta");
+  assert.doesNotMatch(post, /[\u{1D400}-\u{1D7FF}]/u, "sem letra em negrito do Unicode");
+  assert.match(textoParaRede("bluesky", o, ""), /𝗖𝗮𝗱𝗲𝗶𝗿𝗮/);
 });
 
 test("X com gancho: preco de/por, cada, pra chegar no valor e loja oficial", async () => {
