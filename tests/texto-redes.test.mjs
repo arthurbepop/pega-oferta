@@ -60,7 +60,7 @@ test("X com link na resposta: post sem link, resposta com o link inteiro", async
   assert.ok(!post.includes("http"), "post principal sem link");
   assert.ok(pesoX(post) <= 280, `post pesa ${pesoX(post)} no X`);
   assert.ok(post.endsWith("👇 link na resposta"));
-  assert.match(post, /^seu carro agradece 🚗\n\n/);
+  assert.match(post, /^seu carro agradece\u00a0🚗\n\n/);
   assert.match(post, /R\$ 133 \(-17%\) · cupom LAVA10/);
   assert.equal(resposta, `👉 pega aqui: ${LINK_ML}`);
 });
@@ -83,7 +83,7 @@ test("X: produto em texto normal e linha em branco antes das infos; Bluesky segu
   const { threadX } = await import("../src/lib/texto-redes.ts");
   const o = { titulo: "Cadeira Gamer ThunderX3", preco: 849, preco_antigo: 1299, desconto_pct: 35, cupom: "", url_afiliado: LINK_ML, gancho: "sua coluna agradece 🪑" };
   const { post } = threadX(o);
-  assert.equal(post, "sua coluna agradece 🪑\n\nCadeira Gamer ThunderX3\n\nde R$ 1.299 por R$ 849 (-35%)\n👇 link na resposta");
+  assert.equal(post, "sua coluna agradece\u00a0🪑\n\nCadeira Gamer ThunderX3\n\nde R$ 1.299 por R$ 849 (-35%)\n👇 link na resposta");
   assert.doesNotMatch(post, /[\u{1D400}-\u{1D7FF}]/u, "sem letra em negrito do Unicode");
   assert.match(textoParaRede("bluesky", o, ""), /𝗖𝗮𝗱𝗲𝗶𝗿𝗮/);
 });
@@ -109,4 +109,12 @@ test("X com titulo enorme: tira as linhas extras e continua cabendo", async () =
   const { post } = threadX(o);
   assert.ok(pesoX(post) <= 280, `peso ${pesoX(post)}`);
   assert.match(post, /R\$ 133/);
+});
+
+test("X: emoji do fim do gancho fica colado na ultima palavra", async () => {
+  const { colarEmojiFinal } = await import("../src/lib/texto-redes.ts");
+  assert.equal(colarEmojiFinal("só mais uma partida, juro 🕹️"), "só mais uma partida, juro\u00a0🕹️");
+  assert.equal(colarEmojiFinal("chama o duo 🎧"), "chama o duo\u00a0🎧");
+  assert.equal(colarEmojiFinal("🚨 bug de preço! corre"), "🚨 bug de preço! corre");
+  assert.equal(colarEmojiFinal("sem emoji"), "sem emoji");
 });

@@ -60,6 +60,14 @@ export function negrito(texto: string): string {
     .join("");
 }
 
+/**
+ * Fork: no X o emoji do fim do gancho nao pode cair sozinho na linha de baixo quando a frase
+ * quebra no celular. Troca o espaco antes dele por espaco que nao quebra (conta 1 no X).
+ */
+export function colarEmojiFinal(texto: string): string {
+  return texto.replace(/[ \t]+((?:\p{Extended_Pictographic}|\p{Regional_Indicator})[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u{FE0F}\u{200D}]*)$/u, "\u00a0$1");
+}
+
 /** Como o X conta: ate U+10FF e pontuacao comum valem 1; o resto (emoji, letra em negrito) vale 2. */
 export function pesoX(texto: string): number {
   let total = 0;
@@ -113,8 +121,9 @@ export function textoCurto(oferta: OfertaTexto, limite: number, tamanhoLink: num
   // No X o produto sai em texto normal (letra em negrito do Unicode nao aparece na busca do X
   // e leitor de tela soletra) e uma linha em branco separa o produto das infos.
   // Nas outras redes curtas (Bluesky) o produto continua em negrito.
-  const gancho = oferta.gancho?.trim();
   const noX = contaComoX;
+  const ganchoLimpo = oferta.gancho?.trim();
+  const gancho = ganchoLimpo && noX ? colarEmojiFinal(ganchoLimpo) : ganchoLimpo;
   const inicio = gancho ? `${gancho}\n\n` : "🔥 ";
   const medir = contaComoX ? pesoX : (t: string) => [...t].length;
   // emoji conta 2 em algumas redes, entao sobra folga
