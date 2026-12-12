@@ -108,9 +108,18 @@ export function condicoesDaOferta(textoFonte: string | null | undefined, cupom: 
   return lista;
 }
 
-/** Bloco "pra chegar no valor" (so com 2 passos ou mais; com 1, a linha do cupom ja basta). */
+/**
+ * Bloco de condicoes no WhatsApp/Telegram:
+ * - 1 passo: vazio (a linha simples do cupom ou "no pix" ja resolve)
+ * - 2 passos com cupom: 1 linha enxuta ("🎟️ cupom `X` + pix") sem repetir texto
+ * - 3+ passos (ou 2 sem cupom): lista "📋 pra chegar no valor:"
+ */
 export function blocoChegarNoValor(condicoes: Condicao[]): string {
   if (condicoes.length < 2) return "";
+  if (condicoes.length === 2 && condicoes[0].id === "cupom") {
+    const codigo = condicoes[0].curto.replace(/^cupom\s+/i, "");
+    return `🎟️ cupom \`${codigo}\` + ${condicoes[1].curto}`;
+  }
   return ["📋 pra chegar no valor:", ...condicoes.map((c) => `• ${c.longo}`)].join("\n");
 }
 

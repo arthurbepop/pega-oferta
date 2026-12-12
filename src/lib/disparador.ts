@@ -1,4 +1,4 @@
-import { whatsParaHtmlTelegram, whatsSemMarcacao } from "./telegram-formato";
+import { prepararTelegramHtml, whatsSemMarcacao } from "./telegram-formato";
 import { fotoComMarca } from "./marca-dagua";
 import {
   getConfigOperacao,
@@ -190,19 +190,21 @@ export async function enviarParaConexao(
       if (!conexao.token || !conexao.destino) {
         return { ok: false, detalhe: "Token ou Chat ID do Telegram nao configurado." };
       }
+      const pronto = prepararTelegramHtml(mensagem);
       // Legenda de foto no Telegram vai ate 1024 caracteres: passou disso, manda so o texto.
-      const comFoto = (Boolean(imagemUrl) || Boolean(fotoPronta)) && mensagem.length <= 1024;
+      const comFoto = (Boolean(imagemUrl) || Boolean(fotoPronta)) && pronto.html.length <= 1024;
       // Fork: foto com a marca d'agua do dois pila vai como arquivo; sem ela, pela URL
       const fotoMarcada = comFoto ? fotoPronta || (await fotoComMarca(imagemUrl)) : null;
       const enviarTelegram = async (html: boolean) => {
         const endpoint = `https://api.telegram.org/bot${conexao.token}/${comFoto ? "sendPhoto" : "sendMessage"}`;
-        const texto = html ? whatsParaHtmlTelegram(mensagem) : whatsSemMarcacao(mensagem);
+        const texto = html ? pronto.html : whatsSemMarcacao(mensagem);
         let res: Response;
         if (fotoMarcada) {
           const form = new FormData();
           form.append("chat_id", String(conexao.destino));
           form.append("caption", texto);
           if (html) form.append("parse_mode", "HTML");
+          if (html && pronto.reply_markup) form.append("reply_markup", JSON.stringify(pronto.reply_markup));
           form.append("photo", new Blob([new Uint8Array(fotoMarcada)], { type: "image/jpeg" }), "oferta.jpg");
           res = await fetch(endpoint, { method: "POST", body: form, signal: AbortSignal.timeout(TEMPO_TELEGRAM_MS) });
         } else {
@@ -210,6 +212,7 @@ export async function enviarParaConexao(
             ? { chat_id: conexao.destino, photo: imagemUrl, caption: texto }
             : { chat_id: conexao.destino, text: texto, disable_web_page_preview: false };
           if (html) body.parse_mode = "HTML";
+          if (html && pronto.reply_markup) body.reply_markup = pronto.reply_markup;
           res = await fetch(endpoint, {
             method: "POST",
             headers: { "Content-Type": "application/json" },

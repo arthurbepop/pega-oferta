@@ -33,3 +33,18 @@ test("fork: palavra de categoria nao prova que e o mesmo produto", () => {
   assert.equal(linkBateComTitulo("Kit 4 Body Splash de Luxo Iza Colônia Feminino 200ml", "https://www.mercadolivre.com.br/kit-4-body-splash-feminino-iza-200ml/p/MLB3"), true);
   assert.equal(linkBateComTitulo("Club de Nuit Elite Armaf Masculino EDP 100ml", "https://www.mercadolivre.com.br/perfume-armaf-club-de-nuit-elite-edp-100ml/p/MLB4"), true);
 });
+
+import { formatarTituloExibicao } from "../src/lib/titulo-oferta.ts";
+test("formatarTituloExibicao: corrige siglas, tira parenteses burocraticos e corta limpo", () => {
+  assert.equal(
+    formatarTituloExibicao("Celular Samsung Galaxy A37 5G 128Gb 6Gb Ram Câmera Tripla 50Mp Branco"),
+    "Celular Samsung Galaxy A37 5G 128GB 6GB RAM Câmera Tripla 50MP Branco"
+  );
+  const nb = formatarTituloExibicao(
+    "Notebook Samsung Galaxy Book4, Painel Ips, I5 1335U, 16Gb de Ram (Não Expansível), 512Gb Ssd (Expansível), Construção em Metal, W11"
+  );
+  assert.ok(nb.length <= 92, `ficou com ${nb.length}: ${nb}`);
+  assert.ok(!nb.includes("Não Expansível"));
+  assert.ok(nb.includes("IPS") && nb.includes("16GB") && nb.includes("512GB SSD"));
+  assert.ok(!nb.includes("—"));
+});

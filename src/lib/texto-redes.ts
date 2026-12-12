@@ -13,10 +13,12 @@ export interface OfertaTexto {
   gancho?: string;
   /** Fork: preco "de" (sai "de R$ 399 por R$ 189", como no WhatsApp). */
   preco_antigo?: number | null;
+  /** Fork: nome da loja em minusculas ("mercado livre", "amazon") para mostrar na linha do preco. */
+  loja?: string;
   /**
    * Fork: linhas extras do post com gancho, ja prontas (montadas em lib/buffer):
    * unidade "R$ 22 cada", condicoes "pra chegar no valor: cupom X + pix", selo "✅ loja oficial".
-   * Se o titulo ficar apertado, saem nesta ordem: selo, condicoes, preco "de", unidade.
+   * Se o titulo ficar apertado, saem nesta ordem: selo, condicoes, preco "de", unidade/loja.
    */
   extras?: { unidade?: string; condicoes?: string; selo?: string };
 }
@@ -108,9 +110,10 @@ function restoComGancho(oferta: OfertaTexto, nivel: number, separar = false): st
   const antigo =
     nivel < 3 && oferta.preco_antigo && oferta.preco_antigo > oferta.preco ? `de ${reaisCurto(oferta.preco_antigo)} por ` : "";
   const unidade = nivel < 4 && ex.unidade ? ` · ${ex.unidade}` : "";
+  const loja = nivel < 4 && oferta.loja ? ` · ${oferta.loja}` : "";
   // Com a linha de condicoes, o cupom ja aparece nela
   const cupom = oferta.cupom && !condicoes ? ` · cupom ${oferta.cupom}` : "";
-  const linhas = [`${antigo}${reaisCurto(oferta.preco)}${desconto}${unidade}${cupom}`, condicoes, selo].filter(Boolean);
+  const linhas = [`${antigo}${reaisCurto(oferta.preco)}${desconto}${unidade}${loja}${cupom}`, condicoes, selo].filter(Boolean);
   return `${separar ? "\n\n" : "\n"}${linhas.join("\n")}\n👉 `;
 }
 
@@ -189,6 +192,7 @@ export function threadThreads(oferta: OfertaTexto): { post: string; resposta: st
   const desconto = oferta.desconto_pct ? ` (-${oferta.desconto_pct}%)` : "";
   const antigo = oferta.preco_antigo && oferta.preco_antigo > oferta.preco ? `de ${reaisCurto(oferta.preco_antigo)} por ` : "";
   const unidade = ex.unidade ? ` · ${ex.unidade}` : "";
+  const loja = oferta.loja ? ` · ${oferta.loja}` : "";
   const cupom = oferta.cupom && !ex.condicoes ? ` · cupom ${oferta.cupom}` : "";
   const fim = `${perguntaThreads(oferta.titulo)}\n👇 link na resposta`;
   const montar = (max: number, comExtras: boolean) =>
@@ -196,7 +200,7 @@ export function threadThreads(oferta: OfertaTexto): { post: string; resposta: st
       abertura,
       "",
       tituloConversa(oferta.titulo, max),
-      `${antigo}${reaisCurto(oferta.preco)}${desconto}${unidade}${cupom}`,
+      `${antigo}${reaisCurto(oferta.preco)}${desconto}${unidade}${loja}${cupom}`,
       comExtras ? ex.condicoes : "",
       comExtras ? ex.selo : "",
       "",

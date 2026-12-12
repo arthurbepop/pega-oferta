@@ -55,3 +55,8 @@ test("so cupom nao vira lista (a linha do cupom ja basta)", () => {
   assert.equal(blocoChegarNoValor(c), "");
   assert.equal(linhaChegarNoValor(c), "");
 });
+
+test("cupom + pix vira 1 linha enxuta no bloco (sem repetir no pix)", () => {
+  const c = condicoesDaOferta("De R$ 959 por R$ 452 no Pix\nCupom SEMPREOFF", "SEMPREOFF", true);
+  assert.equal(blocoChegarNoValor(c), "🎟️ cupom `SEMPREOFF` + pix");
+});

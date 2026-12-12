@@ -42,6 +42,10 @@ test("cada oferta cai no gancho do produto certo", () => {
     "Relógio Casio Vintage Dourado": "relogio",
     "Fire TV Stick Lite Amazon": "tv-box",
     "Smart TV LG 55 4K": "tv",
+    "Notebook Samsung Galaxy Book4, Painel Ips, I5 1335U, 16Gb de Ram, 512Gb Ssd": "notebook",
+    "Notebook Gamer ASUS TUF A16 RTX 4050 Ryzen 7 512GB SSD": "notebook",
+    "PC Gamer Ryzen 5 5600 RTX 4060 16GB RAM SSD 1TB": "pc",
+    "Suporte para Notebook Ergonômico Alumínio": "acessorio-notebook",
   };
   for (const [titulo, id] of Object.entries(casos)) assert.equal(categoriaDoGancho(titulo)?.id, id, titulo);
   // "black" de mochila nao vira perfume intenso, e produto sem categoria usa os gerais

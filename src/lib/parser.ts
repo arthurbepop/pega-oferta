@@ -15,7 +15,7 @@ import { extrairPrecos, precoNoPix } from "./preco";
 import { escolherGanchoEBotao, seloLojaOficial } from "./ganchos";
 import { ganchosRecentes, registrarGancho } from "./ganchos-recentes";
 import { blocoChegarNoValor, condicoesDaOferta, precoPorUnidade } from "./oferta-extras";
-import { indiceDoTitulo } from "./titulo-oferta";
+import { formatarTituloExibicao, indiceDoTitulo } from "./titulo-oferta";
 export { seloLojaOficial };
 
 /** Fork: preco sem centavos a partir de R$ 100 ("R$ 1.649") ou quando e redondo ("R$ 21"). */
@@ -206,25 +206,33 @@ export function formatarMensagemOferta(
   const parcelasFmt =
     oferta.preco >= 100 ? `10x de ${formatarMoeda(oferta.preco / 10)} sem juros` : "";
 
+  const lojaMin = oferta.loja && oferta.loja !== "outra" ? nomeLoja.toLowerCase() : "";
+  const condicoes = condicoesDaOferta(oferta.texto_original, oferta.cupom, precoNoPix(oferta.texto_original, oferta.preco));
+  const ehPix = precoNoPix(oferta.texto_original, oferta.preco);
+  const passos = blocoChegarNoValor(condicoes);
+  const pixJaNasCondicoes = Boolean(passos && condicoes.some((c) => c.id === "pix"));
+  const destaqueFogo =
+    !(/\{\{bloco_preco\}\}[^\n]*🔥/.test(template)) &&
+    Number(oferta.desconto_pct || 0) >= 35;
+
   let blocoPreco = "";
   if (temAntigo && oferta.preco_antigo) {
     const desc = oferta.desconto_pct ? ` (-${oferta.desconto_pct}%)` : "";
-    // Fork: em minusculas e sem centavos acima de R$ 100 ("de R$ 2.799 por R$ 1.649")
-    blocoPreco = `de ~${moedaCurta(oferta.preco_antigo)}~ por *${moedaCurta(oferta.preco)}*${desc}`;
+    // Fork: em minusculas e sem centavos acima de R$ 100 ("de ~R$ 2.799~ por *R$ 1.649*")
+    blocoPreco = `💸 de ~${moedaCurta(oferta.preco_antigo)}~ por *${moedaCurta(oferta.preco)}*${desc}`;
   } else if (oferta.preco > 0) {
-    blocoPreco = `por *${moedaCurta(oferta.preco)}*`;
+    // Fork: sem preco "de", sai direto o valor (sem "por" solto)
+    blocoPreco = `💸 *${moedaCurta(oferta.preco)}*`;
   }
-  // Fork: preco que a fonte deu como Pix sai marcado ("Por R$ 854,00 no Pix")
-  const ehPix = precoNoPix(oferta.texto_original, oferta.preco);
-  if (ehPix && blocoPreco) blocoPreco += " no pix";
+  if (ehPix && !pixJaNasCondicoes && blocoPreco) blocoPreco += " no pix";
   // Fork: kit sai com o preco de cada um ("· R$ 22 cada")
   const unidade = precoPorUnidade(oferta.titulo, oferta.preco);
   if (unidade && blocoPreco) blocoPreco += ` · ${unidade}`;
+  if (lojaMin && blocoPreco) blocoPreco += ` · ${lojaMin}`;
+  if (destaqueFogo && blocoPreco) blocoPreco += " 🔥";
 
-  // Fork: com 2 passos ou mais (cupom, pix, app, prime...), sai a lista "pra chegar no valor"
-  const passos = blocoChegarNoValor(condicoesDaOferta(oferta.texto_original, oferta.cupom, ehPix));
-  const blocoCupom = passos || (oferta.cupom ? `🏷️ cupom: \`${oferta.cupom}\`` : "");
-  const tituloLimpo = limparTituloOferta(oferta.titulo) || oferta.titulo;
+  const blocoCupom = passos || (oferta.cupom ? `🎟️ cupom: \`${oferta.cupom}\`` : "");
+  const tituloLimpo = formatarTituloExibicao(limparTituloOferta(oferta.titulo) || oferta.titulo);
   const linkLimpo = limparUrlPlaceholder(oferta.url_afiliado);
 
   // Fork: nao repete o gancho usado nas ultimas horas (so le a memoria; quem registra e o envio)

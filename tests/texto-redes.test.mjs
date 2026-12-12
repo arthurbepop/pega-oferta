@@ -150,3 +150,22 @@ test("Threads: conversa, com extras e pergunta que varia entre produtos", async 
   assert.ok(varias.size >= 3, "a pergunta varia entre produtos");
   assert.doesNotMatch(post, /\n{3,}/);
 });
+
+test("X e Threads incluem nome da loja na linha do preco quando informado", async () => {
+  const { threadX, threadThreads, pesoX } = await import("../src/lib/texto-redes.ts");
+  const o = {
+    titulo: "Monitor Gamer Acer Nitro 23.8 200Hz Full HD",
+    preco: 549,
+    desconto_pct: null,
+    cupom: "7KMELIMAIS",
+    loja: "mercado livre",
+    url_afiliado: LINK_ML,
+    gancho: "60hz? a gente precisa conversar 🫠",
+  };
+  const x = threadX(o);
+  assert.match(x.post, /R\$ 549 · mercado livre · cupom 7KMELIMAIS/);
+  assert.ok(pesoX(x.post) <= 280);
+  const th = threadThreads(o);
+  assert.match(th.post, /R\$ 549 · mercado livre · cupom 7KMELIMAIS/);
+  assert.ok([...th.post].length <= 500);
+});

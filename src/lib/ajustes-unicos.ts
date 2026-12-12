@@ -132,6 +132,21 @@ const AJUSTES: Array<{ chave: string; aplicar: () => void }> = [
       db.prepare("UPDATE grupos_auto SET intervalo_envio_min = 5 WHERE jid LIKE 'telegram:%' AND intervalo_envio_min > 5").run();
     },
   },
+  {
+    // 12/12/2026: padrao ouro de formatacao (tira o fogo fixo de 100% dos posts; o bloco_preco
+    // agora traz 💸, nome da loja, sem "por" orfao e 🔥 so quando ha desconto forte)
+    chave: "formato_padrao_ouro_2026_12_12",
+    aplicar: () => {
+      const db = getDb();
+      const marcas = db.prepare("SELECT id, template_mensagem FROM marcas").all() as Array<{ id: string; template_mensagem: string }>;
+      for (const m of marcas) {
+        const atualizado = m.template_mensagem.replace(/\{\{bloco_preco\}\}\s*🔥/g, "{{bloco_preco}}");
+        if (atualizado !== m.template_mensagem) {
+          db.prepare("UPDATE marcas SET template_mensagem = ? WHERE id = ?").run(atualizado, m.id);
+        }
+      }
+    },
+  },
 ];
 
 export function aplicarAjustesUnicos(): string[] {

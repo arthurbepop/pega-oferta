@@ -79,3 +79,50 @@ export function linkBateComTitulo(titulo: string, url: string): boolean {
   if (!fortes.length) return true;
   return fortes.some((w) => s.includes(` ${w} `));
 }
+
+const SIGLAS: Array<[RegExp, string | ((m: string) => string)]> = [
+  [/\b(\d+)\s*gb\b/gi, "$1GB"],
+  [/\b(\d+)\s*tb\b/gi, "$1TB"],
+  [/\b(\d+)\s*mb\b/gi, "$1MB"],
+  [/\b(\d+)\s*mp\b/gi, "$1MP"],
+  [/\b(\d+)\s*mah\b/gi, "$1mAh"],
+  [/\b(\d+(?:[.,]\d+)?)\s*ghz\b/gi, "$1GHz"],
+  [/\b(\d+)\s*mhz\b/gi, "$1MHz"],
+  [/\b(\d+)\s*hz\b/gi, "$1Hz"],
+  [/\b(\d+)\s*ml\b/gi, "$1ml"],
+  [/\b(ram|ssd|nvme|ips|fhd|qhd|uhd|qled|oled|led|amd|rtx|gtx|hdr|hdmi|usb|rgb|argb|edp|edt|tv|pc|ps5|ps4|oem|va|tws|nfc)\b/gi, (m) => m.toUpperCase()],
+  [/\busb-?c\b/gi, "USB-C"],
+  [/\bwi-?fi\b/gi, "Wi-Fi"],
+  [/\bfull\s+hd\b/gi, "Full HD"],
+  [/\bw11\b/gi, "Windows 11"],
+];
+
+/**
+ * Fork: deixa o titulo limpo e escaneavel para exibicao nos posts (corrige siglas quebradas de
+ * scraping como "128Gb", remove parenteses burocraticos em titulos longos e corta sem partir palavras).
+ */
+export function formatarTituloExibicao(raw: string, max = 92): string {
+  let t = (raw || "").replace(/\s+/g, " ").trim();
+  if (!t) return "";
+  if (t.length > 75) {
+    t = t
+      .replace(/\s*\((?:não\s+expansível|nao\s+expansivel|expansível|expansivel|sem\s+cooler|modelo\s+[^)]+)\)/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  for (const [re, sub] of SIGLAS) {
+    t = typeof sub === "function" ? t.replace(re, sub) : t.replace(re, sub);
+  }
+  if ([...t].length <= max) return t;
+  const corte = [...t].slice(0, max).join("");
+  const ultimaVirgula = corte.lastIndexOf(",");
+  if (ultimaVirgula >= Math.floor(max * 0.62)) {
+    return corte.slice(0, ultimaVirgula).replace(/[\s,.;:\-–—]+$/, "").trim();
+  }
+  const ultimoEspaco = corte.lastIndexOf(" ");
+  const limpo = (ultimoEspaco >= 25 ? corte.slice(0, ultimoEspaco) : corte)
+    .replace(/(?:\s+(?:de|da|do|das|dos|com|para|pra|em|e|ou|no|na|por|a|o))+$/i, "")
+    .replace(/[\s,.;:\-–—/|+]+$/, "")
+    .trim();
+  return limpo || corte.trim();
+}

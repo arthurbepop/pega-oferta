@@ -13,9 +13,10 @@ import { contextoDaNota } from "./contexto-nota";
 import { lerRegrasInstagram } from "./regras-instagram";
 import { vaiProFeed } from "./instagram-criterio";
 import { notaOferta } from "./nota-oferta";
-import { detectarLoja } from "./afiliado";
+import { detectarLoja, NOMES_LOJAS, type LojaDetectada } from "./afiliado";
 import { seloLojaOficial } from "./ganchos";
 import { escolhaDaOferta } from "./parser";
+import { formatarTituloExibicao } from "./titulo-oferta";
 import { condicoesDaOferta, linhaChegarNoValor, precoPorUnidade } from "./oferta-extras";
 import { precoNoPix } from "./preco";
 import { fotoComMarca } from "./marca-dagua";
@@ -480,9 +481,11 @@ export async function publicarOfertaNoBuffer(
     const condicoes = condicoesDaOferta(oferta.texto_original, oferta.cupom, precoNoPix(oferta.texto_original, oferta.preco));
     // Mesmo gancho dos grupos (mesma escolha) e o titulo limpo (sem emoji colado da fonte)
     const escolha = escolhaDaOferta(oferta);
-    const comGancho = {
+    const lojaNome = oferta.loja && oferta.loja !== "outra" ? (NOMES_LOJAS[oferta.loja as LojaDetectada] || oferta.loja).toLowerCase() : "";
+    const comGancho: OfertaTexto = {
       ...oferta,
-      titulo: escolha.tituloLimpo,
+      titulo: formatarTituloExibicao(escolha.tituloLimpo),
+      loja: lojaNome || undefined,
       gancho: ganchoForcado || escolha.gancho,
       extras: {
         unidade: precoPorUnidade(oferta.titulo, oferta.preco),
