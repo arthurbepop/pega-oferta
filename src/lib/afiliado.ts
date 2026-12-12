@@ -534,6 +534,7 @@ export function converterLinkAfiliado(
       "xptdk",
       "af_sub_siteid",
       "af_click_lookback",
+      "gads_t_sig",
       // Mercado Livre
       "forceInApp",
       "matt_event_ts",
