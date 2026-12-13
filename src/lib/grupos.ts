@@ -5,7 +5,7 @@ import { FONTES_GERAIS, NICHOS, NICHOS_POR_ID, classificarNichos, lerListaNichos
 import { PREFIXO_TELEGRAM, dentroDaJanela, dispararOfertaEmGrupos, inicioDoDiaISO } from "./disparador";
 import { getDb } from "./db";
 import { notaOferta, type DadosNota } from "./nota-oferta";
-import { contextoDaNota } from "./contexto-nota";
+import { chaveDaOferta, contextoDaNota } from "./contexto-nota";
 import { motivoDesconfianca } from "./confianca";
 import { comentarioDaOferta } from "./comentario";
 import { conferenciaLigada, conferirPrecoNaLoja } from "./conferir-preco";
@@ -408,10 +408,62 @@ interface OfertaTriagem {
   desconto_pct: number | null;
   cupom: string;
   url_afiliado: string;
+  url_original?: string | null;
   nichos: string | null;
   hash_dedup?: string | null;
   /** Hora do post na fonte. */
   criado_em?: string;
+}
+
+/**
+ * Fork (13/12/2026): oferta velha perde prioridade na fila (5 pontos por hora desde o post na
+ * fonte). Na auditoria, metade das ofertas levava mais de 28 min para sair e 10% mais de 2h50.
+ */
+export const PENALIDADE_POR_HORA = 5;
+export function penalidadeDeIdade(criadoEm: string | undefined, agora = Date.now()): number {
+  const t = Date.parse(criadoEm || "");
+  if (!Number.isFinite(t)) return 0;
+  return Math.max(0, Math.round(((agora - t) / 3_600_000) * PENALIDADE_POR_HORA));
+}
+
+/** Grupos de WhatsApp/Telegram: o mesmo produto nao repete no mesmo destino por 2 dias. */
+export const DIAS_SEM_REPETIR_GRUPO = 2;
+/** ...a nao ser que o preco tenha caido pelo menos 5% desde a ultima vez. */
+export const QUEDA_PARA_REPETIR = 0.95;
+
+/**
+ * Ultimo preco postado de cada produto (chave estavel, lib/produto-chave) neste destino.
+ * Pega o mesmo produto vindo de outra fonte, de outro vendedor ou com outro titulo.
+ */
+const cachePostados = new Map<string, { em: number; mapa: Map<string, { preco: number; em: string }> }>();
+function postadosPorProduto(jid: string, desde: string): Map<string, { preco: number; em: string }> {
+  const guardado = cachePostados.get(jid);
+  if (guardado && Date.now() - guardado.em < 60_000) return guardado.mapa;
+  const rows = getDbGrupos()
+    .prepare(
+      `SELECT o.titulo, o.url_original, o.url_afiliado, o.preco, e.criado_em FROM envios e JOIN ofertas o ON o.id = e.oferta_id
+       WHERE e.destino = ? AND e.status IN ('enviado', 'simulado') AND e.criado_em >= ? ORDER BY e.criado_em DESC LIMIT 1500`
+    )
+    .all(jid, desde) as Array<{ titulo: string; url_original: string; url_afiliado: string; preco: number; criado_em: string }>;
+  const mapa = new Map<string, { preco: number; em: string }>();
+  for (const r of rows) {
+    const chave = chaveDaOferta({ ...r, loja: "", preco_antigo: null });
+    if (chave && !mapa.has(chave)) mapa.set(chave, { preco: r.preco, em: r.criado_em });
+  }
+  cachePostados.set(jid, { em: Date.now(), mapa });
+  return mapa;
+}
+
+/** Depois de um envio, o cache do destino precisa ver o produto que acabou de sair. */
+export function esquecerPostados(jid: string) {
+  cachePostados.delete(jid);
+}
+
+/** Motivo de repeticao do mesmo produto, ou null (puro, testado em tests/auditoria2.test.mjs). */
+export function motivoRepetido(ultimo: { preco: number } | undefined, preco: number, dias: number): string | null {
+  if (!ultimo) return null;
+  if (preco > 0 && preco <= ultimo.preco * QUEDA_PARA_REPETIR) return null;
+  return `Mesmo produto já saiu neste canal nos últimos ${dias} dias (sem queda de preço)`;
 }
 
 /** Motivo de quando o link nao leva a tag do usuario (ver religar-links). */
@@ -481,7 +533,7 @@ export function triarGrupo(jid: string): { fila: number; descartadas: number } {
   const espera = sqlAguardandoPrecoDaLoja();
   const novas = db
     .prepare(
-      `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.imagem_url, o.desconto_pct, o.cupom, o.url_afiliado, o.nichos, o.hash_dedup, o.criado_em
+      `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.imagem_url, o.desconto_pct, o.cupom, o.url_afiliado, o.url_original, o.nichos, o.hash_dedup, o.criado_em
        FROM ofertas o
        WHERE o.exemplo = 0 AND o.status != 'descartada'
          AND NOT EXISTS (SELECT 1 FROM grupo_esteira x WHERE x.jid = ? AND x.oferta_id = o.id)
@@ -505,6 +557,9 @@ export function triarGrupo(jid: string): { fila: number; descartadas: number } {
   let fila = 0;
   let descartadas = 0;
   if (!novas.length) return { fila, descartadas };
+  // Fork (13/12/2026): repeticao pelo PRODUTO (chave estavel), em todos os destinos
+  const diasRepetir = regras?.nao_repetir_dias || DIAS_SEM_REPETIR_GRUPO;
+  const postados = postadosPorProduto(jid, new Date(Date.now() - diasRepetir * 86_400_000).toISOString());
   withTransaction(db, () => {
     for (const o of novas) {
       if (jaEnviada.get(o.id, jid)) {
@@ -517,6 +572,7 @@ export function triarGrupo(jid: string): { fila: number; descartadas: number } {
       if (!motivo && desdeRepetir && repetido.get(jid, desdeRepetir, o.titulo, o.id)) {
         motivo = `Já saiu neste canal nos últimos ${regras!.nao_repetir_dias} dias`;
       }
+      if (!motivo) motivo = motivoRepetido(postados.get(chaveDaOferta(o)), o.preco, diasRepetir) || "";
       ins.run(jid, o.id, motivo ? "descartada" : "fila", motivo || "", agora, agora);
       if (motivo) descartadas++;
       else fila++;
@@ -687,6 +743,26 @@ async function enviarUma(
       )
       .run(g.jid, ofertaId, status, motivo, agora, agora);
 
+  // Fork (13/12/2026): o mesmo produto pode ter entrado na fila duas vezes (duas fontes ao mesmo
+  // tempo); na hora de sair, confere de novo se ele ja foi para este destino
+  if (opcoes.conferirPreco) {
+    const o = db.prepare("SELECT titulo, preco, url_original, url_afiliado FROM ofertas WHERE id = ?").get(ofertaId) as
+      | { titulo: string; preco: number; url_original: string; url_afiliado: string }
+      | undefined;
+    if (o) {
+      const regras = ehDestinoRede(g.jid) ? lerRegrasRedes() : undefined;
+      const dias = regras?.nao_repetir_dias || DIAS_SEM_REPETIR_GRUPO;
+      const ultimo = postadosPorProduto(g.jid, new Date(Date.now() - dias * 86_400_000).toISOString()).get(
+        chaveDaOferta({ ...o, loja: "", preco_antigo: null })
+      );
+      const repetido = motivoRepetido(ultimo, o.preco, dias);
+      if (repetido) {
+        marcar("descartada", repetido);
+        return { ok: false, parar: false, detalhe: repetido };
+      }
+    }
+  }
+
   // Fork: antes do envio automatico, rele o preco na loja (subiu ou esgotou = nao posta)
   if (opcoes.conferirPreco && conferenciaLigada()) {
     const oferta = db
@@ -725,6 +801,7 @@ async function enviarUma(
       db.prepare("UPDATE grupos_auto SET ultimo_envio = ? WHERE jid = ?").run(agora, res.destino);
     }
   }
+  for (const res of r.resultados) if (res.ok) esquecerPostados(res.destino);
   const principalOk = r.resultados.find((x) => x.destino === g.jid)?.ok ?? r.enviados > 0;
   if (principalOk) {
     marcar("enviada");
@@ -765,7 +842,10 @@ function melhoresDaFila(jid: string, desde: string, quantidade: number): string[
   return fila
     .map((o) => ({
       id: o.id,
-      nota: notaOferta(o, contextoDaNota(o)).nota + pesoNaFila({ titulo: o.titulo, nichos: o.nichos }),
+      nota:
+        notaOferta(o, contextoDaNota(o)).nota +
+        pesoNaFila({ titulo: o.titulo, nichos: o.nichos }) -
+        penalidadeDeIdade(o.criado_em),
       criado_em: o.criado_em,
       prioridade: /la promotion/i.test(o.origem_label || "") ? 1 : 0,
     }))

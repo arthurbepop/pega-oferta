@@ -70,10 +70,11 @@ test("historico de pagina (4 leituras em 3 dias) tem prioridade sobre o mercado 
   ];
   const a = avaliarPreco({ preco: 399, de: 699, obs, mercado: mercado(450, 420), agora: AGORA });
   assert.equal(a.confianca, "alta");
-  assert.equal(a.referencia, 502.5);
+  assert.equal(a.referencia, 490, "regra europeia: menor preco dos ultimos 30 dias");
+  assert.equal(a.desconto_verificado, 19);
   assert.equal(a.menor_preco_30d, true);
   assert.equal(a.de_inflado, true);
-  assert.equal(a.de_exibir, 502.5);
+  assert.equal(a.de_exibir, 490);
 });
 
 test("mercado velho (mais de 48 h) ou com 1 vendedor nao conta como referencia", () => {
@@ -99,4 +100,5 @@ test("cruzamento com o catalogo do ML: conservador com modelo e tamanho", async 
   assert.equal(mesmoProduto("Apple iPhone 15 128GB Preto", "Apple iPhone 15 Pro 128 GB"), false, "Pro nao e o mesmo");
   assert.equal(mesmoProduto("Smartphone Samsung Galaxy A27 5G 128GB 6GB RAM", "Samsung Galaxy A26 5G 128 GB"), false, "modelo diferente");
   assert.equal(mesmoProduto("Mouse Gamer Logitech G203 Lightsync RGB 8000 DPI", "Mouse Gamer Logitech G203 Lightsync"), true);
+  assert.equal(mesmoProduto("Kit 2 Desodorante Rexona Clinical 150ml", "Desodorante Rexona Clinical 150 ml"), false, "kit nao e unidade");
 });

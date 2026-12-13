@@ -104,6 +104,17 @@ export async function conferirPrecoNaLoja(oferta: {
   } catch {
     leitura = null;
   }
+  // A pagina do ML bloqueia robo: sem leitura da pagina, pergunta para a API do ML (lib/monitor-precos)
+  if (!leitura || !(leitura.precoAtual > 0)) {
+    try {
+      const { chaveDoProduto } = await import("./produto-chave");
+      const { leituraNaApiDoML } = await import("./monitor-precos");
+      const daApi = await leituraNaApiDoML(chaveDoProduto(oferta));
+      if (daApi && (daApi.precoAtual > 0 || daApi.esgotado)) leitura = daApi;
+    } catch {
+      /* segue com a leitura da pagina */
+    }
+  }
   const resultado = decidirConferencia(oferta.preco, leitura, {
     estrito: process.env.PEGA_CONFERIR_PRECO_ESTRITO === "1",
     comCondicao: temCondicao(oferta),

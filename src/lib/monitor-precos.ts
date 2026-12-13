@@ -165,6 +165,32 @@ async function cruzarComCatalogo(chave: string, titulo: string): Promise<{ chave
   return { chave: r.chave, nota: `${chave} -> ${r.nota}` };
 }
 
+/**
+ * Preco de agora na API do ML, para a conferencia antes de postar (a pagina do ML bloqueia robo).
+ * Catalogo: o menor preco entre os vendedores (sem vendedor = esgotado). Anuncio: o preco e o
+ * estoque dele. null = sem app, outra loja, ou a API nao respondeu.
+ */
+export async function leituraNaApiDoML(chaveOriginal: string): Promise<{ precoAtual: number; esgotado?: boolean } | null> {
+  const app = appMLConfigurado();
+  if (!app.client_id || !app.tem_secret) return null;
+  const chave = chaveCanonica(chaveOriginal);
+  const tipo = tipoDaChave(chave);
+  const id = chave.slice(4);
+  if (tipo === "mlp") {
+    const resp = await getML(`/products/${id}/items?limit=50`);
+    if (!resp) return null;
+    const precos = precosDosVendedores(resp);
+    return precos.length ? { precoAtual: Math.min(...precos) } : { precoAtual: 0, esgotado: true };
+  }
+  if (tipo === "mli") {
+    const item = await getML(`/items/${id}`);
+    if (!item) return null;
+    const ativo = item.status === "active" && Number(item.available_quantity ?? 1) > 0;
+    return { precoAtual: Number(item.price) || 0, esgotado: !ativo };
+  }
+  return null;
+}
+
 interface OfertaRecente {
   id: string;
   titulo: string;

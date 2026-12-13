@@ -6,7 +6,9 @@
  * pelo mesmo preco na Amazon. A referencia vem de duas fontes nossas, em ordem de confianca:
  *
  * 1. alta: historico do preco de pagina/anuncio do produto (4+ leituras em 3+ dias, 90 dias).
- *    E o "preco normal" do produto, lido pelo monitor de precos (lib/monitor-precos).
+ *    Como na regra europeia de anuncio de desconto (Diretiva Omnibus, art. 6a), o preco anterior
+ *    e o MENOR preco dos ultimos 30 dias (sem as ultimas horas, que sao a propria promocao); sem
+ *    leitura em 30 dias, a mediana de 90 dias.
  * 2. media: mercado agora, mediana do preco dos vendedores do mesmo produto de catalogo do
  *    Mercado Livre (2+ vendedores, leitura de ate 48 h).
  *
@@ -116,8 +118,15 @@ export function avaliarPreco(entrada: {
   const diasPagina = new Set(paginas.map((o) => o.criado_em.slice(0, 10)));
   let referencia: number | null = null;
   let confianca: Confianca = base.confianca;
+  let normal: number | null = null;
   if (paginas.length >= MIN_LEITURAS_ALTA && diasPagina.size >= MIN_DIAS_ALTA) {
-    referencia = mediana(paginas.map((o) => o.preco));
+    normal = mediana(paginas.map((o) => o.preco));
+    const corteRecente = agora - IGNORAR_ULTIMAS_H * 3_600_000;
+    const ultimos30 = paginas.filter((o) => {
+      const t = Date.parse(o.criado_em);
+      return t >= agora - 30 * 86_400_000 && t <= corteRecente;
+    });
+    referencia = ultimos30.length ? Math.min(...ultimos30.map((o) => o.preco)) : normal;
     confianca = "alta";
   }
 
@@ -127,6 +136,7 @@ export function avaliarPreco(entrada: {
     m && m.vendedores >= 2 && (m.mediana || 0) > 0 && agora - Date.parse(m.checado_em) <= VALIDADE_MERCADO_H * 3_600_000;
   if (!referencia && mercadoValido) {
     referencia = m!.mediana!;
+    normal = referencia;
     confianca = "media";
   }
 
@@ -158,7 +168,7 @@ export function avaliarPreco(entrada: {
     desconto_verificado: verificado,
     de_inflado: inflado,
     maquiado: inflado && verificado < DESCONTO_MINIMO_REAL,
-    acima_do_normal: preco > referencia * 1.02,
+    acima_do_normal: preco > (normal || referencia) * 1.02,
     de_exibir: deExibir,
   };
 }

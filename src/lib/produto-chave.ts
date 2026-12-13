@@ -69,7 +69,7 @@ const RUIDO = new Set(
   [
     "original", "lacrado", "novo", "nova", "promocao", "promoção", "oferta", "frete", "gratis", "grátis", "envio", "imediato",
     "masculino", "feminino", "unissex", "perfume", "de", "da", "do", "das", "dos", "e", "com", "para", "pra", "o", "a",
-    "os", "as", "em", "no", "na", "kit", "cor", "preto", "preta", "branco", "branca", "garantia", "nf", "nota", "fiscal",
+    "os", "as", "em", "no", "na", "cor", "preto", "preta", "branco", "branca", "garantia", "nf", "nota", "fiscal",
   ].map((p) => p.normalize("NFD").replace(/[̀-ͯ]/g, ""))
 );
 
@@ -111,6 +111,7 @@ export function palavrasDoTitulo(titulo: string): string[] {
 /** Palavras que mudam o produto (versao, concentracao): se aparecem de um lado so, nao e o mesmo. */
 const VARIANTES = new Set([
   "pro", "max", "plus", "ultra", "mini", "lite", "fe", "se", "air", "neo", "prime", "turbo",
+  "kit", "combo", "pack", "unidades", "un", "pares", "refil", "refis",
   "extreme", "elixir", "intense", "intenso", "absolu", "absolute", "extrait", "parfum", "edp", "edt", "edc", "sport", "noir", "black", "night",
 ]);
 
