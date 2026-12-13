@@ -121,7 +121,7 @@ test("mesmo cupom chegando depois com condicao (outra fonte) sai normalmente", a
   db.prepare("DELETE FROM cupons_auto").run();
   await receberPostDeCupom("CUPOM SHOPEE R$ 80 OFF ativa na pagina https://s.shopee.com.br/abc", "fonte A");
   await receberPostDeCupom("Cupom Shopee R$ 80 OFF acima de R$ 599 https://s.shopee.com.br/abc", "fonte B");
-  const linhas = db.prepare("SELECT status, detalhe, fonte FROM cupons_auto ORDER BY criado_em").all();
+  const linhas = db.prepare("SELECT status, detalhe, fonte FROM cupons_auto ORDER BY fonte").all();
   assert.equal(linhas.length, 2);
   assert.equal(linhas[0].detalhe, "sem condicao de uso");
   assert.equal(linhas[1].status, "postado", `com condicao deveria sair (detalhe=${linhas[1].detalhe})`);
