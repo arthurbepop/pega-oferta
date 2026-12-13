@@ -1,0 +1,34 @@
+name: Vigia Externo Pega-Oferta
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    name: Checar https://ir.doispila.me/l/ping
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Verificar disponibilidade externa (/l/ping === pega-ok)
+        shell: bash
+        run: |
+          URL="https://ir.doispila.me/l/ping"
+          for tentativa in 1 2; do
+            CORPO="$(curl -fsS --max-time 15 "$URL" 2>&1 || true)"
+            if [ "$CORPO" = "pega-ok" ]; then
+              echo "OK (tentativa $tentativa): $URL respondeu pega-ok"
+              exit 0
+            fi
+            echo "Tentativa $tentativa falhou (resposta: ${CORPO:-vazia})"
+            if [ "$tentativa" -lt 2 ]; then
+              sleep 10
+            fi
+          done
+          echo "ERRO: $URL nao retornou pega-ok apos 2 tentativas."
+          exit 1
