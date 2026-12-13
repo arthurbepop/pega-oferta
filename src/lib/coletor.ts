@@ -499,6 +499,10 @@ async function coletarAwinPromotions(fonte: Fonte, marca: Marca): Promise<Result
     filtradas: 0,
     cupons: 0,
   };
+  if (!ehUrlAwinPromotions(fonte.url)) {
+    res.erro = "URL da Awin invalida (exige https://api.awin.com/publisher/<id>/...).";
+    return res;
+  }
   const cfg = getConfigOperacao();
   const token = (cfg.awin_api_token || process.env.AWIN_API_TOKEN || "").trim();
   if (!token) {
@@ -508,6 +512,8 @@ async function coletarAwinPromotions(fonte: Fonte, marca: Marca): Promise<Result
   try {
     const response = await fetchSeguro(fonte.url, {
       method: "POST",
+      redirect: "manual",
+      signal: AbortSignal.timeout(20_000),
       headers: {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
@@ -874,6 +880,24 @@ async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string)
   }
 }
 
+function hostDaUrl(urlStr: string): string {
+  try {
+    return new URL(urlStr).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+/** Garante que o AWIN_API_TOKEN so seja enviado para https://api.awin.com/publisher/<id>/... */
+export function ehUrlAwinPromotions(urlStr: string): boolean {
+  try {
+    const u = new URL(urlStr);
+    return u.protocol === "https:" && u.hostname.toLowerCase() === "api.awin.com" && /^\/publisher\/\d+\//i.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
 export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
   const db = getDb();
   const res: ResultadoColeta = {
@@ -904,14 +928,15 @@ export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
     return res;
   }
 
-  // Roteamento automatico para Promobit (ofertas + cupons ao vivo) e Awin Promotions API
-  if (/promobit\.com\.br/i.test(fonte.url)) {
+  // Roteamento automatico por hostname exato para Promobit, Pechinchou e Awin Promotions API
+  const host = hostDaUrl(fonte.url);
+  if (/(^|\.)promobit\.com\.br$/i.test(host)) {
     return coletarPromobit(fonte, marca);
   }
-  if (/pechinchou\.com\.br/i.test(fonte.url)) {
+  if (/(^|\.)pechinchou\.com\.br$/i.test(host)) {
     return coletarPechinchou(fonte, marca);
   }
-  if (/api\.awin\.com\/publisher\//i.test(fonte.url)) {
+  if (ehUrlAwinPromotions(fonte.url)) {
     return coletarAwinPromotions(fonte, marca);
   }
   // Canal publico do Telegram (t.me/canal): le a previa publica, sem login nem numero
