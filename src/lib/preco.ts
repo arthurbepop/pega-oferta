@@ -4,7 +4,19 @@
  */
 
 export function parseNumeroBR(str: string): number {
-  const limpo = str.replace(/\./g, "").replace(",", ".").replace(/[^\d.]/g, "");
+  const raw = str.trim().replace(/[^\d.,]/g, "");
+  if (!raw) return 0;
+  // Formato BR com virgula decimal: "1.299,90" ou "15,9"
+  if (/,\d{1,2}$/.test(raw)) {
+    const n = Number(raw.replace(/\./g, "").replace(",", "."));
+    return Number.isFinite(n) ? n : 0;
+  }
+  // Formato com ponto decimal: "15.90" ou "299.9" (1 ou 2 digitos finais; nao e milhar "1.299")
+  if (/\.\d{1,2}$/.test(raw) && !/\.\d{3}/.test(raw)) {
+    const n = Number(raw.replace(/,/g, ""));
+    return Number.isFinite(n) ? n : 0;
+  }
+  const limpo = raw.replace(/\./g, "").replace(",", ".");
   const n = Number(limpo);
   return Number.isFinite(n) ? n : 0;
 }
@@ -36,13 +48,13 @@ function falaDoFrete(meio: string): boolean {
   );
 }
 
-/** Outros valores que nao sao o preco do produto: parcela, minimo de compra, cashback. */
+/** Outros valores que nao sao o preco do produto: parcela, minimo de compra, cashback, cupom/desconto. */
 const VALOR_QUE_NAO_E_PRECO = new RegExp(
-  `(?:\\d{1,2}\\s*x\\s*(?:de\\s*)?|parcelas?\\s+de\\s*|acima\\s+de\\s*|compras?\\s+(?:a\\s+partir\\s+)?de\\s*|m[ií]nimo\\s+(?:de\\s*)?|cashback\\s+(?:de\\s*)?|economi[az]e?\\s+(?:de\\s*)?)R\\$\\s*[\\d.,]+`,
+  `(?:\\d{1,2}\\s*x\\s*(?:de\\s*)?|parcelas?\\s+de\\s*|acima\\s+de\\s*|compras?\\s+(?:a\\s+partir\\s+)?de\\s*|m[ií]nimo\\s+(?:de\\s*)?|cashback\\s+(?:de\\s+)?(?:at[eé]\\s+)?|economi[az]e?\\s+(?:de\\s+)?(?:at[eé]\\s+)?|desconto\\s+(?:de\\s+|:\\s*)?(?:at[eé]\\s+)?|cupom\\s+(?:de\\s+|:\\s*at[eé]\\s+)(?:at[eé]\\s+)?|b[oô]nus\\s+(?:de\\s+|:\\s*)?(?:at[eé]\\s+)?|(?:limite|teto|limitado\\s+a)\\s*(?:de\\s+|:\\s*)?(?:at[eé]\\s+)?|at[eé]\\s+)R\\$\\s*[\\d.,]+|R\\$\\s*[\\d.,]+\\s*(?:off\\b|de\\s+desconto\\b|de\\s+cashback\\b|em\\s+cashback\\b|de\\s+b[oô]nus\\b|de\\s+cr[eé]dito\\b)`,
   "gi"
 );
 
-const RE_VALOR = /R\$\s*(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)/i;
+const RE_VALOR = /R\$\s*(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)/i;
 
 export function extrairPrecos(texto: string): {
   preco: number;
@@ -75,10 +87,14 @@ export function extrairPrecos(texto: string): {
     if (preco > 0) return comDesconto(preco, antigo);
   }
 
-  // Fork: "De: 562 | Por: R$287" (Clube do Rei): o preco antigo vem sem "R$". So vale com o
-  // "por" logo depois e quando o antigo e maior que o atual (ate 90% de desconto)
+  // Fork: "De: 562 | Por: R$287" (Clube do Rei): o preco antigo vem sem "R$". So vale quando
+  // "de" inicia frase/linha ou traz ":"/"~" (evita confundir especificacao como "SSD de 512 por R$ 289")
+  // e quando o antigo e maior que o atual (ate 90% de desconto).
   const deSemCifrao = limpo.match(
-    new RegExp(`\\bde\\s*:?\\s*~?(\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2})?|\\d+(?:,\\d{1,2})?)~?\\s*[|/,-]?\\s*\\bpor\\s*:?\\s*\\*?${RE_VALOR.source}`, "i")
+    new RegExp(
+      `(?:(?:^|[\\r\\n|•—–\\-!?(\\[])\\s*\\bde\\s*:?\\s*~?|\\bde\\s*:\\s*~?|\\bde\\s+~)(\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2})?|\\d+(?:,\\d{1,2})?)~?\\s*[|/,-]?\\s*\\bpor\\s*:?\\s*\\*?${RE_VALOR.source}`,
+      "i"
+    )
   );
   if (deSemCifrao) {
     const antigo = parseNumeroBR(deSemCifrao[1]);

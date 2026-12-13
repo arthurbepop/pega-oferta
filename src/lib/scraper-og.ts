@@ -2,7 +2,7 @@ import { ehPaginaDeProduto } from "./afiliado";
 import { gerarId } from "./db";
 import { fetchSeguro, lerTextoTruncadoComLimite } from "./rede-segura";
 import { getDbV3 } from "./db-v3";
-import { fotoDoML } from "./ml-api";
+import { dadosDePrecoML, fotoDoML } from "./ml-api";
 import { fotoDaVitrineML } from "./afiliado";
 
 export interface MetadadosProduto {
@@ -144,18 +144,60 @@ function paginaDoProdutoAliExpress(urlStr: string): string {
   }
 }
 
+function extrairMetadadosObjetoML(d: Record<string, unknown>, fotoFallback: string): MetadadosProduto {
+  const buyBox = (d.buy_box_winner && typeof d.buy_box_winner === "object"
+    ? (d.buy_box_winner as { price?: unknown; original_price?: unknown })
+    : null);
+  const numPositivo = (v: unknown): number => {
+    const n = typeof v === "number" ? v : Number(v);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+  const precoAtual = numPositivo(buyBox?.price) || numPositivo(d.price);
+  const antigoBruto = numPositivo(buyBox?.original_price) || numPositivo(d.original_price);
+  const precoAntigo = antigoBruto > precoAtual ? antigoBruto : 0;
+  const tituloPagina = String(d.title || d.name || "").trim();
+
+  const fotos = (d.pictures as Array<{ secure_url?: string; url?: string }> | undefined) || [];
+  const fotoApi = (fotos[0]?.secure_url || fotos[0]?.url || (typeof d.thumbnail === "string" ? d.thumbnail : "") || "").replace(
+    /^http:/i,
+    "https:"
+  );
+  const imagemUrl = fotoApi || fotoFallback;
+
+  const status = typeof d.status === "string" ? d.status.toLowerCase() : "";
+  const qtd = typeof d.available_quantity === "number" ? d.available_quantity : null;
+  const semBuyBox = "buy_box_winner" in d && d.buy_box_winner === null && !(precoAtual > 0);
+  const esgotado =
+    status === "paused" ||
+    status === "closed" ||
+    status === "inactive" ||
+    (qtd !== null && qtd <= 0) ||
+    semBuyBox;
+
+  return { imagemUrl, tituloPagina, precoAtual, precoAntigo, esgotado };
+}
+
 /**
  * Le foto, titulo e preco da pagina. Com `exigirProduto`, so aceita a foto se a pagina final
  * (depois dos redirecionamentos) for de um produto: home, busca ou erro da loja trazem logo/banner.
  */
 export async function extrairMetadadosUrl(urlStr: string, exigirProduto = false): Promise<MetadadosProduto> {
-  // Fork: Mercado Livre bloqueia robo na pagina; com o app do ML configurado, a foto vem da API
+  // Fork: Mercado Livre bloqueia robo na pagina; com o app do ML configurado, foto e preco vem da API
+  let fotoFallbackML = "";
   if (/mercadoli(vre|bre)\./i.test(urlStr)) {
-    const foto = fotoDaVitrineML(urlStr) || (await fotoDoML(urlStr));
-    if (foto) return { imagemUrl: foto, tituloPagina: "", precoAtual: 0, precoAntigo: 0 };
+    fotoFallbackML = fotoDaVitrineML(urlStr);
+    const dadosML = await dadosDePrecoML(urlStr).catch(() => null);
+    if (dadosML) {
+      const meta = extrairMetadadosObjetoML(dadosML, fotoFallbackML);
+      if (!meta.imagemUrl) meta.imagemUrl = await fotoDoML(urlStr);
+      return meta;
+    }
+    if (!fotoFallbackML) {
+      fotoFallbackML = await fotoDoML(urlStr);
+    }
   }
   if (!urlStr || !/^https?:\/\//i.test(urlStr)) {
-    return { imagemUrl: "", tituloPagina: "", precoAtual: 0, precoAntigo: 0 };
+    return { imagemUrl: fotoFallbackML, tituloPagina: "", precoAtual: 0, precoAntigo: 0 };
   }
 
   urlStr = paginaDoProdutoAliExpress(urlStr);
@@ -174,7 +216,7 @@ export async function extrairMetadadosUrl(urlStr: string, exigirProduto = false)
 
     if (!res.ok) {
       await res.body?.cancel().catch(() => {});
-      return { imagemUrl: "", tituloPagina: "", precoAtual: 0, precoAntigo: 0 };
+      return { imagemUrl: fotoFallbackML, tituloPagina: "", precoAtual: 0, precoAntigo: 0 };
     }
     const pagina = res.url || urlStr;
     const documento = await lerTextoTruncadoComLimite(res, 4 * 1024 * 1024);
@@ -182,7 +224,9 @@ export async function extrairMetadadosUrl(urlStr: string, exigirProduto = false)
     const html = documento.slice(0, 600_000);
 
     // 1. Foto do produto (a pagina inteira: a landingImage da Amazon fica longe do topo)
-    const imagemUrl = exigirProduto && !ehPaginaComFotoDeProduto(pagina) ? "" : fotoDaPagina(documento, pagina);
+    const imagemUrl =
+      (exigirProduto && !ehPaginaComFotoDeProduto(pagina) ? "" : fotoDaPagina(documento, pagina)) ||
+      fotoFallbackML;
 
     // 2. Titulo (og:title / <title>)
     const titlePatterns = [
@@ -238,7 +282,7 @@ export async function extrairMetadadosUrl(urlStr: string, exigirProduto = false)
     const esgotado = /schema\.org\/(OutOfStock|SoldOut)/i.test(html) && !/schema\.org\/InStock/i.test(html);
     return { imagemUrl, tituloPagina, precoAtual, precoAntigo, esgotado };
   } catch {
-    return { imagemUrl: "", tituloPagina: "", precoAtual: 0, precoAntigo: 0 };
+    return { imagemUrl: fotoFallbackML, tituloPagina: "", precoAtual: 0, precoAntigo: 0 };
   }
 }
 
