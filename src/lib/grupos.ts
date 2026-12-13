@@ -13,6 +13,7 @@ import { lerRegrasRedes, type RegrasRedes } from "./regras-redes";
 import { lerRegrasInstagram } from "./regras-instagram";
 import { limiteDoDiaDaRede, motivoForaDoInstagram } from "./instagram-criterio";
 import { PREFIXO_BUFFER, cotaLiberaCanal, esperaApresentacao } from "./buffer";
+import { ConjuntoLimitado } from "./cache-limitado";
 import { motivoAcessorio, pesoNaFila } from "./prioridade-nicho";
 import { MOTIVO_VENCIDA, limiteValidadeISO, ofertaVencida } from "./validade-fila";
 import { PREFIXO_BUG } from "./bug-alerta";
@@ -860,7 +861,7 @@ export async function enviarDoGrupo(
 }
 
 /** Fork (BUG): ofertas que ja sairam como BUG nesta execucao (o coletor pode ver a mesma duas vezes). */
-const bugsDisparados = new Set<string>();
+const bugsDisparados = new ConjuntoLimitado<string>(1_000, 24 * 3600_000);
 
 /**
  * Fork (09/12/2026): BUG do La Promotion e do EconoMister sai na hora em todos os destinos ativos
@@ -916,12 +917,12 @@ export async function dispararBug(
   return { enviadas: r.enviados, detalhe: r.detalhe };
 }
 
-let rodadaEmAndamento = false;
+const gRodada = globalThis as typeof globalThis & { __pegaRodadaEnviosRodando?: boolean };
 
 /** Roda sozinho no servidor: tria todos os grupos e manda nos automaticos quando der a hora de cada um. */
 export async function rodadaDeEnvios(): Promise<{ postadas: number; notas: string[] }> {
-  if (rodadaEmAndamento) return { postadas: 0, notas: [] };
-  rodadaEmAndamento = true;
+  if (gRodada.__pegaRodadaEnviosRodando) return { postadas: 0, notas: [] };
+  gRodada.__pegaRodadaEnviosRodando = true;
   let postadas = 0;
   const notas: string[] = [];
   try {
@@ -946,7 +947,7 @@ export async function rodadaDeEnvios(): Promise<{ postadas: number; notas: strin
       if (r.enviadas || r.detalhe) notas.push(`${g.nome || "grupo"}: ${r.enviadas}${r.enviadas ? "" : ` (${r.detalhe})`}`);
     }
   } finally {
-    rodadaEmAndamento = false;
+    gRodada.__pegaRodadaEnviosRodando = false;
   }
   return { postadas, notas };
 }

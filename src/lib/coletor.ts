@@ -21,6 +21,7 @@ import { extrairCupom, extrairPrecos, limparTituloOferta, parsearTextoOferta } f
 import { extrairMetadadosUrl, registrarCupomAutomatico } from "./scraper-og";
 import { registrarPrecoHistorico } from "./db-v3";
 import { fetchSeguro, lerTextoComLimite } from "./rede-segura";
+import { ConjuntoLimitado } from "./cache-limitado";
 import { finalizarLinkAfiliado } from "./shopee-api";
 import { ehFonteDeTerceiro, fontesTerceirosLiberadas } from "./termos";
 import { canalTelegramDaUrl, lerPostsDaPrevia, urlPreviaTelegram, type PostTelegram } from "./telegram-publico";
@@ -104,7 +105,7 @@ function passaNosFiltros(
   return true;
 }
 
-const hashesEmVoo = new Set<string>();
+const hashesEmVoo = new ConjuntoLimitado<string>(2_000, 10 * 60_000);
 
 function normalizarTituloDedup(titulo: string): string {
   return titulo
@@ -222,7 +223,7 @@ let filaLinksPromobit: Promise<unknown> = Promise.resolve();
 
 export const PROMOBIT_BLOQUEADO = "bloqueado" as const;
 /** Ofertas que ja sabemos que nao tem link de loja (ex.: vitrine do ML): nao consulta de novo. */
-const promobitSemLinkDeLoja = new Set<number>();
+const promobitSemLinkDeLoja = new ConjuntoLimitado<number>(5_000, 24 * 3600_000);
 
 /** Le o destino real da oferta no Promobit (/Redirect/to/<id>/). */
 async function destinoDaOfertaPromobit(offerId: number): Promise<string | null | typeof PROMOBIT_BLOQUEADO> {
@@ -393,76 +394,74 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
         continue;
       }
       const liberarPromobit = reservarDedup(hashDedup, titulo);
+      try {
+        // Link da loja de verdade (nunca a pagina do Promobit)
+        if (
+          !o.offerId ||
+          promobitSemLinkDeLoja.has(o.offerId) ||
+          /(^|\.)promobit\.com\.br$/i.test(o.storeDomain || "")
+        ) {
+          res.filtradas++;
+          continue;
+        }
+        const destino = o.offerId ? await destinoDaOfertaPromobit(o.offerId) : null;
+        if (destino === PROMOBIT_BLOQUEADO) {
+          res.erro = "Promobit limitou os acessos. As ofertas que faltaram entram na proxima coleta.";
+          break;
+        }
+        const link = destino ? await linkDaLojaComTag(destino, marca) : null;
+        if (!link) {
+          if (destino) promobitSemLinkDeLoja.add(o.offerId);
+          res.filtradas++;
+          continue;
+        }
+        const mesmaUrl = db.prepare("SELECT 1 FROM ofertas WHERE url_original = ? LIMIT 1").get(link.urlLoja);
+        if (mesmaUrl) {
+          res.duplicadas++;
+          continue;
+        }
 
-      // Link da loja de verdade (nunca a pagina do Promobit)
-      if (
-        !o.offerId ||
-        promobitSemLinkDeLoja.has(o.offerId) ||
-        /(^|\.)promobit\.com\.br$/i.test(o.storeDomain || "")
-      ) {
-        res.filtradas++;
-        if (typeof liberarPromobit === "function") liberarPromobit();
-        continue;
-      }
-      const destino = o.offerId ? await destinoDaOfertaPromobit(o.offerId) : null;
-      if (destino === PROMOBIT_BLOQUEADO) {
-        res.erro = "Promobit limitou os acessos. As ofertas que faltaram entram na proxima coleta.";
-        if (typeof liberarPromobit === "function") liberarPromobit();
-        break;
-      }
-      const link = destino ? await linkDaLojaComTag(destino, marca) : null;
-      if (!link) {
-        if (destino) promobitSemLinkDeLoja.add(o.offerId);
-        res.filtradas++;
-        if (typeof liberarPromobit === "function") liberarPromobit();
-        continue;
-      }
-      const mesmaUrl = db.prepare("SELECT 1 FROM ofertas WHERE url_original = ? LIMIT 1").get(link.urlLoja);
-      if (mesmaUrl) {
-        res.duplicadas++;
-        if (typeof liberarPromobit === "function") liberarPromobit();
-        continue;
-      }
+        const lojaFinal = mapearLojaPorDominio(o.storeDomain, o.storeName);
+        const imagem = o.offerPhoto
+          ? o.offerPhoto.startsWith("http")
+            ? o.offerPhoto
+            : `https://i.promobit.com.br${o.offerPhoto}`
+          : "";
+        const cupom = (o.offerCoupon || "").trim().toUpperCase();
+        const criadoEm =
+          o.offerPublished && !Number.isNaN(Date.parse(o.offerPublished))
+            ? new Date(o.offerPublished).toISOString()
+            : new Date().toISOString();
+        const origemLabel = o.storeName ? `Promobit · ${o.storeName}` : "Promobit";
 
-      const lojaFinal = mapearLojaPorDominio(o.storeDomain, o.storeName);
-      const imagem = o.offerPhoto
-        ? o.offerPhoto.startsWith("http")
-          ? o.offerPhoto
-          : `https://i.promobit.com.br${o.offerPhoto}`
-        : "";
-      const cupom = (o.offerCoupon || "").trim().toUpperCase();
-      const criadoEm =
-        o.offerPublished && !Number.isNaN(Date.parse(o.offerPublished))
-          ? new Date(o.offerPublished).toISOString()
-          : new Date().toISOString();
-      const origemLabel = o.storeName ? `Promobit · ${o.storeName}` : "Promobit";
+        insertStmt.run(
+          gerarId("ofr"),
+          marca.id,
+          fonte.id,
+          titulo,
+          lojaFinal,
+          preco,
+          precoAntigo,
+          descontoPct,
+          cupom,
+          link.urlLoja,
+          link.urlAfiliado,
+          imagem,
+          hashDedup,
+          origemLabel,
+          `${titulo} — ${o.storeName || ""}`.slice(0, 300),
+          criadoEm
+        );
 
-      insertStmt.run(
-        gerarId("ofr"),
-        marca.id,
-        fonte.id,
-        titulo,
-        lojaFinal,
-        preco,
-        precoAntigo,
-        descontoPct,
-        cupom,
-        link.urlLoja,
-        link.urlAfiliado,
-        imagem,
-        hashDedup,
-        origemLabel,
-        `${titulo} — ${o.storeName || ""}`.slice(0, 300),
-        criadoEm
-      );
-
-      if (cupom) {
-        registrarCupomAutomatico(cupom, lojaFinal, titulo);
-        res.cupons = (res.cupons || 0) + 1;
+        if (cupom) {
+          registrarCupomAutomatico(cupom, lojaFinal, titulo);
+          res.cupons = (res.cupons || 0) + 1;
+        }
+        if (preco > 0) registrarPrecoHistorico(hashDedup, preco);
+        res.novas++;
+      } finally {
+        liberarPromobit();
       }
-      if (preco > 0) registrarPrecoHistorico(hashDedup, preco);
-      res.novas++;
-      if (typeof liberarPromobit === 'function') liberarPromobit();
     }
 
     // Importa tambem os cupons reais do Promobit direto no Radar de Cupons
@@ -1011,44 +1010,45 @@ export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
         continue;
       }
       const liberarRss = reservarDedup(hashDedup, titulo);
+      try {
+        const conv = await finalizarLinkAfiliado(converterLinkAfiliado(urlExpandida, marca), urlExpandida);
+        // So link oficial de loja (Amazon, Mercado Livre, Shopee, AliExpress)
+        if (!ehLojaOficial(conv.loja)) {
+          res.filtradas++;
+          continue;
+        }
+        const lojaFinal = conv.loja;
 
-      const conv = await finalizarLinkAfiliado(converterLinkAfiliado(urlExpandida, marca), urlExpandida);
-      // So link oficial de loja (Amazon, Mercado Livre, Shopee, AliExpress)
-      if (!ehLojaOficial(conv.loja)) {
-        res.filtradas++;
-        if (typeof liberarRss === "function") liberarRss();
-        continue;
+        const pubDate = extrairTagXml(bloco, "pubDate") || extrairTagXml(bloco, "updated");
+        const criadoEm =
+          pubDate && !Number.isNaN(Date.parse(pubDate))
+            ? new Date(pubDate).toISOString()
+            : new Date().toISOString();
+
+        insertStmt.run(
+          gerarId("ofr"),
+          marca.id,
+          fonte.id,
+          titulo.slice(0, 140),
+          lojaFinal,
+          preco,
+          precoAntigo,
+          descontoPct,
+          cupom,
+          urlExpandida,
+          conv.urlAfiliado,
+          imagem,
+          hashDedup,
+          fonte.nome,
+          textoCombinado.slice(0, 500),
+          criadoEm
+        );
+        if (cupom) registrarCupomAutomatico(cupom, lojaFinal, titulo);
+        if (preco > 0) registrarPrecoHistorico(hashDedup, preco);
+        res.novas++;
+      } finally {
+        liberarRss();
       }
-      const lojaFinal = conv.loja;
-
-      const pubDate = extrairTagXml(bloco, "pubDate") || extrairTagXml(bloco, "updated");
-      const criadoEm =
-        pubDate && !Number.isNaN(Date.parse(pubDate))
-          ? new Date(pubDate).toISOString()
-          : new Date().toISOString();
-
-      insertStmt.run(
-        gerarId("ofr"),
-        marca.id,
-        fonte.id,
-        titulo.slice(0, 140),
-        lojaFinal,
-        preco,
-        precoAntigo,
-        descontoPct,
-        cupom,
-        urlExpandida,
-        conv.urlAfiliado,
-        imagem,
-        hashDedup,
-        fonte.nome,
-        textoCombinado.slice(0, 500),
-        criadoEm
-      );
-      if (cupom) registrarCupomAutomatico(cupom, lojaFinal, titulo);
-      if (preco > 0) registrarPrecoHistorico(hashDedup, preco);
-      res.novas++;
-      if (typeof liberarRss === 'function') liberarRss();
     }
 
     db.prepare(

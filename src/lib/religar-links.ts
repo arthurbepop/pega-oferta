@@ -4,9 +4,10 @@ import type { Marca } from "./db";
 import { getDbGrupos, MOTIVO_SEM_TAG, triarTodos } from "./grupos";
 import { urlDaLojaNaMensagem } from "./parser";
 import { finalizarLinkAfiliado } from "./shopee-api";
+import { ConjuntoLimitado } from "./cache-limitado";
 
 const MOTIVO_SEM_LINK = "Sem link oficial de loja";
-const jaTentadas = new Set<string>();
+const jaTentadas = new ConjuntoLimitado<string>(2_000, 72 * 3600_000);
 /** Tentativa vale por oferta + tags salvas: trocou/salvou a tag, tenta de novo. */
 function chave(ofertaId: string, marcaId: string): string {
   const m = getDbGrupos()
@@ -16,7 +17,7 @@ function chave(ofertaId: string, marcaId: string): string {
 }
 
 const AGREGADOR = /^https?:\/\/([a-z0-9-]+\.)*(promobit|pechinchou)\.com\.br\//i;
-let rodando = false;
+const gReligar = globalThis as typeof globalThis & { __pegaReligarLinksRodando?: boolean };
 
 /**
  * Ofertas que cairam em "Sem link oficial de loja" (encurtador novo, vitrine do ML, link de outro
@@ -25,8 +26,8 @@ let rodando = false;
  * ultimos 3 dias, ate 15 por rodada.
  */
 export async function religarLinksSemLoja(): Promise<{ religadas: number; tentadas: number }> {
-  if (rodando) return { religadas: 0, tentadas: 0 };
-  rodando = true;
+  if (gReligar.__pegaReligarLinksRodando) return { religadas: 0, tentadas: 0 };
+  gReligar.__pegaReligarLinksRodando = true;
   try {
     const db = getDbGrupos();
     const desde = new Date(Date.now() - 3 * 86_400_000).toISOString();
@@ -93,6 +94,6 @@ export async function religarLinksSemLoja(): Promise<{ religadas: number; tentad
     }
     return { religadas, tentadas: candidatas.length };
   } finally {
-    rodando = false;
+    gReligar.__pegaReligarLinksRodando = false;
   }
 }

@@ -4,6 +4,7 @@ import { getDbV3, type Cupom } from "@/lib/db-v3";
 import { lerPadraoCupom, resolverLinksLojasComAfiliado } from "@/lib/cupom-padrao-server";
 import { cabecalhosWhatsapp } from "@/lib/segredo-interno";
 import { MSG_MODO_TESTE } from "@/lib/disparador";
+import { CacheLimitado } from "@/lib/cache-limitado";
 
 export const dynamic = "force-dynamic";
 
@@ -18,8 +19,8 @@ const NOMES_LOJAS: Record<string, string> = {
   outra: "Oferta Especial",
 };
 
-// Trava simples anti-duplo-clique/reenvio (8 segundos por cupom + destino)
-const enviosRecentes = new Map<string, number>();
+// Trava simples anti-duplo-clique/reenvio (8 segundos por cupom + destino, com teto LRU/TTL)
+const enviosRecentes = new CacheLimitado<string, number>(1_000, 8_000);
 
 export async function POST(
   req: Request,
@@ -93,17 +94,17 @@ export async function POST(
     });
   }
 
-  const agora = Date.now();
   const resultados: { destino: string; ok: boolean; erro?: string; ignorado_duplicado?: boolean }[] = [];
 
   for (const destino of destinos) {
     const chave = `${row.id}::${destino}`;
+    const agoraDestino = Date.now();
     const ultimo = enviosRecentes.get(chave) || 0;
-    if (agora - ultimo < 8000) {
+    if (agoraDestino - ultimo < 8000) {
       resultados.push({ destino, ok: true, ignorado_duplicado: true });
       continue;
     }
-    enviosRecentes.set(chave, agora);
+    enviosRecentes.set(chave, agoraDestino);
 
     try {
       const res = await fetch(`${WA_URL}/enviar`, {

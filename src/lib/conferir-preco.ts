@@ -67,9 +67,11 @@ export function conferenciaLigada(): boolean {
   return process.env.PEGA_CONFERIR_PRECO !== "0";
 }
 
+import { CacheLimitado } from "./cache-limitado";
+
 /** Mesma oferta nao e relida a cada volta do piloto: guarda a ultima conferencia por 10 minutos. */
-const cache = new Map<string, { em: number; resultado: Conferencia }>();
 const VALIDADE_CACHE_MS = 10 * 60_000;
+const cache = new CacheLimitado<string, Conferencia>(1_000, VALIDADE_CACHE_MS);
 
 export async function conferirPrecoNaLoja(oferta: {
   id: string;
@@ -81,7 +83,7 @@ export async function conferirPrecoNaLoja(oferta: {
   texto_original?: string | null;
 }): Promise<Conferencia> {
   const guardado = cache.get(oferta.id);
-  if (guardado && Date.now() - guardado.em < VALIDADE_CACHE_MS) return guardado.resultado;
+  if (guardado) return guardado;
 
   // Imports aqui dentro: o modulo continua puro para os testes (sem banco e sem rede)
   const { extrairMetadadosUrl } = await import("./scraper-og");
@@ -102,6 +104,6 @@ export async function conferirPrecoNaLoja(oferta: {
   if (resultado.precoLoja > 0 && oferta.hash_dedup && resultado.precoLoja < oferta.preco * LIMITE_LEITURA) {
     registrarPrecoHistorico(oferta.hash_dedup, resultado.precoLoja);
   }
-  cache.set(oferta.id, { em: Date.now(), resultado });
+  cache.set(oferta.id, resultado);
   return resultado;
 }
