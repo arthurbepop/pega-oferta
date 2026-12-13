@@ -42,6 +42,31 @@ function validarSenha(senha) {
   }
 }
 
+/**
+ * Le PEGA_BACKUP_SENHA de `env` e, no Windows (ex.: tarefa agendada em S4U sem herdar HKCU
+ * diretamente no cmd.exe), consulta o Registro de Usuario como fallback sem gravar em log.
+ */
+export function lerSenhaBackup(
+  env = process.env,
+  { executar = spawnSync, platform = process.platform, consultarRegistro = env === process.env } = {}
+) {
+  const direta = (env.PEGA_BACKUP_SENHA || "").trim();
+  if (direta) return direta;
+  if (platform === "win32" && consultarRegistro) {
+    try {
+      const r = executar(
+        "powershell.exe",
+        ["-NoProfile", "-Command", "[System.Environment]::GetEnvironmentVariable('PEGA_BACKUP_SENHA','User')"],
+        { encoding: "utf8", timeout: 5_000 }
+      );
+      if (r?.status === 0) return String(r.stdout || "").trim();
+    } catch {
+      /* segue vazio */
+    }
+  }
+  return "";
+}
+
 function sanitizarMensagem(texto, segredos = []) {
   let out = String(texto ?? "");
   for (const s of segredos) {
@@ -466,7 +491,7 @@ export async function enviarBackupParaNuvemSeConfigurado(
     notificarTelegram,
   } = {}
 ) {
-  const senha = env.PEGA_BACKUP_SENHA || "";
+  const senha = lerSenhaBackup(env, { executar });
   const remote = resolverRemoteRclone(env, { binario, executar });
   const tgBkp = telegramConfig || lerConfigTelegramBackup(dadosDir, env);
   const usarTelegram = !remote && Boolean(tgBkp?.token && tgBkp?.chatId);
@@ -559,7 +584,7 @@ if (ehPrincipal) {
     if (encEntrada) {
       const saida = argVal(argv, "--saida");
       if (!saida) throw new Error("Informe --saida <pasta-restauracao>");
-      const senha = process.env.PEGA_BACKUP_SENHA || "";
+      const senha = lerSenhaBackup(process.env);
       const res = descriptografarBackup(path.resolve(encEntrada), senha, path.resolve(saida));
       console.log(`[backup-nuvem] Restauracao concluida em ${path.resolve(saida)} (${res.arquivos} arquivos).`);
       return;
@@ -568,15 +593,17 @@ if (ehPrincipal) {
     if (!origem) throw new Error("Informe --origem <pasta-backup>");
     const remote = argVal(argv, "--remote");
     const destinoNuvem = argVal(argv, "--destino-nuvem");
+    const senhaCli = lerSenhaBackup(process.env);
     const env = {
       ...process.env,
+      ...(senhaCli ? { PEGA_BACKUP_SENHA: senhaCli } : {}),
       ...(remote ? { PEGA_BACKUP_RCLONE_REMOTE: remote } : {}),
       ...(destinoNuvem ? { PEGA_BACKUP_NUVEM_DIR: destinoNuvem } : {}),
     };
     const out = await enviarBackupParaNuvemSeConfigurado(path.resolve(origem), { env });
     if (!out.enviado) process.exitCode = 1;
   })().catch((err) => {
-    const msg = sanitizarMensagem(err instanceof Error ? err.message : String(err), [process.env.PEGA_BACKUP_SENHA || ""]);
+    const msg = sanitizarMensagem(err instanceof Error ? err.message : String(err), [lerSenhaBackup(process.env)]);
     console.error("[backup-nuvem] ERRO:", msg);
     process.exit(1);
   });
