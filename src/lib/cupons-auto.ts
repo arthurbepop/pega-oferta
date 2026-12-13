@@ -10,7 +10,7 @@
 import { getConfigOperacao, getDb, gerarId } from "./db";
 import { dentroDaJanela } from "./disparador";
 import { PREFIXO_BUFFER } from "./buffer";
-import { lerPadraoCupom, resolverLinksLojasComAfiliado } from "./cupom-padrao-server";
+import { lerPadraoCupom, resolverLinkCupomLojaAsync } from "./cupom-padrao-server";
 import { registrarCupomAutomatico } from "./scraper-og";
 import { enviarTexto } from "./posts-especiais";
 import { gerarArteCupom } from "./arte-cupom-auto";
@@ -142,9 +142,9 @@ function ultimoPostDeCupom(jid: string): number {
   return row?.ultimo ? Date.parse(row.ultimo) || 0 : 0;
 }
 
-function linkDaPaginaDeCupons(loja: string): string {
+async function linkDaPaginaDeCupons(loja: string): Promise<string> {
   try {
-    return resolverLinksLojasComAfiliado(lerPadraoCupom())[loja] || "";
+    return await resolverLinkCupomLojaAsync(loja, lerPadraoCupom());
   } catch {
     return "";
   }
@@ -172,7 +172,7 @@ function acharRecente(chave: string, horas: number): LinhaCupom | undefined {
 }
 
 async function postarCupom(id: string, c: CupomGeral): Promise<string> {
-  const link = linkDaPaginaDeCupons(c.loja);
+  const link = await linkDaPaginaDeCupons(c.loja);
   if (!link) {
     banco().prepare("UPDATE cupons_auto SET status = 'ignorado', detalhe = ? WHERE id = ?").run("sem link de afiliado da loja", id);
     return "ignorado: sem link de afiliado da loja";

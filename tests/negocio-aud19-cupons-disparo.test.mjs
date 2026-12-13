@@ -36,11 +36,11 @@ test("AUD-19: aviso antecipado de cupom ha 10 min NAO bloqueia a postagem do pro
   salvarConfigOperacao({ modo_teste: true, horario_inicio: "00:00", horario_fim: "23:59", limite_diario: 200, intervalo_segundos: 0 });
   const marca = db.prepare("SELECT id FROM marcas LIMIT 1").get();
   if (marca) {
-    db.prepare("UPDATE marcas SET mercadolivre_tag = 'minhatag' WHERE id = ?").run(marca.id);
+    db.prepare("UPDATE marcas SET mercadolivre_tag = 'minhatag:12345678' WHERE id = ?").run(marca.id);
   } else {
     db.prepare(
       `INSERT INTO marcas (id, nome, slug, descricao, cor_primaria, cor_fundo, logo_url, template_mensagem, amazon_tag, shopee_id, mercadolivre_tag, aliexpress_id, awin_id, criado_em)
-       VALUES ('mrc_19', 'Teste', 'teste', '', '#000', '#fff', '', '', '', '', 'minhatag', '', '', ?)`
+       VALUES ('mrc_19', 'Teste', 'teste', '', '#000', '#fff', '', '', '', '', 'minhatag:12345678', '', '', ?)`
     ).run(dezMinAtras);
   }
   db.prepare(

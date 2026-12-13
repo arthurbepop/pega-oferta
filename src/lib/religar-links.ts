@@ -11,7 +11,7 @@ const jaTentadas = new ConjuntoLimitado<string>(2_000, 72 * 3600_000);
 /** Tentativa vale por oferta + tags salvas: trocou/salvou a tag, tenta de novo. */
 function chave(ofertaId: string, marcaId: string): string {
   const m = getDbGrupos()
-    .prepare("SELECT amazon_tag, mercadolivre_tag, shopee_id, aliexpress_id FROM marcas WHERE id = ?")
+    .prepare("SELECT amazon_tag, mercadolivre_tag, shopee_id, aliexpress_id, awin_id FROM marcas WHERE id = ?")
     .get(marcaId) as Record<string, string> | undefined;
   return `${ofertaId}|${m ? Object.values(m).join("|") : ""}`;
 }

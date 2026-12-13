@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { getDb, type Marca } from "@/lib/db";
 import { converterLinkAfiliado } from "@/lib/afiliado";
+import { finalizarLinkAfiliado } from "@/lib/shopee-api";
 
 export interface PadraoCupom {
   estilo: "oficial" | "dark" | "personalizado";
@@ -71,25 +72,45 @@ export function salvarPadraoCupom(proximo: PadraoCupom): void {
   fs.writeFileSync(caminhoPadraoCupom(), JSON.stringify(proximo, null, 2), "utf8");
 }
 
-export function resolverLinksLojasComAfiliado(padrao: PadraoCupom): Record<string, string> {
+function marcaAtiva(): Marca | undefined {
   const db = getDb();
-  const marca = db
+  return db
     .prepare("SELECT * FROM marcas WHERE ativa = 1 ORDER BY criado_em ASC LIMIT 1")
     .get() as unknown as Marca | undefined;
+}
 
+/**
+ * Resolve os links das paginas de cupom com afiliado.
+ * Nunca devolve URL crua sem tag de afiliado (!conv.convertido -> "").
+ */
+export function resolverLinksLojasComAfiliado(padrao: PadraoCupom): Record<string, string> {
+  const marca = marcaAtiva();
   const resultado: Record<string, string> = {};
   for (const [loja, urlBase] of Object.entries(LINKS_BASE_LOJAS)) {
     const custom = (padrao.linksPorLoja?.[loja] || "").trim();
     const alvo = custom || urlBase;
-    if (!alvo) {
+    if (!alvo || !marca) {
       resultado[loja] = "";
       continue;
     }
-    if (marca) {
-      resultado[loja] = converterLinkAfiliado(alvo, marca).urlAfiliado;
-    } else {
-      resultado[loja] = alvo;
-    }
+    const conv = converterLinkAfiliado(alvo, marca);
+    resultado[loja] = conv.convertido ? conv.urlAfiliado : "";
   }
   return resultado;
+}
+
+/**
+ * Resolve o link de cupom de uma loja garantindo afiliado (inclusive link curto oficial da
+ * Shopee Open API quando configurada). Retorna "" se nao conseguir afiliar.
+ */
+export async function resolverLinkCupomLojaAsync(
+  loja: string,
+  padrao: PadraoCupom = lerPadraoCupom(),
+  urlCustom?: string
+): Promise<string> {
+  const marca = marcaAtiva();
+  const alvo = (urlCustom || padrao.linksPorLoja?.[loja] || LINKS_BASE_LOJAS[loja] || "").trim();
+  if (!alvo || !marca) return "";
+  const conv = await finalizarLinkAfiliado(converterLinkAfiliado(alvo, marca), alvo);
+  return conv.convertido ? conv.urlAfiliado : "";
 }

@@ -360,9 +360,9 @@ export async function desencurtarUrl(urlInicial: string): Promise<string> {
 export function extrairHashDedup(urlStr: string, tituloFallback = ""): string {
   const loja = detectarLoja(urlStr);
 
-  // Amazon ASIN
+  // Amazon ASIN (inclui formato mobile /gp/aw/d/<ASIN>)
   if (loja === "amazon") {
-    const m = urlStr.match(/(?:\/dp\/|\/gp\/product\/|\/product\/)([A-Z0-9]{10})/i);
+    const m = urlStr.match(/(?:\/dp\/|\/gp\/product\/|\/gp\/aw\/d\/|\/product\/)([A-Z0-9]{10})/i);
     if (m) return `amazon:${m[1].toUpperCase()}`;
   }
 
@@ -486,6 +486,14 @@ export function normalizarTagMercadoLivre(valor?: string | null): string {
   return t.word || t.tool;
 }
 
+/** Remove parametros de query comparando nomes sem diferenciar maiusculas/minusculas. */
+export function removerParametrosCaseInsensitive(u: URL, nomes: readonly string[]) {
+  const alvo = new Set(nomes.map((n) => n.toLowerCase()));
+  for (const chave of Array.from(u.searchParams.keys())) {
+    if (alvo.has(chave.toLowerCase())) u.searchParams.delete(chave);
+  }
+}
+
 export function converterLinkAfiliado(
   urlExpandida: string,
   marca: Pick<
@@ -498,7 +506,7 @@ export function converterLinkAfiliado(
   try {
     const u = new URL(urlExpandida);
 
-    // Limpa parametros de rastreio de terceiros
+    // Limpa parametros de rastreio de terceiros (case-insensitive)
     const remover = [
       "tag",
       "ref",
@@ -539,7 +547,7 @@ export function converterLinkAfiliado(
       "matt_event_ts",
       "matt_d2id",
     ];
-    for (const p of remover) u.searchParams.delete(p);
+    removerParametrosCaseInsensitive(u, remover);
 
     const amz = tagValida(marca.amazon_tag);
     const ml = tagValida(marca.mercadolivre_tag);
@@ -548,9 +556,11 @@ export function converterLinkAfiliado(
     const awin = tagValida(marca.awin_id);
 
     if (loja === "amazon" && amz) {
-      const m = urlExpandida.match(/(?:\/dp\/|\/gp\/product\/)([A-Z0-9]{10})/i);
+      const m = urlExpandida.match(/(?:\/dp\/|\/gp\/product\/|\/gp\/aw\/d\/|\/product\/)([A-Z0-9]{10})/i);
+      const hostNorm = u.hostname.toLowerCase().replace(/^m\./, "www.");
+      const hostAmazon = /^amazon\./i.test(hostNorm) ? `www.${hostNorm}` : hostNorm;
       const urlLimpa = m
-        ? `https://www.amazon.com.br/dp/${m[1].toUpperCase()}?tag=${encodeURIComponent(amz)}`
+        ? `https://${hostAmazon}/dp/${m[1].toUpperCase()}?tag=${encodeURIComponent(amz)}`
         : (() => {
             u.searchParams.set("tag", amz);
             return u.toString();
@@ -589,8 +599,7 @@ export function converterLinkAfiliado(
     if (ehLojaAwin(loja)) {
       const destino = destinoAwin(urlExpandida)?.destino || urlExpandida;
       const limpo = new URL(destino);
-      for (const p of remover) limpo.searchParams.delete(p);
-      for (const p of ["awc", "source", "sv1", "sv_campaign_id"]) limpo.searchParams.delete(p);
+      removerParametrosCaseInsensitive(limpo, [...remover, "awc", "source", "sv1", "sv_campaign_id"]);
       if (!awin) return { urlAfiliado: limpo.toString(), loja, convertido: false };
       return {
         urlAfiliado: `https://www.awin1.com/cread.php?awinmid=${LOJAS_AWIN[loja].mid}&awinaffid=${encodeURIComponent(

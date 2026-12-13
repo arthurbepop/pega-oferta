@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getConfigOperacao } from "@/lib/db";
 import { getDbV3, type Cupom } from "@/lib/db-v3";
-import { lerPadraoCupom, resolverLinksLojasComAfiliado } from "@/lib/cupom-padrao-server";
+import { lerPadraoCupom, resolverLinkCupomLojaAsync } from "@/lib/cupom-padrao-server";
 import { cabecalhosWhatsapp } from "@/lib/segredo-interno";
 import { MSG_MODO_TESTE } from "@/lib/disparador";
 import { CacheLimitado } from "@/lib/cache-limitado";
@@ -52,9 +52,8 @@ export async function POST(
 
   const cfg = getConfigOperacao();
   const padrao = lerPadraoCupom();
-  const linksResolvidos = resolverLinksLojasComAfiliado(padrao);
   const lojaNome = NOMES_LOJAS[row.loja] || row.loja;
-  const linkFinal = (body.link_cupom || linksResolvidos[row.loja] || "").trim();
+  const linkFinal = await resolverLinkCupomLojaAsync(row.loja, padrao, body.link_cupom);
   const validadeLimpa =
     row.validade && !/detectado automaticamente/i.test(row.validade) ? row.validade.trim() : "";
   const minimoTxt = row.valor_minimo > 0 ? `R$ ${row.valor_minimo.toFixed(0)}` : "";

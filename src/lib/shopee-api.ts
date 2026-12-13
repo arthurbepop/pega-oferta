@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { getDb } from "./db";
-import type { LojaDetectada } from "./afiliado";
+import { removerParametrosCaseInsensitive, type LojaDetectada } from "./afiliado";
 
 /**
  * Shopee Affiliate Open API (Brasil).
@@ -135,9 +135,21 @@ export async function finalizarLinkAfiliado<
   let limpa = urlProduto;
   try {
     const u = new URL(urlProduto);
-    for (const p of ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "af_siteid", "sp_atk", "xptdk"]) {
-      u.searchParams.delete(p);
-    }
+    removerParametrosCaseInsensitive(u, [
+      "utm_source",
+      "utm_medium",
+      "utm_campaign",
+      "utm_content",
+      "utm_term",
+      "af_siteid",
+      "af_sub_siteid",
+      "af_click_lookback",
+      "sp_atk",
+      "xptdk",
+      "mmp_pid",
+      "uls_trackid",
+      "gads_t_sig",
+    ]);
     limpa = u.toString();
   } catch {
     /* usa como veio */
