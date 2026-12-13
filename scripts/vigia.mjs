@@ -17,11 +17,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
-import { relogioNoFuso } from "../src/lib/fuso.ts";
+import { parseDataNoFuso, relogioNoFuso } from "../src/lib/fuso.ts";
 
 const APP_URL = (process.env.APP_URL || "http://127.0.0.1:3000").replace(/\/+$/, "");
 const WA_URL = (process.env.WHATSAPP_URL || "http://127.0.0.1:4320").replace(/\/+$/, "");
 export const MAX_ATRASO_COLETA_MIN = 15;
+export const MAX_ATRASO_ENVIO_MIN = 120;
 export const HORA_INICIO_JANELA_COLETA = 7; // 07:00 - 00:00 (23:59)
 
 export function dentroDaJanelaDeColeta(agora = new Date()) {
@@ -33,7 +34,7 @@ export function dentroDaJanelaDeColeta(agora = new Date()) {
  * Avalia os 3 sinais vitais do sistema de forma pura e deterministica.
  * Retorna `assinatura` estavel (sem minutos variaveis) para impedir alertas repetidos a cada 5 min.
  */
-export function avaliarSaude({ painel, whatsapp, ultimaColetaIso, agora = new Date() }) {
+export function avaliarSaude({ painel, whatsapp, ultimaColetaIso, ultimoEnvioIso, agora = new Date() }) {
   const chaves = [];
   const problemas = [];
 
@@ -57,6 +58,22 @@ export function avaliarSaude({ painel, whatsapp, ultimaColetaIso, agora = new Da
       if (atrasoMin >= MAX_ATRASO_COLETA_MIN) {
         chaves.push("coleta_parada");
         problemas.push(`Coleta parada há ${atrasoMin} min (limite ${MAX_ATRASO_COLETA_MIN} min)`);
+      }
+    }
+
+    if (ultimoEnvioIso !== undefined) {
+      const { dia } = relogioNoFuso(agora);
+      const hhIni = String(HORA_INICIO_JANELA_COLETA).padStart(2, "0");
+      const inicioJanelaMs = Date.parse(parseDataNoFuso(`${dia} ${hhIni}:00:00`));
+      const envioTs = ultimoEnvioIso ? Date.parse(ultimoEnvioIso) : NaN;
+      const refMs = Number.isFinite(envioTs) ? Math.max(envioTs, inicioJanelaMs) : inicioJanelaMs;
+      const semEnvioMin = Math.floor((agora.getTime() - refMs) / 60_000);
+      if (semEnvioMin >= MAX_ATRASO_ENVIO_MIN) {
+        chaves.push("sem_envios_2h");
+        const detalhe = Number.isFinite(envioTs)
+          ? `Nenhum envio com sucesso há ${Math.floor((agora.getTime() - envioTs) / 60_000)} min (limite 2h)`
+          : "Nenhum envio com sucesso nas últimas 2h dentro da janela 07h–00h";
+        problemas.push(detalhe);
       }
     }
   }
@@ -168,7 +185,7 @@ function lerSegredoInterno(dadosDir) {
 
 function lerDadosSqlite(dbPath) {
   if (!fs.existsSync(dbPath)) {
-    return { ultimaColetaIso: null, telegram: { token: "", chatId: "" } };
+    return { ultimaColetaIso: null, ultimoEnvioIso: null, telegram: { token: "", chatId: "" } };
   }
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
@@ -177,6 +194,13 @@ function lerDadosSqlite(dbPath) {
     try {
       const row = db.prepare("SELECT MAX(ultima_coleta) AS u FROM fontes WHERE ativa = 1").get();
       ultimaColetaIso = row?.u || null;
+    } catch {
+      /* tabela ausente */
+    }
+    let ultimoEnvioIso = null;
+    try {
+      const row = db.prepare("SELECT MAX(criado_em) AS u FROM envios WHERE status = 'enviado'").get();
+      ultimoEnvioIso = row?.u || null;
     } catch {
       /* tabela ausente */
     }
@@ -195,7 +219,7 @@ function lerDadosSqlite(dbPath) {
     } catch {
       /* sem telegram operacional */
     }
-    return { ultimaColetaIso, telegram: { token, chatId } };
+    return { ultimaColetaIso, ultimoEnvioIso, telegram: { token, chatId } };
   } finally {
     db.close();
   }
@@ -256,9 +280,9 @@ export async function executarVigia({
   const segredo = lerSegredoInterno(dadosDir);
 
   const [painel, whatsapp] = await Promise.all([checarPainel(segredo), checarWhatsapp(segredo)]);
-  const { ultimaColetaIso, telegram } = lerDadosSqlite(dbPath);
+  const { ultimaColetaIso, ultimoEnvioIso, telegram } = lerDadosSqlite(dbPath);
 
-  const avaliacao = avaliarSaude({ painel, whatsapp, ultimaColetaIso, agora });
+  const avaliacao = avaliarSaude({ painel, whatsapp, ultimaColetaIso, ultimoEnvioIso, agora });
   const anterior = lerEstado(estadoPath);
   const decisao = decidirNotificacaoVigia(anterior, avaliacao, agora);
 
