@@ -35,6 +35,14 @@ export function temCondicao(o: { cupom?: string | null; texto_original?: string 
 }
 /** Leitura mais de 3x acima do anunciado e tratada como erro de leitura, nao como alta. */
 export const LIMITE_LEITURA = 3;
+/** Leitura abaixo de 25% do anunciado costuma ser frete/banner e nao deve poluir o historico. */
+export const PISO_LEITURA = 0.25;
+
+export function leituraPlausivelParaHistorico(precoOferta: number, precoLoja: number): boolean {
+  if (!(precoLoja > 0)) return false;
+  if (!(precoOferta > 0)) return true;
+  return precoLoja >= precoOferta * PISO_LEITURA && precoLoja < precoOferta * LIMITE_LEITURA;
+}
 
 function moeda(v: number): string {
   return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -101,7 +109,7 @@ export async function conferirPrecoNaLoja(oferta: {
     comCondicao: temCondicao(oferta),
   });
   // Leitura plausivel entra no historico (alimenta a nota e o comentario)
-  if (resultado.precoLoja > 0 && oferta.hash_dedup && resultado.precoLoja < oferta.preco * LIMITE_LEITURA) {
+  if (oferta.hash_dedup && leituraPlausivelParaHistorico(oferta.preco, resultado.precoLoja)) {
     registrarPrecoHistorico(oferta.hash_dedup, resultado.precoLoja);
   }
   cache.set(oferta.id, resultado);

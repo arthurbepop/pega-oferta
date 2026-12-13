@@ -310,6 +310,11 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
     cupons: 0,
   };
 
+  if (Date.now() < promobitBloqueadoAte) {
+    res.erro = "Promobit em descanso após bloqueio recente.";
+    return res;
+  }
+
   try {
     const response = await fetchSeguro(fonte.url || "https://www.promobit.com.br/", {
       signal: AbortSignal.timeout(15_000),
@@ -320,6 +325,13 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
         "Accept-Language": "pt-BR,pt;q=0.9",
       },
     });
+
+    if (response.status === 429 || response.status === 403) {
+      await response.body?.cancel().catch(() => {});
+      promobitBloqueadoAte = Date.now() + DESCANSO_SE_BLOQUEAR_MS;
+      res.erro = `Promobit retornou HTTP ${response.status} (bloqueio temporário).`;
+      return res;
+    }
 
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
@@ -425,10 +437,8 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
           res.filtradas++;
           continue;
         }
-        const mesmaUrl = db
-          .prepare("SELECT preco FROM ofertas WHERE url_original = ? AND criado_em >= ? ORDER BY criado_em DESC LIMIT 1")
-          .get(link.urlLoja, limiteJanelaDedupIso()) as { preco: number } | undefined;
-        if (mesmaUrl && !quedaDePrecoLibera(mesmaUrl.preco, preco)) {
+        const hashFinal = extrairHashDedup(link.urlLoja, titulo);
+        if (jaExisteRecente(hashFinal, titulo, link.urlLoja, preco)) {
           res.duplicadas++;
           continue;
         }
@@ -459,7 +469,7 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
           link.urlLoja,
           link.urlAfiliado,
           imagem,
-          hashDedup,
+          hashFinal,
           origemLabel,
           `${titulo} — ${o.storeName || ""}`.slice(0, 300),
           criadoEm
@@ -469,7 +479,7 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
           registrarCupomAutomatico(cupom, lojaFinal, titulo);
           res.cupons = (res.cupons || 0) + 1;
         }
-        if (preco > 0) registrarPrecoHistorico(hashDedup, preco);
+        if (preco > 0) registrarPrecoHistorico(hashFinal, preco);
         res.novas++;
       } finally {
         liberarPromobit();
@@ -659,11 +669,9 @@ async function coletarPechinchou(fonte: Fonte, marca: Marca): Promise<ResultadoC
           continue;
         }
         const urlLoja = lojaLink.urlLoja;
-        // Mesmo produto que ja chegou por outra fonte (mesmo link da loja dentro da janela)
-        const mesmaUrl = db
-          .prepare("SELECT preco FROM ofertas WHERE url_original = ? AND criado_em >= ? ORDER BY criado_em DESC LIMIT 1")
-          .get(urlLoja, limiteJanelaDedupIso()) as { preco: number } | undefined;
-        if (mesmaUrl && !quedaDePrecoLibera(mesmaUrl.preco, preco)) {
+        // Mesmo produto que ja chegou por outra fonte (hash da loja ou URL dentro da janela)
+        const hashFinal = extrairHashDedup(urlLoja, titulo);
+        if (jaExisteRecente(hashFinal, titulo, urlLoja, preco)) {
           res.duplicadas++;
           continue;
         }
@@ -695,7 +703,7 @@ async function coletarPechinchou(fonte: Fonte, marca: Marca): Promise<ResultadoC
           urlLoja,
           conv.urlAfiliado,
           p.image || "",
-          hashDedup,
+          hashFinal,
           p.store?.name ? `Pechinchou · ${p.store.name}` : "Pechinchou",
           `${titulo} — ${p.subcategory?.name || ""}`.slice(0, 300),
           criadoEm
@@ -704,7 +712,7 @@ async function coletarPechinchou(fonte: Fonte, marca: Marca): Promise<ResultadoC
           registrarCupomAutomatico(cupom, loja, titulo);
           res.cupons = (res.cupons || 0) + 1;
         }
-        registrarPrecoHistorico(hashDedup, preco);
+        registrarPrecoHistorico(hashFinal, preco);
         res.novas++;
       } finally {
         liberar();
@@ -1151,4 +1159,44 @@ export async function coletarFontesSingleFlight(
 
   gColeta.__pegaColetaLoteEmVoo = promessa;
   return promessa;
+}
+
+const gBug = globalThis as typeof globalThis & { __pegaBugTelegramRodando?: boolean };
+
+/**
+ * Timer dedicado (30s) apenas para canais publicos do Telegram de BUG (EconoMister, LaPromotion),
+ * desacoplado do ciclo lento do piloto automatico para nao perder janelas rapidas de BUG de preco.
+ */
+export async function tickCanaisBugTelegram(opcoes: {
+  coletor?: (fonte: Fonte) => Promise<ResultadoColeta>;
+} = {}): Promise<ResultadoColeta[]> {
+  if (gBug.__pegaBugTelegramRodando) return [];
+  gBug.__pegaBugTelegramRodando = true;
+  try {
+    const db = getDb();
+    const fontes = db
+      .prepare("SELECT * FROM fontes WHERE ativa = 1 AND tipo = 'rss'")
+      .all() as unknown as Fonte[];
+    const canaisBug = fontes.filter((f) => {
+      const canal = canalTelegramDaUrl(f.url);
+      return Boolean(canal && canalDeBug(canal));
+    });
+    if (canaisBug.length === 0) return [];
+    const executar = opcoes.coletor || coletarFonteRss;
+    const settled = await Promise.allSettled(canaisBug.map((f) => executar(f)));
+    return settled.map((item, i) => {
+      if (item.status === "fulfilled") return item.value;
+      return {
+        fonte_id: canaisBug[i].id,
+        fonte_nome: canaisBug[i].nome,
+        lidas: 0,
+        novas: 0,
+        duplicadas: 0,
+        filtradas: 0,
+        erro: item.reason instanceof Error ? item.reason.message : "Erro ao ler canal BUG.",
+      };
+    });
+  } finally {
+    gBug.__pegaBugTelegramRodando = false;
+  }
 }

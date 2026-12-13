@@ -1,4 +1,5 @@
 import { tickPilotoAutomatico } from "./lib/automacao";
+import { tickCanaisBugTelegram } from "./lib/coletor";
 import { getDbGrupos, rodadaDeEnvios } from "./lib/grupos";
 import { religarLinksSemLoja } from "./lib/religar-links";
 import { tickPostsEspeciais } from "./lib/posts-especiais";
@@ -30,6 +31,7 @@ try {
 const g = globalThis as typeof globalThis & {
   __ajustesAsyncTimer?: ReturnType<typeof setTimeout>;
   __pilotoTimer?: ReturnType<typeof setInterval>;
+  __bugTelegramTimer?: ReturnType<typeof setInterval>;
   __enviosTimer?: ReturnType<typeof setInterval>;
   __linksTimer?: ReturnType<typeof setInterval>;
   __postsTimer?: ReturnType<typeof setInterval>;
@@ -58,6 +60,14 @@ if (!g.__precoLojaTimer) {
 if (!g.__pilotoTimer) {
   g.__pilotoTimer = setInterval(() => {
     tickPilotoAutomatico().catch((err) => logarErroJob("piloto", err));
+  }, 30_000);
+}
+
+// Canais de BUG no Telegram (EconoMister / LaPromotion): leitura propria a cada 30s,
+// independente do intervalo do piloto automatico
+if (!g.__bugTelegramTimer) {
+  g.__bugTelegramTimer = setInterval(() => {
+    tickCanaisBugTelegram().catch((err) => logarErroJob("bug-telegram", err));
   }, 30_000);
 }
 

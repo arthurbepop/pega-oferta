@@ -14,12 +14,17 @@ export interface MetadadosProduto {
   esgotado?: boolean;
 }
 
-function parseNumeroPreco(raw: string): number {
+export function parseNumeroPreco(raw: string): number {
   const limpo = raw.trim().replace(/[^\d.,]/g, "");
   if (!limpo) return 0;
-  // Se tem virgula como decimal (BR: 1.299,90)
+  // Se tem virgula como decimal (BR: 1.299,90 ou 15,9)
   if (/,\d{1,2}$/.test(limpo)) {
     const n = Number(limpo.replace(/\./g, "").replace(",", "."));
+    return Number.isFinite(n) ? n : 0;
+  }
+  // Milhar BR sem centavos (ex.: "12.500", "1.299", "1.299.000")
+  if (/^\d{1,3}(?:\.\d{3})+$/.test(limpo)) {
+    const n = Number(limpo.replace(/\./g, ""));
     return Number.isFinite(n) ? n : 0;
   }
   const n = Number(limpo.replace(/,/g, ""));
@@ -78,6 +83,91 @@ export function ehPaginaComFotoDeProduto(valor: string): boolean {
   } catch {
     return false;
   }
+}
+
+function extrairPrecosDoJsonLd(html: string): { precoAtual: number; precoAntigo: number } {
+  const lerValor = (v: unknown): number => {
+    if (typeof v === "number") return Number.isFinite(v) ? v : 0;
+    if (typeof v === "string") return parseNumeroPreco(v);
+    return 0;
+  };
+  for (const script of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      const documento = JSON.parse(script[1]);
+      const nos = Array.isArray(documento) ? documento : documento?.["@graph"] || [documento];
+      if (!Array.isArray(nos)) continue;
+      const produto = nos.find((no) => [no?.["@type"]].flat().includes("Product"));
+      if (!produto?.offers) continue;
+      const ofertas = [produto.offers].flat().filter((o) => o && typeof o === "object") as Array<Record<string, unknown>>;
+      const validas = ofertas.filter((o) => {
+        const disp = String(o.availability || "");
+        return !/OutOfStock|SoldOut/i.test(disp);
+      });
+      const candidatas = validas.length ? validas : ofertas;
+      let precoAtual = 0;
+      let precoAntigo = 0;
+      for (const ofr of candidatas) {
+        const spec = (ofr.priceSpecification && typeof ofr.priceSpecification === "object"
+          ? (ofr.priceSpecification as Record<string, unknown>)
+          : null);
+        const atual = lerValor(ofr.lowPrice) || lerValor(ofr.price) || lerValor(spec?.price);
+        if (atual >= 5 && atual <= 100_000) {
+          if (precoAtual === 0 || atual < precoAtual) precoAtual = atual;
+        }
+        const antigo =
+          lerValor(ofr.highPrice) || lerValor(ofr.originalPrice) || lerValor(ofr.listPrice);
+        if (antigo > precoAntigo && antigo <= 150_000) precoAntigo = antigo;
+      }
+      if (precoAtual > 0) {
+        return { precoAtual, precoAntigo: precoAntigo > precoAtual ? precoAntigo : 0 };
+      }
+    } catch {
+      /* blocos JSON-LD invalidos sao ignorados */
+    }
+  }
+  return { precoAtual: 0, precoAntigo: 0 };
+}
+
+/**
+ * Extrai preco atual e antigo de forma estruturada (JSON-LD Product -> meta tags -> campos JSON),
+ * sem varrer texto solto por `R$` (evita confundir frete gratis ou assinatura Prime com preco).
+ */
+export function extrairPrecosDoHtml(html: string): { precoAtual: number; precoAntigo: number } {
+  const doJsonLd = extrairPrecosDoJsonLd(html);
+  let precoAtual = doJsonLd.precoAtual;
+  let precoAntigo = doJsonLd.precoAntigo;
+
+  if (precoAtual === 0) {
+    const metaPatterns = [
+      /<meta[^>]+property=["']product:price:amount["'][^>]+content=["']([^"']+)["']/i,
+      /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']product:price:amount["']/i,
+      /<meta[^>]+itemprop=["']price["'][^>]+content=["']([^"']+)["']/i,
+      /<meta[^>]+content=["']([^"']+)["'][^>]+itemprop=["']price["']/i,
+      /"(?:lowPrice|price)"\s*:\s*"?(\d{1,3}(?:\.\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)"?/i,
+    ];
+    for (const r of metaPatterns) {
+      const m = html.match(r);
+      if (m && m[1]) {
+        const val = parseNumeroPreco(m[1]);
+        if (val >= 5 && val <= 100_000) {
+          precoAtual = val;
+          break;
+        }
+      }
+    }
+  }
+
+  if (precoAntigo === 0) {
+    const oldMatch = html.match(
+      /"(?:highPrice|originalPrice|listPrice)"\s*:\s*"?(\d{1,3}(?:\.\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)"?/i
+    );
+    if (oldMatch && oldMatch[1]) {
+      const val = parseNumeroPreco(oldMatch[1]);
+      if (val > precoAtual && val <= 150_000) precoAntigo = val;
+    }
+  }
+
+  return { precoAtual, precoAntigo };
 }
 
 /** Foto do bloco JSON-LD do tipo Product. */
@@ -251,33 +341,8 @@ export async function extrairMetadadosUrl(urlStr: string, exigirProduto = false)
       }
     }
 
-    // 3. Preco atual (meta product:price:amount / JSON-LD / itemprop)
-    const pricePatterns = [
-      /<meta[^>]+property=["']product:price:amount["'][^>]+content=["']([^"']+)["']/i,
-      /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']product:price:amount["']/i,
-      /<meta[^>]+itemprop=["']price["'][^>]+content=["']([^"']+)["']/i,
-      /"(?:lowPrice|price)"\s*:\s*"?(\d+(?:[.,]\d{1,2})?)"?/i,
-      /R\$\s*([\d.]+,\d{2})/i,
-    ];
-
-    let precoAtual = 0;
-    for (const r of pricePatterns) {
-      const m = html.match(r);
-      if (m && m[1]) {
-        const val = parseNumeroPreco(m[1]);
-        if (val >= 5 && val <= 100_000) {
-          precoAtual = val;
-          break;
-        }
-      }
-    }
-
-    let precoAntigo = 0;
-    const oldMatch = html.match(/"(?:highPrice|originalPrice|listPrice)"\s*:\s*"?(\d+(?:[.,]\d{1,2})?)"?/i);
-    if (oldMatch && oldMatch[1]) {
-      const val = parseNumeroPreco(oldMatch[1]);
-      if (val > precoAtual && val <= 150_000) precoAntigo = val;
-    }
+    // 3. Preco atual e antigo (JSON-LD Product -> meta product:price:amount/itemprop -> JSON)
+    const { precoAtual, precoAntigo } = extrairPrecosDoHtml(html);
 
     const esgotado = /schema\.org\/(OutOfStock|SoldOut)/i.test(html) && !/schema\.org\/InStock/i.test(html);
     return { imagemUrl, tituloPagina, precoAtual, precoAntigo, esgotado };
