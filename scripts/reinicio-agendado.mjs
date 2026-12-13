@@ -446,11 +446,23 @@ export function executarBuildProducaoStaging(
     fs.rmSync(stagingPath, { recursive: true, force: true });
   }
   log(`[build] Executando next build em staging (${DIST_STAGING}) sem tocar no bot ativo...`);
+  const tsconfigPath = path.join(raiz, "tsconfig.json");
+  const tsconfigAntes = fs.existsSync(tsconfigPath) ? fs.readFileSync(tsconfigPath, "utf8") : null;
   const env = { ...process.env, NEXT_DIST_DIR: DIST_STAGING };
   const isWin = process.platform === "win32";
-  const r = isWin
-    ? executar("cmd.exe", ["/d", "/s", "/c", "npx next build"], { cwd: raiz, env, encoding: "utf8" })
-    : executar("npx", ["next", "build"], { cwd: raiz, env, encoding: "utf8" });
+  let r;
+  try {
+    r = isWin
+      ? executar("cmd.exe", ["/d", "/s", "/c", "npx next build"], { cwd: raiz, env, encoding: "utf8" })
+      : executar("npx", ["next", "build"], { cwd: raiz, env, encoding: "utf8" });
+  } finally {
+    // O Next.js adiciona `.next-staging/types/**/*.ts` em tsconfig.json ao usar distDir customizado;
+    // restaurar evita sujar a arvore git de producao.
+    if (tsconfigAntes !== null && fs.existsSync(tsconfigPath)) {
+      const atual = fs.readFileSync(tsconfigPath, "utf8");
+      if (atual !== tsconfigAntes) fs.writeFileSync(tsconfigPath, tsconfigAntes, "utf8");
+    }
+  }
 
   const buildIdPath = path.join(stagingPath, "BUILD_ID");
   if (r.status !== 0 || !fs.existsSync(buildIdPath)) {
