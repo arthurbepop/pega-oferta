@@ -4,14 +4,18 @@
  * O Arthur responde a mao (resposta automatica em post dos outros e contra as regras do X).
  * Config em `configuracoes` (chave operacao_respostas).
  */
+import crypto from "node:crypto";
 import { getDb, type Conexao } from "./db";
 import { inicioDoDiaISO } from "./disparador";
 import { notaOferta, type DadosNota } from "./nota-oferta";
 import { contextoDaNota } from "./contexto-nota";
 import { textoDoKit, type ItemKit } from "./operacao-respostas-texto";
 import { getDbGrupos } from "./grupos";
+import { iguaisSemVazarTempo } from "./segredo-interno";
 
 const CHAVE = "operacao_respostas";
+const CHAVE_VINCULO = "operacao_respostas_vinculo";
+const VINCULO_TTL_MS = 10 * 60_000;
 const FUSO = process.env.PEGA_FUSO || "America/Sao_Paulo";
 
 export interface ConfigOperacao {
@@ -57,13 +61,65 @@ function botTelegram(): Conexao | undefined {
   return getDb().prepare("SELECT * FROM conexoes WHERE tipo = 'telegram' AND ativa = 1 ORDER BY criado_em LIMIT 1").get() as Conexao | undefined;
 }
 
+interface VinculoPendente {
+  codigo: string;
+  expira_em: string;
+}
+
+export function lerVinculoPendente(): VinculoPendente | null {
+  const row = getDb().prepare("SELECT valor FROM configuracoes WHERE chave = ?").get(CHAVE_VINCULO) as { valor: string } | undefined;
+  if (!row?.valor) return null;
+  try {
+    const v = JSON.parse(row.valor) as Partial<VinculoPendente>;
+    if (!v.codigo || !v.expira_em || Date.parse(v.expira_em) <= Date.now()) return null;
+    return { codigo: v.codigo, expira_em: v.expira_em };
+  } catch {
+    return null;
+  }
+}
+
+/** Gera um codigo aleatorio de uso unico (10 min) para parear o chat privado administrativo do Telegram. */
+export function gerarCodigoVinculoTelegram(): VinculoPendente {
+  const novo: VinculoPendente = {
+    codigo: crypto.randomBytes(8).toString("hex"),
+    expira_em: new Date(Date.now() + VINCULO_TTL_MS).toISOString(),
+  };
+  getDb()
+    .prepare("INSERT INTO configuracoes (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor")
+    .run(CHAVE_VINCULO, JSON.stringify(novo));
+  return novo;
+}
+
+function limparVinculoPendente() {
+  getDb().prepare("DELETE FROM configuracoes WHERE chave = ?").run(CHAVE_VINCULO);
+}
+
+function mensagemContemCodigo(texto: string | undefined, codigoEsperado: string): boolean {
+  const limpo = (texto || "").trim();
+  if (!limpo) return false;
+  const m = limpo.match(/^(?:\/start(?:@\w+)?\s+)?([a-f0-9]{12,64})$/i);
+  if (!m) return false;
+  return iguaisSemVazarTempo(m[1].toLowerCase(), codigoEsperado.toLowerCase());
+}
+
 /**
- * Procura a conversa privada mais recente com o bot (o Arthur manda /start para ele) e guarda o chat.
- * Usa getUpdates: so funciona se o bot nao tiver webhook (o dois pila nao usa).
+ * Vincula a conversa privada administrativa com o bot exigindo um codigo de pareamento de uso unico
+ * gerado no painel (`/start <codigo>`), impedindo que terceiros sequestrem o chat apenas com `/start`.
  */
-export async function vincularTelegram(): Promise<{ ok: boolean; detalhe: string }> {
+export async function vincularTelegram(): Promise<{ ok: boolean; detalhe: string; codigo?: string }> {
   const bot = botTelegram();
   if (!bot?.token) return { ok: false, detalhe: "nenhum bot do Telegram em Conexões" };
+
+  const pendente = lerVinculoPendente();
+  if (!pendente) {
+    const novo = gerarCodigoVinculoTelegram();
+    return {
+      ok: false,
+      codigo: novo.codigo,
+      detalhe: `envie "/start ${novo.codigo}" para o bot no Telegram e clique em vincular de novo (vale por 10 min)`,
+    };
+  }
+
   try {
     const res = await fetch(`https://api.telegram.org/bot${bot.token}/getUpdates?allowed_updates=${encodeURIComponent('["message"]')}`, {
       signal: AbortSignal.timeout(15_000),
@@ -71,16 +127,27 @@ export async function vincularTelegram(): Promise<{ ok: boolean; detalhe: string
     const d = (await res.json()) as {
       ok: boolean;
       description?: string;
-      result?: Array<{ message?: { chat?: { id: number; type: string; first_name?: string; username?: string } } }>;
+      result?: Array<{ message?: { text?: string; chat?: { id: number; type: string; first_name?: string; username?: string } } }>;
     };
     if (!d.ok) return { ok: false, detalhe: d.description || "o Telegram recusou" };
-    const privadas = (d.result || []).map((u) => u.message?.chat).filter((c) => c && c.type === "private");
-    const ultimo = privadas[privadas.length - 1];
-    if (!ultimo) return { ok: false, detalhe: "mande /start para o bot no Telegram e tente de novo" };
+    const autorizadas = (d.result || [])
+      .map((u) => u.message)
+      .filter((m): m is { text?: string; chat: { id: number; type: string; first_name?: string; username?: string } } =>
+        Boolean(m?.chat && m.chat.type === "private" && mensagemContemCodigo(m.text, pendente.codigo))
+      );
+    const ultimo = autorizadas[autorizadas.length - 1]?.chat;
+    if (!ultimo) {
+      return {
+        ok: false,
+        codigo: pendente.codigo,
+        detalhe: `envie "/start ${pendente.codigo}" para o bot no Telegram e tente de novo`,
+      };
+    }
     const cfg = lerConfigOperacao();
     cfg.chat_id = String(ultimo.id);
     cfg.nome_chat = ultimo.first_name || ultimo.username || "";
     gravar(cfg);
+    limparVinculoPendente();
     await enviarMensagens(["✅ pronto: o kit da operação respostas vai chegar aqui."]);
     return { ok: true, detalhe: `vinculado a ${cfg.nome_chat || cfg.chat_id}` };
   } catch {
@@ -194,11 +261,8 @@ export async function tickOperacaoRespostas(): Promise<string[]> {
   try {
     const cfg = lerConfigOperacao();
     if (!cfg.ligado) return [];
-    // Sem conversa vinculada: procura sozinho quem mandou /start para o bot (sem precisar do painel)
-    if (!cfg.chat_id) {
-      const v = await vincularTelegram();
-      return v.ok ? [`telegram ${v.detalhe}`] : [];
-    }
+    // Sem conversa vinculada: aguarda pareamento autenticado pelo painel (nunca vincula sozinho em background)
+    if (!cfg.chat_id) return [];
     const { dia, minuto } = relogio();
     for (const h of cfg.horarios) {
       const [hh, mm] = h.split(":").map(Number);

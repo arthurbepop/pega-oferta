@@ -275,7 +275,7 @@ export default function PostsEspeciais() {
           </div>
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <span className="text-tinta-2">
-              {operacao.vinculado ? `✅ Telegram vinculado${operacao.nome_chat ? ` (${operacao.nome_chat})` : ""}` : "Telegram ainda não vinculado: mande /start para o bot do dois pila (ele se vincula sozinho em até 1 minuto)"}
+              {operacao.vinculado ? `✅ Telegram vinculado${operacao.nome_chat ? ` (${operacao.nome_chat})` : ""}` : "Telegram ainda não vinculado: clique em 'vincular Telegram' para gerar o código de pareamento"}
             </span>
             <button type="button" className={botao} disabled={ocupado} onClick={() => enviar({ vincular: true }, "Telegram vinculado.")}>
               vincular Telegram

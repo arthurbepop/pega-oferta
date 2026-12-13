@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb, getConfigOperacao } from "@/lib/db";
 import { inicioDoDiaISO } from "@/lib/disparador";
+import { mascararSegredo } from "@/lib/segredo-interno";
 
 export async function GET() {
   const db = getDb();
@@ -20,9 +21,10 @@ export async function GET() {
     )
     .get(inicioDoDiaISO()) as { total: number };
 
+  const cfg = getConfigOperacao();
   return NextResponse.json({
     envios,
     envios_hoje: hoje.total,
-    config: getConfigOperacao(),
+    config: { ...cfg, awin_api_token: mascararSegredo(cfg.awin_api_token) },
   });
 }

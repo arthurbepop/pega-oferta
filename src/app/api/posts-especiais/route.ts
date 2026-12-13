@@ -13,7 +13,7 @@ import {
   type TipoPost,
 } from "@/lib/posts-especiais";
 import { conviteDaArte, lerConfigAchado, salvarConfigAchado, type ConfigAchado } from "@/lib/achado";
-import { lerConfigOperacao, mandarKit, salvarConfigOperacao, vincularTelegram, type ConfigOperacao } from "@/lib/operacao-respostas";
+import { lerConfigOperacao, lerVinculoPendente, mandarKit, salvarConfigOperacao, vincularTelegram, type ConfigOperacao } from "@/lib/operacao-respostas";
 import { mandarRelatorio } from "@/lib/relatorio-diario";
 import { cuponsRecentes, destinosDeCupom, lerConfigCuponsAuto, salvarConfigCuponsAuto, type ConfigCuponsAuto } from "@/lib/cupons-auto";
 
@@ -44,7 +44,8 @@ async function estado() {
     })),
   };
   const { feitos: _f, chat_id, ...op } = lerConfigOperacao();
-  const operacao = { ...op, vinculado: Boolean(chat_id) };
+  const pendente = lerVinculoPendente();
+  const operacao = { ...op, vinculado: Boolean(chat_id), codigo_vinculo: pendente?.codigo || "" };
   const corre_x = previaCorreX();
   return { config, destinos, achado: lerConfigAchado(), cupons, operacao, corre_x };
 }
@@ -72,7 +73,7 @@ export async function POST(req: Request) {
   if (b.operacao) salvarConfigOperacao(b.operacao);
   if (b.vincular) {
     const r = await vincularTelegram();
-    if (!r.ok) return NextResponse.json({ erro: r.detalhe }, { status: 422 });
+    if (!r.ok) return NextResponse.json({ erro: r.detalhe, codigo_vinculo: r.codigo || "" }, { status: 422 });
   }
   if (b.relatorio) {
     const r = await mandarRelatorio();
