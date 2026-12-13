@@ -17,6 +17,8 @@ servicos/whatsapp/.instancias.json
 node_modules/
 servicos/whatsapp/node_modules/
 .next/
+.next-staging/
+.next-prev/
 out/
 .git/
 .gitignore

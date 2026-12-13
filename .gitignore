@@ -1,5 +1,7 @@
 node_modules/
 .next/
+.next-staging/
+.next-prev/
 out/
 dados/*.db
 dados/*.db-wal

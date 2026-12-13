@@ -13,7 +13,7 @@
     "build": "next build",
     "start": "next start -H 127.0.0.1",
     "tudo": "node scripts/tudo.mjs",
-    "producao": "next build && node scripts/tudo.mjs --producao",
+    "producao": "node scripts/tudo.mjs --producao --garantir-build",
     "resetar-conta": "node --experimental-sqlite scripts/resetar-conta.mjs",
     "backup": "node scripts/backup.mjs --testar-restauracao",
     "snapshot": "node scripts/snapshot.mjs",

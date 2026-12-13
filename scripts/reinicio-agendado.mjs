@@ -150,6 +150,7 @@ export function parseArgs(argv) {
     naoEnviarTelegram: argv.includes("--nao-enviar-telegram"),
     permitirParado: argv.includes("--permitir-parado"),
     semPull: argv.includes("--sem-pull"),
+    semBuild: argv.includes("--sem-build"),
     branchEsperada: val("--branch", "main"),
     tarefaBot: val("--tarefa", TAREFA_BOT_PADRAO),
     esperadoCommit: val("--esperado-commit", ""),
@@ -429,6 +430,79 @@ function lerLogDesdeOffset(caminho, offsetBytes) {
   }
 }
 
+export const DIST_STAGING = ".next-staging";
+export const DIST_ANTERIOR = ".next-prev";
+
+/**
+ * Executa `next build` em pasta isolada (.next-staging) para nunca corromper o .next/ em uso
+ * pelo bot vivo. Se falhar, remove .next-staging e lanca erro sem tocar nos servicos.
+ */
+export function executarBuildProducaoStaging(
+  raiz,
+  { sanitizar = (s) => s, log = () => {}, executar = spawnSync } = {}
+) {
+  const stagingPath = path.join(raiz, DIST_STAGING);
+  if (fs.existsSync(stagingPath)) {
+    fs.rmSync(stagingPath, { recursive: true, force: true });
+  }
+  log(`[build] Executando next build em staging (${DIST_STAGING}) sem tocar no bot ativo...`);
+  const env = { ...process.env, NEXT_DIST_DIR: DIST_STAGING };
+  const isWin = process.platform === "win32";
+  const r = isWin
+    ? executar("cmd.exe", ["/d", "/s", "/c", "npx next build"], { cwd: raiz, env, encoding: "utf8" })
+    : executar("npx", ["next", "build"], { cwd: raiz, env, encoding: "utf8" });
+
+  const buildIdPath = path.join(stagingPath, "BUILD_ID");
+  if (r.status !== 0 || !fs.existsSync(buildIdPath)) {
+    const erroResumo = sanitizar((r.stderr || r.stdout || "").trim()).split(/\r?\n/).slice(-6).join(" | ");
+    if (fs.existsSync(stagingPath)) {
+      fs.rmSync(stagingPath, { recursive: true, force: true });
+    }
+    throw new Error(
+      `Build de producao (next build) falhou (codigo ${r.status ?? 1})${erroResumo ? `: ${erroResumo.slice(0, 300)}` : ""}`
+    );
+  }
+  log(`[build] Build em staging concluido com sucesso (BUILD_ID=${fs.readFileSync(buildIdPath, "utf8").trim()}).`);
+}
+
+/** Promove .next-staging -> .next (guardando o anterior em .next-prev para eventual rollback). */
+export function promoverBuildStaging(raiz, log = () => {}) {
+  const atual = path.join(raiz, ".next");
+  const staging = path.join(raiz, DIST_STAGING);
+  const anterior = path.join(raiz, DIST_ANTERIOR);
+  if (!fs.existsSync(path.join(staging, "BUILD_ID"))) {
+    throw new Error(`Pasta de build staging ausente ou incompleta: ${staging}`);
+  }
+  if (fs.existsSync(anterior)) {
+    fs.rmSync(anterior, { recursive: true, force: true });
+  }
+  if (fs.existsSync(atual)) {
+    fs.renameSync(atual, anterior);
+  }
+  fs.renameSync(staging, atual);
+  log("[build] Build staging promovido para .next (build anterior salvo em .next-prev).");
+}
+
+/** Restaura .next-prev -> .next durante rollback automatico. */
+export function restaurarBuildAnterior(raiz, log = () => {}) {
+  const atual = path.join(raiz, ".next");
+  const anterior = path.join(raiz, DIST_ANTERIOR);
+  if (!fs.existsSync(anterior)) return false;
+  if (fs.existsSync(atual)) {
+    fs.rmSync(atual, { recursive: true, force: true });
+  }
+  fs.renameSync(anterior, atual);
+  log("[rollback] Build anterior (.next-prev) restaurado para .next.");
+  return true;
+}
+
+export function limparBuildAnterior(raiz) {
+  const anterior = path.join(raiz, DIST_ANTERIOR);
+  if (fs.existsSync(anterior)) {
+    fs.rmSync(anterior, { recursive: true, force: true });
+  }
+}
+
 async function aguardarValidacaoPosBoot({
   dbPath,
   segredo,
@@ -654,8 +728,28 @@ async function main() {
       versaoEsperada = await lerVersaoSchemaPosPull(raiz);
       log(`[schema] VERSAO_SCHEMA esperada pos-pull: ${versaoEsperada}`);
 
+      // Build de producao em staging DEPOIS do git pull e ANTES de parar o bot.
+      // Se falhar, reverte o git pull e aborta sem derrubar os servicos ativos.
+      let buildStagingPronto = false;
+      if (!opts.semBuild) {
+        try {
+          executarBuildProducaoStaging(raiz, { sanitizar, log });
+          buildStagingPronto = true;
+        } catch (errBuild) {
+          if (pullExecutado && headAtivo !== commitAntesDoPull) {
+            log(`[build] Revertendo git pull para ${commitAntesDoPull.slice(0, 7)} apos falha no build...`);
+            gitCmd(raiz, ["reset", "--hard", commitAntesDoPull]);
+          }
+          throw errBuild;
+        }
+      }
+
       servicosTocados = true;
       await pararBotViaTarefa(opts.tarefaBot, opts.timeoutGraciosoMs, log);
+
+      if (buildStagingPronto) {
+        promoverBuildStaging(raiz, log);
+      }
 
       // Atualiza referencia de coleta e offset de log imediatamente antes de subir o novo processo
       const coletaPosParada = inspecionarSqlite(dbPath).ultimaColeta;
@@ -684,6 +778,7 @@ async function main() {
 
     log("[snapshot] Comparando snapshot pos-validacao contra o baseline recem-salvo...");
     rodarNodeScript(raiz, "scripts/snapshot.mjs", ["--comparar", snapshotPath], sanitizar, log);
+    if (!opts.dryRun) limparBuildAnterior(raiz);
 
     // ---------- ETAPA 5A: SUCESSO ----------
     const msgSucesso = opts.dryRun
@@ -740,6 +835,8 @@ async function main() {
         }
         statusRollback.git = gitCmd(raiz, ["rev-parse", "--short", "HEAD"]);
         log(`[rollback] Git restaurado: HEAD=${statusRollback.git}`);
+
+        restaurarBuildAnterior(raiz, log);
 
         subirBotViaTarefa(opts.tarefaBot, log);
 

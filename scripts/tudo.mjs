@@ -100,11 +100,24 @@ function iniciarTudo() {
   const waDir = path.join(raiz, "servicos", "whatsapp");
   const appUrl = (process.env.APP_URL || "http://127.0.0.1:3000").replace(/\/+$/, "");
   const producao = process.argv.includes("--producao") || process.env.PEGA_PRODUCAO === "1";
+  const garantirBuild = process.argv.includes("--garantir-build");
   const SEGREDO = segredoInterno(raiz);
 
   if (producao && !fs.existsSync(path.join(raiz, ".next", "BUILD_ID"))) {
-    console.log("[tudo] Modo producao sem build. Rode antes: npm run build (ou use npm run producao).");
-    process.exit(1);
+    if (garantirBuild) {
+      console.log("[tudo] Modo producao sem .next/BUILD_ID; executando npm run build...");
+      const rBuild =
+        process.platform === "win32"
+          ? spawnSync("cmd.exe", ["/d", "/s", "/c", "npm run build"], { cwd: raiz, stdio: "inherit" })
+          : spawnSync("npm", ["run", "build"], { cwd: raiz, stdio: "inherit" });
+      if (rBuild.status !== 0 || !fs.existsSync(path.join(raiz, ".next", "BUILD_ID"))) {
+        console.error(`[tudo] Falha no build de producao (codigo ${rBuild.status ?? 1}).`);
+        process.exit(rBuild.status ?? 1);
+      }
+    } else {
+      console.log("[tudo] Modo producao sem build. Rode antes: npm run build (ou use npm run producao).");
+      process.exit(1);
+    }
   }
 
   console.log(
