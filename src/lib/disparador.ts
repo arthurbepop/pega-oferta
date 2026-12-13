@@ -23,6 +23,7 @@ import { credenciaisShopee } from "./shopee-api";
 import { cabecalhosWhatsapp, ehEndpointWhatsappLocal, urlWhatsappLocal } from "./segredo-interno";
 import { PREFIXO_BUFFER, publicarOfertaNoBuffer } from "./buffer";
 import { achadoParaDestino } from "./achado";
+import { inicioDoDiaNoFusoISO, relogioNoFuso } from "./fuso";
 
 export interface ResultadoDisparo {
   ok: boolean;
@@ -61,33 +62,9 @@ export function emModoTeste(): boolean {
   return getConfigOperacao().modo_teste;
 }
 
-/** Fuso das travas. O servidor (ex.: Docker) costuma rodar em UTC; o horario do painel e o do Brasil. */
-const FUSO = process.env.PEGA_FUSO || "America/Sao_Paulo";
-
-/** Hora, minuto e segundo de agora no fuso das travas. */
-function relogioNoFuso(): { h: number; m: number; s: number } {
-  try {
-    const partes = new Intl.DateTimeFormat("en-GB", {
-      timeZone: FUSO,
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23",
-    }).formatToParts(new Date());
-    const v = (t: string) => Number(partes.find((p) => p.type === t)?.value) || 0;
-    return { h: v("hour") % 24, m: v("minute"), s: v("second") };
-  } catch {
-    const d = new Date();
-    return { h: d.getHours(), m: d.getMinutes(), s: d.getSeconds() };
-  }
-}
-
 /** Meia-noite de hoje (no fuso das travas), em ISO, para contar os envios do dia. */
 export function inicioDoDiaISO(): string {
-  const { h, m, s } = relogioNoFuso();
-  const agora = Date.now();
-  const desde = ((h * 60 + m) * 60 + s) * 1000 + (agora % 1000);
-  return new Date(agora - desde).toISOString();
+  return inicioDoDiaNoFusoISO();
 }
 
 function minutosDe(hhmm: string, padrao: number): number {

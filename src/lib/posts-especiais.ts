@@ -14,12 +14,12 @@ import { linkDaMensagem, textoConvite, textoCorreDoDia, textoCorreDoDiaX, textoC
 import { getDbGrupos } from "./grupos";
 import { gerarArteCorre } from "./arte-corre";
 import { enviarFotoPrivada, enviarTextoPrivado } from "./operacao-respostas";
+import { relogioNoFuso } from "./fuso";
 import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 
 const WA_URL = (process.env.WHATSAPP_URL || "http://127.0.0.1:4320").replace(/\/+$/, "");
-const FUSO = process.env.PEGA_FUSO || "America/Sao_Paulo";
 const CHAVE = "posts_especiais";
 /** Passou disso do horario marcado (PC estava desligado), pula: resumo das 12h as 18h nao faz sentido. */
 const TOLERANCIA_MIN = 60;
@@ -98,21 +98,8 @@ export function salvarConfigPostsEspeciais(novo: Partial<ConfigPostsEspeciais>):
 
 /** Data (YYYY-MM-DD), dia da semana e minuto do dia no fuso do painel. */
 function agoraNoFuso(): { dia: string; semana: number; minuto: number; diaDoAno: number } {
-  const partes = new Intl.DateTimeFormat("en-CA", {
-    timeZone: FUSO,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    weekday: "short",
-    hourCycle: "h23",
-  }).formatToParts(new Date());
-  const v = (t: string) => partes.find((p) => p.type === t)?.value || "";
-  const dia = `${v("year")}-${v("month")}-${v("day")}`;
-  const semana = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(v("weekday"));
-  const diaDoAno = Math.floor((Date.parse(dia) - Date.parse(`${v("year")}-01-01`)) / 86_400_000);
-  return { dia, semana, minuto: Number(v("hour")) * 60 + Number(v("minute")), diaDoAno };
+  const { dia, semana, minuto, diaDoAno } = relogioNoFuso();
+  return { dia, semana, minuto, diaDoAno };
 }
 
 function minutoDe(hhmm: string): number {

@@ -21,6 +21,7 @@ import { condicoesDaOferta, linhaChegarNoValor, precoPorUnidade } from "./oferta
 import { precoNoPix } from "./preco";
 import { fotoComMarca } from "./marca-dagua";
 import { custoDoPost, lerCabecalhoRateLimit, registrarLeitura, situacaoCota, type CotaConta, type SituacaoCota } from "./buffer-cota";
+import { diaNoFuso } from "./fuso";
 
 const API = "https://api.buffer.com";
 const UPLOADS = "https://uploads.buffer.com/uploads";
@@ -100,6 +101,16 @@ export function contasBuffer(): ContaBuffer[] {
 function gravarContas(contas: ContaBuffer[]) {
   gravarCfg(CONTAS, JSON.stringify(contas));
   cacheCanais = null;
+  // Remove do mapa persistido canais de contas que nao existem mais
+  const idsValidos = new Set(contas.map((c) => c.id));
+  const mapaAtual = lerMapaCanais();
+  const filtrado: Record<string, string> = {};
+  let mudou = false;
+  for (const [canalId, contaId] of Object.entries(mapaAtual)) {
+    if (idsValidos.has(contaId)) filtrado[canalId] = contaId;
+    else mudou = true;
+  }
+  if (mudou) gravarCfg(CFG_MAPA_CANAIS, JSON.stringify(filtrado));
 }
 
 export function bufferConfigurado(): boolean {
@@ -113,9 +124,35 @@ export function mascararChave(chave: string): string {
 
 /** Fork: o que sobra da cota da API em cada conta, lido do cabecalho RateLimit de cada resposta. */
 const CFG_COTA = "buffer_cota";
+const CFG_MAPA_CANAIS = "buffer_mapa_canais";
 
 function diaLocal(agora = new Date()): string {
-  return agora.toLocaleDateString("sv-SE");
+  return diaNoFuso(agora);
+}
+
+function lerMapaCanais(): Record<string, string> {
+  try {
+    const bruto = JSON.parse(lerCfg(CFG_MAPA_CANAIS) || "{}");
+    return bruto && typeof bruto === "object" && !Array.isArray(bruto) ? (bruto as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function salvarMapaCanais(canais: CanalBuffer[]) {
+  try {
+    const contasValidas = new Set(contasBuffer().map((c) => c.id));
+    const mapa = lerMapaCanais();
+    for (const [canalId, contaId] of Object.entries(mapa)) {
+      if (!contasValidas.has(contaId)) delete mapa[canalId];
+    }
+    for (const c of canais) {
+      if (c.id && c.conta_id) mapa[c.id] = c.conta_id;
+    }
+    gravarCfg(CFG_MAPA_CANAIS, JSON.stringify(mapa));
+  } catch {
+    /* persistencia auxiliar de cold-start */
+  }
 }
 
 function lerCotas(): Record<string, CotaConta> {
@@ -149,12 +186,14 @@ export function situacaoCotaDaConta(contaId: string): SituacaoCota {
   return situacaoCota(lerCotas()[contaId] || null, 1, agora, diaLocal(agora));
 }
 
-/** Conta dona do canal sem ir ao Buffer: com uma conta so, e ela; senao, a da ultima lista de canais. */
+/** Conta dona do canal sem ir ao Buffer: com uma conta so, e ela; senao, cache em memoria ou mapa persistido no SQLite. */
 function contaDoCanalSemPedido(canalId: string): ContaBuffer | undefined {
   const contas = contasBuffer();
   if (contas.length === 1) return contas[0];
-  const canal = cacheCanais?.canais.find((c) => c.id === canalId);
-  return canal ? contas.find((c) => c.id === canal.conta_id) : undefined;
+  const contaId =
+    cacheCanais?.canais.find((c) => c.id === canalId)?.conta_id ||
+    lerMapaCanais()[canalId];
+  return contaId ? contas.find((c) => c.id === contaId) : undefined;
 }
 
 /**
@@ -169,24 +208,65 @@ export function cotaLiberaCanal(canalId: string, rede: string): SituacaoCota {
   return situacaoCota(lerCotas()[conta.id] || null, custo, agora, diaLocal(agora));
 }
 
+export type TipoErroBuffer = "validacao" | "auth" | "rate_limit" | "rede" | "http";
+
+export class ErroBufferGraphql extends Error {
+  readonly tipo: TipoErroBuffer;
+  readonly status?: number;
+  constructor(tipo: TipoErroBuffer, message: string, status?: number) {
+    super(message);
+    this.name = "ErroBufferGraphql";
+    this.tipo = tipo;
+    this.status = status;
+  }
+}
+
+/**
+ * Fallback de thread -> post simples so e seguro em erro explicito de validacao/schema GraphQL.
+ * Timeout, erro de rede, HTTP 429, 401/403 ou 5xx nunca acionam fallback (evita postagem duplicada).
+ */
+export function erroPermiteFallbackThreadBuffer(err: unknown): boolean {
+  return err instanceof ErroBufferGraphql && err.tipo === "validacao";
+}
+
 async function graphql<T>(chave: string, query: string, variables: Record<string, unknown> = {}): Promise<T> {
-  if (!chave) throw new Error("Conecte uma conta do Buffer em Outras Redes.");
-  const res = await fetch(API, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${chave}` },
-    body: JSON.stringify({ query, variables }),
-    signal: AbortSignal.timeout(20_000),
-  });
+  if (!chave) throw new ErroBufferGraphql("auth", "Conecte uma conta do Buffer em Outras Redes.");
+  let res: Response;
+  try {
+    res = await fetch(API, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${chave}` },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch (err) {
+    throw new ErroBufferGraphql("rede", err instanceof Error ? err.message : "Falha de rede ao falar com o Buffer.");
+  }
   anotarCota(chave, res.headers.get("RateLimit"), res.headers.get("RateLimit-Policy"));
-  if (res.status === 401 || res.status === 403) throw new Error("O Buffer recusou a chave. Confira ou gere outra em Buffer → API.");
-  if (res.status === 429) throw new Error("Limite de pedidos do Buffer atingido. Tente mais tarde.");
+  if (res.status === 401 || res.status === 403) {
+    throw new ErroBufferGraphql("auth", "O Buffer recusou a chave. Confira ou gere outra em Buffer → API.", res.status);
+  }
+  if (res.status === 429) {
+    throw new ErroBufferGraphql("rate_limit", "Limite de pedidos do Buffer atingido. Tente mais tarde.", 429);
+  }
   const corpo = (await res.json().catch(() => null)) as { data?: T; errors?: Array<{ message?: string; extensions?: { code?: string } }> } | null;
-  if (!res.ok || !corpo) throw new Error(`Buffer respondeu HTTP ${res.status}.`);
+  if (!res.ok || !corpo) {
+    throw new ErroBufferGraphql("http", `Buffer respondeu HTTP ${res.status}.`, res.status);
+  }
   if (corpo.errors?.length) {
-    if (corpo.errors[0].extensions?.code === "UNAUTHENTICATED") {
-      throw new Error("Chave expirada ou revogada. Gere outra em Buffer → API e troque aqui.");
+    const primeiro = corpo.errors[0];
+    const code = (primeiro.extensions?.code || "").toUpperCase();
+    const msg = primeiro.message || "Erro no Buffer.";
+    if (code === "UNAUTHENTICATED" || code === "FORBIDDEN") {
+      throw new ErroBufferGraphql("auth", "Chave expirada ou revogada. Gere outra em Buffer → API e troque aqui.");
     }
-    throw new Error(corpo.errors[0].message || "Erro no Buffer.");
+    if (code === "TOO_MANY_REQUESTS" || /rate\s*limit/i.test(msg)) {
+      throw new ErroBufferGraphql("rate_limit", msg);
+    }
+    if (code === "INTERNAL_SERVER_ERROR") {
+      throw new ErroBufferGraphql("http", msg, 500);
+    }
+    throw new ErroBufferGraphql("validacao", msg);
   }
   return corpo.data as T;
 }
@@ -280,7 +360,12 @@ export async function listarCanaisBuffer(forcar = false): Promise<{ canais: Cana
     }
   }
   cacheCanais = { em: Date.now(), canais, erros };
+  salvarMapaCanais(canais);
   return cacheCanais;
+}
+
+export function limparCacheCanaisBufferParaTeste() {
+  cacheCanais = null;
 }
 
 export async function canaisBuffer(forcar = false): Promise<CanalBuffer[]> {
@@ -517,8 +602,9 @@ export async function publicarOfertaNoBuffer(
           const d = await graphql<ResultadoPost>(conta.chave, CRIAR_POST, { input: emThread });
           const p = d.createPost?.post;
           if (p && p.status !== "error") return { ok: true, detalhe: "Publicado pelo Buffer (Threads, link na resposta)." };
-        } catch {
-          // segue para o post normal, com o link no proprio post
+        } catch (err) {
+          if (!erroPermiteFallbackThreadBuffer(err)) throw err;
+          // erro explicito de validacao: segue para o post normal, com o link no proprio post
         }
       }
       if (rede === "twitter" && xLinkNaResposta()) {
@@ -532,8 +618,9 @@ export async function publicarOfertaNoBuffer(
           const d = await graphql<ResultadoPost>(conta.chave, CRIAR_POST, { input: emThread });
           const p = d.createPost?.post;
           if (p && p.status !== "error") return { ok: true, detalhe: "Publicado pelo Buffer (X, link na resposta)." };
-        } catch {
-          // segue para o post normal, com o link no proprio post
+        } catch (err) {
+          if (!erroPermiteFallbackThreadBuffer(err)) throw err;
+          // erro explicito de validacao: segue para o post normal, com o link no proprio post
         }
       }
     }

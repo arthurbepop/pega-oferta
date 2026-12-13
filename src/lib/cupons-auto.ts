@@ -14,6 +14,7 @@ import { lerPadraoCupom, resolverLinksLojasComAfiliado } from "./cupom-padrao-se
 import { registrarCupomAutomatico } from "./scraper-og";
 import { enviarTexto } from "./posts-especiais";
 import { gerarArteCupom } from "./arte-cupom-auto";
+import { fusoHorario, inicioDoDiaNoFusoISO, relogioNoFuso } from "./fuso";
 import {
   analisarCupomGeral,
   chaveDoCupom,
@@ -25,7 +26,6 @@ import {
 } from "./cupom-geral";
 
 const CHAVE = "cupons_auto";
-const FUSO = process.env.PEGA_FUSO || "America/Sao_Paulo";
 /** Intervalo minimo entre dois posts de cupom no mesmo destino (evita rajada e espalha ao longo do dia). */
 export const INTERVALO_MIN_CUPOM_MS = 30 * 60_000;
 
@@ -102,24 +102,15 @@ export function destinosDeCupom(loja: string): Destino[] {
   });
 }
 
-function relogio(): { dia: string; minuto: number } {
-  const p = new Intl.DateTimeFormat("en-CA", {
-    timeZone: FUSO,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(new Date());
-  const v = (t: string) => p.find((x) => x.type === t)?.value || "";
-  return { dia: `${v("year")}-${v("month")}-${v("day")}`, minuto: Number(v("hour")) * 60 + Number(v("minute")) };
+function relogio(agora = new Date()): { dia: string; minuto: number } {
+  const { dia, minuto } = relogioNoFuso(agora);
+  return { dia, minuto };
 }
 
 /** Instante (ISO) da proxima vez que o relogio do painel marca HH:MM (hoje ou amanha). */
 export function proximaVezAs(hhmm: string, agora = new Date()): string {
   const [h, m] = hhmm.split(":").map(Number);
-  const { minuto } = relogio();
+  const { minuto } = relogio(agora);
   let delta = h * 60 + m - minuto;
   if (delta < -10) delta += 24 * 60; // ja passou (com folga de 10 min): e amanha
   const alvo = new Date(agora.getTime() + delta * 60_000);
@@ -135,8 +126,7 @@ function podePostarCupomAgora(c?: CupomGeral): boolean {
 }
 
 function postsDeCupomHoje(jid: string): number {
-  const { dia } = relogio();
-  const desde = new Date(`${dia}T00:00:00-03:00`).toISOString();
+  const desde = inicioDoDiaNoFusoISO();
   const row = banco()
     .prepare("SELECT COUNT(*) AS n FROM cupons_auto WHERE postado_em >= ? AND detalhe LIKE ?")
     .get(desde, `%${jid}%`) as { n: number };
@@ -264,7 +254,7 @@ export async function receberPostDeCupom(texto: string, fonte: string): Promise<
 }
 
 function horaDe(iso: string): string {
-  return new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
+  return new Intl.DateTimeFormat("pt-BR", { timeZone: fusoHorario(), hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
 }
 
 let rodando = false;

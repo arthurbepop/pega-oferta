@@ -13,10 +13,11 @@ import { textoDoKit, type ItemKit } from "./operacao-respostas-texto";
 import { getDbGrupos } from "./grupos";
 import { iguaisSemVazarTempo } from "./segredo-interno";
 
+import { relogioNoFuso } from "./fuso";
+
 const CHAVE = "operacao_respostas";
 const CHAVE_VINCULO = "operacao_respostas_vinculo";
 const VINCULO_TTL_MS = 10 * 60_000;
-const FUSO = process.env.PEGA_FUSO || "America/Sao_Paulo";
 
 export interface ConfigOperacao {
   ligado: boolean;
@@ -224,22 +225,14 @@ export function ofertasDoKit(quantidade: number): ItemKit[] {
 }
 
 function relogio(): { dia: string; minuto: number; hora: string; diaDoAno: number } {
-  const p = new Intl.DateTimeFormat("en-CA", {
-    timeZone: FUSO,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(new Date());
-  const v = (t: string) => p.find((x) => x.type === t)?.value || "";
-  const dia = `${v("year")}-${v("month")}-${v("day")}`;
+  const r = relogioNoFuso();
+  const hh = String(r.h).padStart(2, "0");
+  const mm = String(r.m).padStart(2, "0");
   return {
-    dia,
-    minuto: Number(v("hour")) * 60 + Number(v("minute")),
-    hora: `${v("hour")}h${v("minute") === "00" ? "" : v("minute")}`,
-    diaDoAno: Math.floor((Date.parse(dia) - Date.parse(`${v("year")}-01-01`)) / 86_400_000),
+    dia: r.dia,
+    minuto: r.minuto,
+    hora: `${hh}h${mm === "00" ? "" : mm}`,
+    diaDoAno: r.diaDoAno,
   };
 }
 

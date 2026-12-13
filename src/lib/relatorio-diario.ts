@@ -13,9 +13,9 @@ import { notaOferta, type DadosNota } from "./nota-oferta";
 import { contextoDaNota } from "./contexto-nota";
 import { textoRelatorio, type DadosRelatorio } from "./relatorio-diario-texto";
 import { rastreioDoDestino } from "./rastreio";
+import { relogioNoFuso } from "./fuso";
 
 const CHAVE = "relatorio_diario";
-const FUSO = "America/Sao_Paulo";
 
 interface ConfigRelatorio {
   ligado: boolean;
@@ -40,9 +40,8 @@ function gravar(cfg: ConfigRelatorio) {
 }
 
 function relogio(): { dia: string; diaCurto: string; minuto: number } {
-  const p = new Intl.DateTimeFormat("en-CA", { timeZone: FUSO, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date());
-  const v = (t: string) => p.find((x) => x.type === t)?.value || "";
-  return { dia: `${v("year")}-${v("month")}-${v("day")}`, diaCurto: `${v("day")}/${v("month")}`, minuto: Number(v("hour")) * 60 + Number(v("minute")) };
+  const { dia, diaCurto, minuto } = relogioNoFuso();
+  return { dia, diaCurto, minuto };
 }
 
 const NOME_CANAL: Record<string, string> = { whatsapp_baileys: "whatsapp", telegram: "telegram", buffer: "x/threads" };

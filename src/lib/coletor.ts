@@ -21,6 +21,7 @@ import { extrairCupom, extrairPrecos, limparTituloOferta, parsearTextoOferta } f
 import { extrairMetadadosUrl, registrarCupomAutomatico } from "./scraper-og";
 import { registrarPrecoHistorico } from "./db-v3";
 import { fetchSeguro, lerTextoTruncadoComLimite } from "./rede-segura";
+import { parseDataNoFuso } from "./fuso";
 import { ConjuntoLimitado } from "./cache-limitado";
 import { finalizarLinkAfiliado } from "./shopee-api";
 import { ehFonteDeTerceiro, fontesTerceirosLiberadas } from "./termos";
@@ -450,10 +451,7 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
             : `https://i.promobit.com.br${o.offerPhoto}`
           : "";
         const cupom = (o.offerCoupon || "").trim().toUpperCase();
-        const criadoEm =
-          o.offerPublished && !Number.isNaN(Date.parse(o.offerPublished))
-            ? new Date(o.offerPublished).toISOString()
-            : new Date().toISOString();
+        const criadoEm = parseDataNoFuso(o.offerPublished);
         const origemLabel = o.storeName ? `Promobit · ${o.storeName}` : "Promobit";
 
         insertStmt.run(
@@ -685,10 +683,7 @@ async function coletarPechinchou(fonte: Fonte, marca: Marca): Promise<ResultadoC
             ?.trim()
             .toUpperCase() || "";
         const loja = conv.loja !== "outra" ? conv.loja : mapearLojaPorDominio(null, p.store?.name);
-        const criadoEm =
-          p.created_at && !Number.isNaN(Date.parse(p.created_at))
-            ? new Date(p.created_at).toISOString()
-            : new Date().toISOString();
+        const criadoEm = parseDataNoFuso(p.created_at);
 
         insertStmt.run(
           gerarId("ofr"),
