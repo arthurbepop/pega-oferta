@@ -34,7 +34,30 @@ export function dentroDaJanelaDeColeta(agora = new Date()) {
  * Avalia os 3 sinais vitais do sistema de forma pura e deterministica.
  * Retorna `assinatura` estavel (sem minutos variaveis) para impedir alertas repetidos a cada 5 min.
  */
-export function avaliarSaude({ painel, whatsapp, ultimaColetaIso, ultimoEnvioIso, agora = new Date() }) {
+/** Falhas seguidas no mesmo canal (ex.: Buffer perdeu a autorizacao do Threads) que viram alerta. */
+export const FALHAS_SEGUIDAS_ALERTA = 3;
+
+/**
+ * Canais cujos ultimos envios falharam todos (o resto do bot pode estar saindo normal, por isso o
+ * "sem envios ha 2h" nao pega). `envios`: [{ destino, nome, status, detalhe, criado_em }] mais recentes primeiro.
+ */
+export function canaisComFalha(envios, minimo = FALHAS_SEGUIDAS_ALERTA) {
+  const porDestino = new Map();
+  for (const e of envios || []) {
+    const lista = porDestino.get(e.destino) || [];
+    if (lista.length < minimo) lista.push(e);
+    porDestino.set(e.destino, lista);
+  }
+  const falhando = [];
+  for (const [destino, lista] of porDestino) {
+    if (lista.length >= minimo && lista.every((e) => e.status === "erro")) {
+      falhando.push({ destino, nome: lista[0].nome || destino, detalhe: String(lista[0].detalhe || "").slice(0, 160) });
+    }
+  }
+  return falhando.sort((a, b) => a.destino.localeCompare(b.destino));
+}
+
+export function avaliarSaude({ painel, whatsapp, ultimaColetaIso, ultimoEnvioIso, canaisFalhando = [], agora = new Date() }) {
   const chaves = [];
   const problemas = [];
 
@@ -76,6 +99,11 @@ export function avaliarSaude({ painel, whatsapp, ultimaColetaIso, ultimoEnvioIso
         problemas.push(detalhe);
       }
     }
+  }
+
+  for (const c of canaisFalhando) {
+    chaves.push(`canal_falhando:${c.destino}`);
+    problemas.push(`${c.nome}: ${FALHAS_SEGUIDAS_ALERTA} envios seguidos falharam (${c.detalhe || "sem detalhe"})`);
   }
 
   chaves.sort();
@@ -185,7 +213,7 @@ function lerSegredoInterno(dadosDir) {
 
 function lerDadosSqlite(dbPath) {
   if (!fs.existsSync(dbPath)) {
-    return { ultimaColetaIso: null, ultimoEnvioIso: null, telegram: { token: "", chatId: "" } };
+    return { ultimaColetaIso: null, ultimoEnvioIso: null, canaisFalhando: [], telegram: { token: "", chatId: "" } };
   }
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
@@ -219,7 +247,22 @@ function lerDadosSqlite(dbPath) {
     } catch {
       /* sem telegram operacional */
     }
-    return { ultimaColetaIso, ultimoEnvioIso, telegram: { token, chatId } };
+    let canaisFalhando = [];
+    try {
+      const desde = new Date(Date.now() - 3 * 3600_000).toISOString();
+      const envios = db
+        .prepare(
+          `SELECT e.destino, COALESCE(g.nome, e.destino) AS nome, e.status, e.detalhe, e.criado_em
+             FROM envios e LEFT JOIN grupos_auto g ON g.jid = e.destino
+            WHERE e.criado_em >= ? AND e.status IN ('enviado', 'erro') AND e.canal != 'sistema'
+            ORDER BY e.criado_em DESC LIMIT 500`
+        )
+        .all(desde);
+      canaisFalhando = canaisComFalha(envios);
+    } catch {
+      /* tabela ausente */
+    }
+    return { ultimaColetaIso, ultimoEnvioIso, canaisFalhando, telegram: { token, chatId } };
   } finally {
     db.close();
   }
@@ -286,9 +329,9 @@ export async function executarVigia({
   }
 
   const [painel, whatsapp] = await Promise.all([checarPainel(segredo), checarWhatsapp(segredo)]);
-  const { ultimaColetaIso, ultimoEnvioIso, telegram } = lerDadosSqlite(dbPath);
+  const { ultimaColetaIso, ultimoEnvioIso, canaisFalhando, telegram } = lerDadosSqlite(dbPath);
 
-  const avaliacao = avaliarSaude({ painel, whatsapp, ultimaColetaIso, ultimoEnvioIso, agora });
+  const avaliacao = avaliarSaude({ painel, whatsapp, ultimaColetaIso, ultimoEnvioIso, canaisFalhando, agora });
   const anterior = lerEstado(estadoPath);
   const decisao = decidirNotificacaoVigia(anterior, avaliacao, agora);
 
