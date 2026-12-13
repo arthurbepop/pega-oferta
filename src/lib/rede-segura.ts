@@ -413,3 +413,61 @@ export function fetchConexao(
   const exigirPublica = process.env.PEGA_PERMITIR_ENDPOINT_LOCAL !== "1";
   return fetchComRedirecionamentos(url, init, exigirPublica, maxPulos, resolver);
 }
+
+export class PayloadMuitoGrande extends Error {
+  readonly limiteBytes: number;
+  constructor(limiteBytes: number) {
+    super(`Payload excedeu o limite maximo de ${limiteBytes} bytes.`);
+    this.name = "PayloadMuitoGrande";
+    this.limiteBytes = limiteBytes;
+  }
+}
+
+/**
+ * Le o corpo de uma Response/Request em streaming impondo teto rigido de bytes
+ * (checa Content-Length antes e cancela o reader assim que o limite for ultrapassado).
+ */
+export async function lerBufferComLimite(msg: Pick<Response, "headers" | "body">, maxBytes: number): Promise<Buffer> {
+  const cl = Number(msg.headers.get("content-length") || 0);
+  if (Number.isFinite(cl) && cl > maxBytes) {
+    await msg.body?.cancel().catch(() => {});
+    throw new PayloadMuitoGrande(maxBytes);
+  }
+  if (!msg.body) return Buffer.alloc(0);
+
+  const reader = msg.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new PayloadMuitoGrande(maxBytes);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total);
+}
+
+/** Le texto UTF-8 em streaming com teto rigido de bytes. */
+export async function lerTextoComLimite(msg: Pick<Response, "headers" | "body">, maxBytes: number): Promise<string> {
+  const buf = await lerBufferComLimite(msg, maxBytes);
+  return buf.toString("utf8");
+}
+
+/** Le JSON de um Request Next.js em streaming com teto rigido de bytes (padrao 2 MB). */
+export async function lerJsonComLimite<T = Record<string, unknown>>(
+  req: Request,
+  maxBytes = 2 * 1024 * 1024
+): Promise<T> {
+  const texto = await lerTextoComLimite(req, maxBytes);
+  if (!texto.trim()) return {} as T;
+  return JSON.parse(texto) as T;
+}

@@ -59,6 +59,12 @@ export function middleware(req: NextRequest) {
     );
   }
 
+  // 1b. Teto global de Content-Length para impedir payloads gigantes (AUD-09)
+  const contentLength = Number(req.headers.get("content-length") || 0);
+  if (Number.isFinite(contentLength) && contentLength > 12 * 1024 * 1024) {
+    return erro(413, "Payload muito grande (limite maximo: 12 MB).");
+  }
+
   // 2. Processos locais (coletor, servico do WhatsApp)
   if (ehChamadaInterna(req.headers)) return NextResponse.next();
 

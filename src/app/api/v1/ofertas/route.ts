@@ -13,6 +13,7 @@ import { getDbGrupos } from "@/lib/grupos";
 import { inicioDoDiaISO } from "@/lib/disparador";
 import { notaOferta, type DadosNota } from "@/lib/nota-oferta";
 import { contextoDaNota } from "@/lib/contexto-nota";
+import { lerJsonComLimite, PayloadMuitoGrande } from "@/lib/rede-segura";
 
 export const dynamic = "force-dynamic";
 
@@ -51,7 +52,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ erro: "Token de API invalido ou ausente. Envie Authorization: Bearer po_live_..." }, { status: 401 });
   }
   const db = getDbV4();
-  const body = (await req.json()) as {
+  let body: {
     texto?: string;
     marca_id?: string;
     disparar?: boolean;
@@ -59,6 +60,14 @@ export async function POST(req: Request) {
     imagem_url?: string;
     criado_em?: string;
   };
+  try {
+    body = await lerJsonComLimite(req, 1024 * 1024);
+  } catch (err) {
+    if (err instanceof PayloadMuitoGrande) {
+      return NextResponse.json({ erro: "Payload muito grande." }, { status: 413 });
+    }
+    return NextResponse.json({ erro: "JSON invalido." }, { status: 400 });
+  }
 
   if (!body.texto?.trim()) {
     return NextResponse.json({ erro: "Campo texto obrigatorio." }, { status: 400 });

@@ -778,11 +778,42 @@ function resolverInstanciaParaEnvio(idDesejado?: string): InstanciaWa | undefine
   return Array.from(instancias.values()).find((i) => i.sock && i.estado === "conectado");
 }
 
-async function lerJson(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+class ErroHttp extends Error {
+  readonly status: number;
+  constructor(status: number, mensagem: string) {
+    super(mensagem);
+    this.status = status;
+  }
+}
+
+const LIMITE_JSON_PADRAO_BYTES = 2 * 1024 * 1024;
+const LIMITE_JSON_ENVIAR_BYTES = 12 * 1024 * 1024;
+
+async function lerJson(req: http.IncomingMessage, maxBytes = LIMITE_JSON_PADRAO_BYTES): Promise<Record<string, unknown>> {
+  const cl = Number(req.headers["content-length"] || 0);
+  if (Number.isFinite(cl) && cl > maxBytes) {
+    req.resume();
+    throw new ErroHttp(413, `Payload muito grande (limite: ${maxBytes} bytes).`);
+  }
   const chunks: Buffer[] = [];
-  for await (const c of req) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
-  const raw = Buffer.concat(chunks).toString("utf8");
-  return raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+  let total = 0;
+  for await (const c of req) {
+    const buf = Buffer.isBuffer(c) ? c : Buffer.from(c);
+    total += buf.length;
+    if (total > maxBytes) {
+      req.destroy();
+      throw new ErroHttp(413, `Payload muito grande (limite: ${maxBytes} bytes).`);
+    }
+    chunks.push(buf);
+  }
+  const raw = Buffer.concat(chunks, total).toString("utf8").trim();
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    throw new ErroHttp(400, "JSON invalido.");
+  }
 }
 
 function responder(res: http.ServerResponse, status: number, dados: unknown) {
@@ -1125,7 +1156,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && rota === "/enviar") {
-      const body = await lerJson(req);
+      const body = await lerJson(req, LIMITE_JSON_ENVIAR_BYTES);
       const instParam = String(body.instancia || "").trim() || undefined;
       let inst = resolverInstanciaParaEnvio(instParam);
       // Caiu ha pouco e esta voltando: espera um pouco antes de desistir do envio
@@ -1157,9 +1188,15 @@ const server = http.createServer(async (req, res) => {
 
       let sent;
       if (imagemBase64) {
+        if (imagemBase64.length > LIMITE_JSON_ENVIAR_BYTES) {
+          return responder(res, 413, { erro: "Imagem base64 acima do limite permitido." });
+        }
         try {
           const limpo = imagemBase64.replace(/^data:image\/\w+;base64,/, "");
           const buf = Buffer.from(limpo, "base64");
+          if (buf.length > 8 * 1024 * 1024) {
+            return responder(res, 413, { erro: "Imagem decodificada acima do limite de 8 MB." });
+          }
           sent = await enviarComPrazo(inst, jid, { image: buf, caption: texto });
         } catch {
           sent = await enviarComPrazo(inst, jid, { text: texto });
@@ -1182,9 +1219,15 @@ const server = http.createServer(async (req, res) => {
 
     responder(res, 404, { erro: "Rota nao encontrada." });
   } catch (err) {
+    if (err instanceof ErroHttp) {
+      return responder(res, err.status, { erro: err.message });
+    }
     responder(res, 500, { erro: err instanceof Error ? err.message : "Erro interno" });
   }
 });
+
+server.requestTimeout = 30_000;
+server.headersTimeout = 15_000;
 
 // A biblioteca do WhatsApp as vezes solta um erro fora de qualquer try (ex.: consulta que estava
 // no ar quando a conexao caiu). Sem isso o Node derruba o servico inteiro e o WhatsApp "cai".

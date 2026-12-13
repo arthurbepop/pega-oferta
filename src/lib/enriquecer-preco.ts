@@ -11,7 +11,7 @@
  * descartar (lib/grupos: ofertaAguardandoPrecoDaLoja).
  */
 import { getDb } from "./db";
-import { fetchSeguro } from "./rede-segura";
+import { fetchSeguro, lerTextoComLimite } from "./rede-segura";
 import { appMLConfigurado, dadosDePrecoML } from "./ml-api";
 import { credenciaisShopee, dadosDePrecoShopee } from "./shopee-api";
 import { amostrasDoHistorico } from "./contexto-nota";
@@ -76,8 +76,11 @@ async function anteriorNaAmazon(o: Pendente): Promise<{ anterior: number | null;
       "Accept-Language": "pt-BR,pt;q=0.9",
     },
   });
-  if (!res.ok) return { anterior: null, status: "erro", detalhe: `HTTP ${res.status}` };
-  const html = (await res.text()).slice(0, 1_500_000);
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => {});
+    return { anterior: null, status: "erro", detalhe: `HTTP ${res.status}` };
+  }
+  const html = (await lerTextoComLimite(res, 4 * 1024 * 1024)).slice(0, 1_500_000);
   if (paginaBloqueada(html)) return { anterior: null, status: "bloqueado", detalhe: "amazon pediu verificação" };
   const anterior = precoAnteriorAmazon(html, o.preco);
   return { anterior, status: anterior ? "achou" : "sem_desconto", detalhe: anterior ? `de R$ ${anterior}` : "página sem preço riscado" };

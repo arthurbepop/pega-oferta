@@ -1,6 +1,6 @@
 import { ehPaginaDeProduto } from "./afiliado";
 import { gerarId } from "./db";
-import { fetchSeguro } from "./rede-segura";
+import { fetchSeguro, lerTextoComLimite } from "./rede-segura";
 import { getDbV3 } from "./db-v3";
 import { fotoDoML } from "./ml-api";
 import { fotoDaVitrineML } from "./afiliado";
@@ -172,9 +172,12 @@ export async function extrairMetadadosUrl(urlStr: string, exigirProduto = false)
       },
     });
 
-    if (!res.ok) return { imagemUrl: "", tituloPagina: "", precoAtual: 0, precoAntigo: 0 };
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return { imagemUrl: "", tituloPagina: "", precoAtual: 0, precoAntigo: 0 };
+    }
     const pagina = res.url || urlStr;
-    const documento = await res.text();
+    const documento = await lerTextoComLimite(res, 4 * 1024 * 1024);
     // Fork: pagina do Mercado Livre e pesada; le mais do que os 180 KB do original
     const html = documento.slice(0, 600_000);
 

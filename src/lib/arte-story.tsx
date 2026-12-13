@@ -8,7 +8,7 @@ import path from "node:path";
 import { ImageResponse } from "next/og";
 import sharp from "sharp";
 import { getDb, type Oferta } from "./db";
-import { fetchSeguro } from "./rede-segura";
+import { fetchSeguro, lerBufferComLimite } from "./rede-segura";
 
 export type PosicaoLogo = "esquerda" | "centro" | "direita";
 /** Cartao: foto num cartao branco. Vitrine: foto grande e faixa colorida com o preco. Etiqueta: preco numa etiqueta inclinada. */
@@ -119,9 +119,11 @@ async function fotoDoProduto(url: string): Promise<string> {
   if (!/^https:\/\//i.test(url || "")) return "";
   try {
     const res = await fetchSeguro(url, { signal: AbortSignal.timeout(12_000), headers: { Accept: "image/*" } });
-    if (!res.ok || !/^image\//i.test(res.headers.get("content-type") || "")) return "";
-    const bytes = Buffer.from(await res.arrayBuffer());
-    if (bytes.length > 15 * 1024 * 1024) return "";
+    if (!res.ok || !/^image\//i.test(res.headers.get("content-type") || "")) {
+      await res.body?.cancel().catch(() => {});
+      return "";
+    }
+    const bytes = await lerBufferComLimite(res, 15 * 1024 * 1024);
     const png = await sharp(bytes, { limitInputPixels: 40_000_000 })
       .resize(1000, 1000, { fit: "inside", withoutEnlargement: true })
       .png()

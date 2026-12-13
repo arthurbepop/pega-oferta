@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import sharp, { type OverlayOptions } from "sharp";
 import { getDb } from "./db";
-import { fetchSeguro } from "./rede-segura";
+import { fetchSeguro, lerBufferComLimite } from "./rede-segura";
 
 const cache = new Map<string, Buffer>();
 let avatar: Buffer | null | undefined;
@@ -64,12 +64,19 @@ export async function baixarFotoAlta(url: string): Promise<Buffer | null> {
     let res = await pedir(alta).catch(() => null);
     // Resolucao maxima as vezes nao existe: volta para a media do ML e, por fim, a original
     if ((!res || !res.ok) && /mlstatic\.com\/.*-F\.webp$/i.test(alta)) {
+      await res?.body?.cancel().catch(() => {});
       res = await pedir(alta.replace("D_NQ_NP_2X_", "D_NQ_NP_").replace(/-F\.webp$/i, "-O.webp")).catch(() => null);
     }
-    if ((!res || !res.ok) && alta !== url) res = await pedir(url).catch(() => null);
-    if (!res || !res.ok) return null;
-    const bytes = Buffer.from(await res.arrayBuffer());
-    return bytes.length < 1000 || bytes.length > 15_000_000 ? null : bytes;
+    if ((!res || !res.ok) && alta !== url) {
+      await res?.body?.cancel().catch(() => {});
+      res = await pedir(url).catch(() => null);
+    }
+    if (!res || !res.ok) {
+      await res?.body?.cancel().catch(() => {});
+      return null;
+    }
+    const bytes = await lerBufferComLimite(res, 15_000_000);
+    return bytes.length < 1000 ? null : bytes;
   } catch {
     return null;
   }

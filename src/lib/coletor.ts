@@ -20,7 +20,7 @@ import {
 import { extrairCupom, extrairPrecos, limparTituloOferta, parsearTextoOferta } from "./parser";
 import { extrairMetadadosUrl, registrarCupomAutomatico } from "./scraper-og";
 import { registrarPrecoHistorico } from "./db-v3";
-import { fetchSeguro } from "./rede-segura";
+import { fetchSeguro, lerTextoComLimite } from "./rede-segura";
 import { finalizarLinkAfiliado } from "./shopee-api";
 import { ehFonteDeTerceiro, fontesTerceirosLiberadas } from "./termos";
 import { canalTelegramDaUrl, lerPostsDaPrevia, urlPreviaTelegram, type PostTelegram } from "./telegram-publico";
@@ -237,8 +237,11 @@ async function destinoDaOfertaPromobit(offerId: number): Promise<string | null |
         promobitBloqueadoAte = Date.now() + DESCANSO_SE_BLOQUEAR_MS;
         return PROMOBIT_BLOQUEADO;
       }
-      if (!res.ok) return null;
-      const html = await res.text();
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
+        return null;
+      }
+      const html = await lerTextoComLimite(res, 1024 * 1024);
       const destino =
         html.match(/\bl\s*=\s*'(https?:\/\/[^']+)'/)?.[1] ||
         html.match(/<a href="(https?:\/\/[^"]+)"[^>]*>\s*clique aqui/i)?.[1] ||
@@ -308,11 +311,12 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
     });
 
     if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
       res.erro = `Promobit retornou HTTP ${response.status}.`;
       return res;
     }
 
-    const html = await response.text();
+    const html = await lerTextoComLimite(response, 4 * 1024 * 1024);
     const match = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
     if (!match?.[1]) {
       res.erro = "Estrutura de dados do Promobit nao encontrada.";
@@ -590,11 +594,12 @@ async function coletarPechinchou(fonte: Fonte, marca: Marca): Promise<ResultadoC
       },
     });
     if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
       res.erro = `Pechinchou retornou HTTP ${response.status}.`;
       return res;
     }
 
-    const html = await response.text();
+    const html = await lerTextoComLimite(response, 4 * 1024 * 1024);
     const match = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
     if (!match?.[1]) {
       res.erro = "Estrutura de dados do Pechinchou nao encontrada.";
@@ -949,11 +954,12 @@ export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
     });
 
     if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
       res.erro = `HTTP ${response.status} ao ler o feed.`;
       return res;
     }
 
-    const xml = await response.text();
+    const xml = await lerTextoComLimite(response, 4 * 1024 * 1024);
     const itens = xml.match(/<(?:item|entry)[\s\S]*?<\/(?:item|entry)>/gi) || [];
     const limiteItens = itens.slice(0, 15);
     res.lidas = limiteItens.length;
