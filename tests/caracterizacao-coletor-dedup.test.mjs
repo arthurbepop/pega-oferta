@@ -49,7 +49,7 @@ test("coletor dedup (estado atual): detecta duplicata por hash, URL exata e titu
   assert.equal(jaExisteRecente("amazon:B0NOVO99999", "Teclado Mecanico Keychron K2", "https://www.amazon.com.br/dp/B0NOVO99999"), false);
 });
 
-test("coletor dedup (caracterizacao de AUD-08): titulo antigo (>24h) libera, mas hash antigo hoje ainda bloqueia", () => {
+test("coletor dedup (AUD-08 corrigido): titulo e hash antigos (>janela_dedup_horas) voltam a liberar", () => {
   const ha10Dias = new Date(Date.now() - 10 * 24 * 3600_000).toISOString();
   inserirOferta({
     hash: "amazon:B0ANTIGO001",
@@ -60,6 +60,6 @@ test("coletor dedup (caracterizacao de AUD-08): titulo antigo (>24h) libera, mas
 
   // Titulo antigo (>24h) com outro hash/URL nao bloqueia
   assert.equal(jaExisteRecente("amazon:B0DIFERENTE", "Fone Bluetooth Antigo 10 Dias", "https://www.amazon.com.br/dp/B0DIFERENTE"), false);
-  // Comportamento atual (a ser corrigido na Fase 4 — AUD-08): hash antigo ainda retorna true
-  assert.equal(jaExisteRecente("amazon:B0ANTIGO001", "Outro titulo", "https://www.amazon.com.br/dp/B0OUTRO2"), true);
+  // Apos AUD-08: hash antigo (>janela_dedup_horas) tambem volta a liberar
+  assert.equal(jaExisteRecente("amazon:B0ANTIGO001", "Outro titulo", "https://www.amazon.com.br/dp/B0OUTRO2"), false);
 });

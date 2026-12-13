@@ -6,6 +6,7 @@
  */
 import { getConfigOperacao, getDb, withTransaction, type Marca, type Oferta } from "./db";
 import { consultaShopee, credenciaisShopee, gerarLinkCurtoShopee } from "./shopee-api";
+import { ehPaginaDeProduto } from "./afiliado";
 import { encurtarSeLigado } from "./link-proprio";
 import { fetchSeguro } from "./rede-segura";
 import { etiquetaDoLinkML, limparSubId, linkComRastreio, subIdDoDestino, tagAmazonValida, type RastreioCanal } from "./rastreio-link";
@@ -66,18 +67,40 @@ export function salvarRastreio(
 // ---------- Link de cada canal na hora do envio ----------
 
 const longoShopee = new Map<string, string>();
+const RE_SHOPEE_INVALIDA = /\/(unsupported|error|captcha|verify|login|signin|buyer\/login)(\.html)?([/?#]|$)/i;
+
+/** Valida que a URL da Shopee e uma pagina real de produto (jamais unsupported.html, captcha ou login). */
+export function ehUrlProdutoShopeeValida(urlStr: string | null | undefined): boolean {
+  if (!urlStr) return false;
+  try {
+    const u = new URL(urlStr);
+    const host = u.hostname.toLowerCase();
+    if (!/(^|\.)shopee\.com\.br$/i.test(host) || host === "s.shopee.com.br") return false;
+    if (RE_SHOPEE_INVALIDA.test(u.pathname)) return false;
+    return ehPaginaDeProduto(u.toString());
+  } catch {
+    return false;
+  }
+}
+
+function limparParametrosShopee(urlStr: string): string {
+  const u = new URL(urlStr);
+  for (const p of Array.from(u.searchParams.keys())) {
+    if (/^(utm_|af_|sp_atk|xptdk|mmp_pid|uls_trackid|gads_)/i.test(p)) u.searchParams.delete(p);
+  }
+  return u.toString();
+}
 
 /** O link curto da Shopee leva ao produto; abre uma vez para gerar outro com o sub-ID do canal. */
 async function produtoShopee(link: string): Promise<string> {
   const salvo = longoShopee.get(link);
   if (salvo) return salvo;
   const res = await fetchSeguro(link, { signal: AbortSignal.timeout(8000), headers: { "User-Agent": "Mozilla/5.0" } });
-  const u = new URL(res.url);
-  if (!/(^|\.)shopee\.com\.br$/i.test(u.hostname)) throw new Error("Link da Shopee não abriu o produto.");
-  for (const p of Array.from(u.searchParams.keys())) {
-    if (/^(utm_|af_|sp_atk|xptdk|mmp_pid|uls_trackid|gads_)/i.test(p)) u.searchParams.delete(p);
+  await res.body?.cancel().catch(() => {});
+  if (!ehUrlProdutoShopeeValida(res.url)) {
+    throw new Error(`Link da Shopee abriu pagina invalida/anti-bot (${res.url}).`);
   }
-  const limpo = u.toString();
+  const limpo = limparParametrosShopee(res.url);
   if (longoShopee.size > 2000) longoShopee.clear();
   longoShopee.set(link, limpo);
   return limpo;
@@ -88,7 +111,7 @@ async function produtoShopee(link: string): Promise<string> {
  * creditando a sua conta (so perde a separacao por canal).
  */
 export async function linkDoDestino(
-  oferta: Pick<Oferta, "id" | "url_afiliado" | "loja">,
+  oferta: Pick<Oferta, "id" | "url_afiliado" | "loja"> & { url_original?: string | null },
   jid: string,
   nome: string,
   rede = ""
@@ -98,7 +121,9 @@ export async function linkDoDestino(
   try {
     const r = rastreioDoDestino(jid, nome);
     if (/(^|\.)shopee\.com\.br$/i.test(new URL(url).hostname) && credenciaisShopee() && r.subid) {
-      const produto = await produtoShopee(url);
+      const produto = ehUrlProdutoShopeeValida(oferta.url_original)
+        ? limparParametrosShopee(oferta.url_original!)
+        : await produtoShopee(url);
       const novo = await gerarLinkCurtoShopee(produto, credenciaisShopee(), ["pegaoferta", r.subid]);
       daLoja = novo.ok ? novo.link : url;
     } else {

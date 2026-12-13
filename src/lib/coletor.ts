@@ -117,27 +117,41 @@ function normalizarTituloDedup(titulo: string): string {
     .trim();
 }
 
+function limiteJanelaDedupIso(): string {
+  const cfg = getConfigOperacao();
+  const horas = Math.max(1, Number(cfg.janela_dedup_horas) || 24);
+  return new Date(Date.now() - horas * 3600 * 1000).toISOString();
+}
+
+function quedaDePrecoLibera(precoAnterior: number | null | undefined, precoNovo?: number): boolean {
+  if (!precoNovo || precoNovo <= 0) return false;
+  if (!precoAnterior || precoAnterior <= 0) return false;
+  return precoNovo <= precoAnterior * 0.9;
+}
+
 export function jaExisteRecente(
   hashDedup: string,
   titulo?: string,
-  urlOriginal?: string
+  urlOriginal?: string,
+  precoNovo?: number
 ): boolean {
   if (hashesEmVoo.has(hashDedup)) return true;
 
   const db = getDb();
+  const limiteIso = limiteJanelaDedupIso();
 
-  // 1. Mesmo hash_dedup nunca duplica (evita reimportar itens antigos de RSS/Promobit)
+  // 1. Mesmo hash_dedup dentro da janela de deduplicacao (re-entra se o preco cair >= 10%)
   const porHash = db
-    .prepare("SELECT id FROM ofertas WHERE hash_dedup = ? LIMIT 1")
-    .get(hashDedup) as { id: string } | undefined;
-  if (porHash) return true;
+    .prepare("SELECT id, preco FROM ofertas WHERE hash_dedup = ? AND criado_em >= ? ORDER BY criado_em DESC LIMIT 1")
+    .get(hashDedup, limiteIso) as { id: string; preco: number } | undefined;
+  if (porHash && !quedaDePrecoLibera(porHash.preco, precoNovo)) return true;
 
-  // 2. Mesma URL original exata nunca duplica
+  // 2. Mesma URL original dentro da janela de deduplicacao (re-entra se o preco cair >= 10%)
   if (urlOriginal && urlOriginal.length > 15 && urlOriginal !== "https://www.promobit.com.br/") {
     const porUrl = db
-      .prepare("SELECT id FROM ofertas WHERE url_original = ? LIMIT 1")
-      .get(urlOriginal) as { id: string } | undefined;
-    if (porUrl) return true;
+      .prepare("SELECT id, preco FROM ofertas WHERE url_original = ? AND criado_em >= ? ORDER BY criado_em DESC LIMIT 1")
+      .get(urlOriginal, limiteIso) as { id: string; preco: number } | undefined;
+    if (porUrl && !quedaDePrecoLibera(porUrl.preco, precoNovo)) return true;
   }
 
   // 3. Mesmo titulo entre fontes diferentes dentro da janela de deduplicacao
@@ -146,14 +160,10 @@ export function jaExisteRecente(
     if (norm.length >= 12) {
       const chaveTitulo = `t:${norm}`;
       if (hashesEmVoo.has(chaveTitulo)) return true;
-      const cfg = getConfigOperacao();
-      const limiteIso = new Date(
-        Date.now() - Math.max(24, cfg.janela_dedup_horas) * 3600 * 1000
-      ).toISOString();
       const porTitulo = db
-        .prepare("SELECT id FROM ofertas WHERE LOWER(TRIM(titulo)) = ? AND criado_em >= ? LIMIT 1")
-        .get(titulo.trim().toLowerCase(), limiteIso) as { id: string } | undefined;
-      if (porTitulo) return true;
+        .prepare("SELECT id, preco FROM ofertas WHERE LOWER(TRIM(titulo)) = ? AND criado_em >= ? ORDER BY criado_em DESC LIMIT 1")
+        .get(titulo.trim().toLowerCase(), limiteIso) as { id: string; preco: number } | undefined;
+      if (porTitulo && !quedaDePrecoLibera(porTitulo.preco, precoNovo)) return true;
     }
   }
 
@@ -389,7 +399,7 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
         : "https://www.promobit.com.br/";
       const hashDedup = `promobit:${o.offerId}`;
 
-      if (jaExisteRecente(hashDedup, titulo, urlOriginal)) {
+      if (jaExisteRecente(hashDedup, titulo, urlOriginal, preco)) {
         res.duplicadas++;
         continue;
       }
@@ -415,8 +425,10 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
           res.filtradas++;
           continue;
         }
-        const mesmaUrl = db.prepare("SELECT 1 FROM ofertas WHERE url_original = ? LIMIT 1").get(link.urlLoja);
-        if (mesmaUrl) {
+        const mesmaUrl = db
+          .prepare("SELECT preco FROM ofertas WHERE url_original = ? AND criado_em >= ? ORDER BY criado_em DESC LIMIT 1")
+          .get(link.urlLoja, limiteJanelaDedupIso()) as { preco: number } | undefined;
+        if (mesmaUrl && !quedaDePrecoLibera(mesmaUrl.preco, preco)) {
           res.duplicadas++;
           continue;
         }
@@ -634,7 +646,7 @@ async function coletarPechinchou(fonte: Fonte, marca: Marca): Promise<ResultadoC
       }
 
       const hashDedup = `pechinchou:${p.id}`;
-      if (jaExisteRecente(hashDedup, titulo)) {
+      if (jaExisteRecente(hashDedup, titulo, undefined, preco)) {
         res.duplicadas++;
         continue;
       }
@@ -647,9 +659,11 @@ async function coletarPechinchou(fonte: Fonte, marca: Marca): Promise<ResultadoC
           continue;
         }
         const urlLoja = lojaLink.urlLoja;
-        // Mesmo produto que ja chegou por outra fonte (mesmo link da loja)
-        const mesmaUrl = db.prepare("SELECT 1 FROM ofertas WHERE url_original = ? LIMIT 1").get(urlLoja);
-        if (mesmaUrl) {
+        // Mesmo produto que ja chegou por outra fonte (mesmo link da loja dentro da janela)
+        const mesmaUrl = db
+          .prepare("SELECT preco FROM ofertas WHERE url_original = ? AND criado_em >= ? ORDER BY criado_em DESC LIMIT 1")
+          .get(urlLoja, limiteJanelaDedupIso()) as { preco: number } | undefined;
+        if (mesmaUrl && !quedaDePrecoLibera(mesmaUrl.preco, preco)) {
           res.duplicadas++;
           continue;
         }
@@ -784,7 +798,7 @@ async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string)
         res.filtradas++;
         return;
       }
-      if (jaExisteRecente(oferta.hash_dedup, oferta.titulo, oferta.url_original)) {
+      if (jaExisteRecente(oferta.hash_dedup, oferta.titulo, oferta.url_original, oferta.preco)) {
         res.duplicadas++;
         return;
       }
@@ -1006,7 +1020,7 @@ export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
       }
       const hashDedup = extrairHashDedup(urlExpandida, titulo);
 
-      if (jaExisteRecente(hashDedup, titulo, urlExpandida)) {
+      if (jaExisteRecente(hashDedup, titulo, urlExpandida, preco)) {
         res.duplicadas++;
         continue;
       }
