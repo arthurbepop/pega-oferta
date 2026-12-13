@@ -126,3 +126,23 @@ test("mesmo cupom chegando depois com condicao (outra fonte) sai normalmente", a
   assert.equal(linhas[0].detalhe, "sem condicao de uso");
   assert.equal(linhas[1].status, "postado", `com condicao deveria sair (detalhe=${linhas[1].detalhe})`);
 });
+
+test("textos reais do banco (13/12/2026) que saiam sem condicao", () => {
+  const fraguas = analisarCupomGeral("Novo Cupom Mercado Livre\n\n🏷 12% OFF em R$ 129, Limite de R$ 50 OFF: PARABABYS");
+  assert.equal(fraguas.percentual, 12);
+  assert.equal(fraguas.minimo, 129);
+  assert.equal(fraguas.teto, 50);
+  assert.equal(temCondicaoDeUso(fraguas), true);
+
+  const semEspaco = analisarCupomGeral("Novo Cupom Mercado Livre\n\n🏷 10% OFF em R$ 129, Limite de R$ 50OFF: EQUILIBRIOML");
+  assert.equal(semEspaco.minimo, 129);
+  assert.equal(semEspaco.teto, 50);
+
+  const todoSite = analisarCupomGeral("*CUPOM DE R$40 OFF EM TODO SITE*\n\n🎟️ RESGATE PARA PODER USAR A PARTIR DA MEIA NOITE\nhttps://meli.la/2Bwnv2K");
+  assert.equal(todoSite.categoria, "todo o site");
+  assert.equal(temCondicaoDeUso(todoSite), true);
+
+  // A propria fonte nao escreveu condicao nenhuma: nao da para saber, nao sai
+  const semNada = analisarCupomGeral("🔥 Próximo Cupom 20% OFF Mercado Livre\n\n⚠️ Resgate agora e use MEIA-NOITE\n\n1. Entre no APP do Meli aqui: https://meli.la/33zrdJu");
+  assert.equal(temCondicaoDeUso(semNada), false);
+});

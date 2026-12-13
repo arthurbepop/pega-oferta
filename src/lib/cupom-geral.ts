@@ -93,6 +93,7 @@ const CATEGORIAS: Array<[RegExp, string]> = [
   [/\blojas? oficia(l|is)\b/, "lojas oficiais"],
   [/\bshopee choice\b/, "shopee choice"],
   [/\b(produtos|itens) selecionados\b|\bselecionad[oa]s\b/, "produtos selecionados"],
+  [/\bem todo (?:o )?(?:site|app)\b|\bloja (?:toda|inteira)\b|\bsitewide\b/, "todo o site"],
 ];
 
 /** Le em que categoria o cupom vale. Ignora links e o nome da loja. */
@@ -186,7 +187,7 @@ export function analisarCupomGeral(texto: string): CupomGeral | null {
   // Cupom geral de loja acima de 60% nao existe na pratica: e erro de leitura (desconto de produto, "99% aprovado")
   if (percentual && percentual > PERCENTUAL_MAXIMO) return null;
   const teto = numero(
-    t.match(/(?:limitad[oa]|maximo|max\.?|teto|ate)\s*(?:a|de)?\s*r\$\s*([\d.,]+)\s*(?:de desconto|off)?/)?.[1]
+    t.match(/(?:limitad[oa]|limite|maximo|max\.?|teto|ate)\s*(?:a|de)?\s*r\$\s*([\d.,]+)\s*(?:de desconto|off)?/)?.[1]
   );
   const valorOff = percentual
     ? null
@@ -205,7 +206,9 @@ export function analisarCupomGeral(texto: string): CupomGeral | null {
       t.match(/(?:acima de|a partir de)\s*([\d.,]{2,})\b/) ||
       t.match(/r\$\s*[\d.,]+\s*off\s*(?:em|nas?|nos?)\s*(?:compras?\s*(?:acima\s*)?(?:de)?\s*)?\+?\s*(?:r\$)?\s*([\d.,]{3,})/) ||
       t.match(/r\$\s*[\d.,]+\s*off\s*\/\s*(?:r\$)?\s*([\d.,]{3,})/) ||
-      t.match(/compras?\s*\+\s*r\$\s*([\d.,]+)/)
+      t.match(/compras?\s*\+\s*r\$\s*([\d.,]+)/) ||
+      // "12% OFF em R$ 129" / "R$ 20 OFF em R$ 99" (Fraguas84)
+      t.match(/(?:%|\d)\s*off\s*(?:em|nas?|nos?)\s*(?:compras?\s*(?:acima\s*)?(?:de\s*)?)?r\$\s*([\d.,]+)/)
     )?.[1]
   );
   const semMinimo = !minimo && /\bsem (?:valor |pedido |compra )?minimo\b|\bqualquer valor\b|\bnao (?:tem|exige) (?:valor )?minimo\b/.test(t);

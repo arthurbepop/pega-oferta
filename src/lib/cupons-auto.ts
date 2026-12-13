@@ -182,6 +182,16 @@ function descartarSemCondicao(id: string): string {
   return "ignorado: sem condicao de uso";
 }
 
+function textoGuardado(id: string): { texto?: string } {
+  const linha = banco().prepare("SELECT dados FROM cupons_auto WHERE id = ?").get(id) as { dados?: string } | undefined;
+  try {
+    const texto = (JSON.parse(linha?.dados || "{}") as { texto?: string }).texto;
+    return texto ? { texto } : {};
+  } catch {
+    return {};
+  }
+}
+
 async function postarCupom(id: string, c: CupomGeral): Promise<string> {
   if (!temCondicaoDeUso(c)) return descartarSemCondicao(id);
   const link = await linkDaPaginaDeCupons(c.loja);
@@ -200,7 +210,8 @@ async function postarCupom(id: string, c: CupomGeral): Promise<string> {
   }
   banco()
     .prepare("UPDATE cupons_auto SET status = 'postado', codigo = ?, dados = ?, postado_em = ?, detalhe = ? WHERE id = ?")
-    .run(c.codigo, JSON.stringify(c), new Date().toISOString(), `enviado: ${enviados.join(",")}`, id);
+    // Mantem o texto original da fonte (antes era apagado aqui e nao dava para investigar depois)
+    .run(c.codigo, JSON.stringify({ ...textoGuardado(id), ...c }), new Date().toISOString(), `enviado: ${enviados.join(",")}`, id);
   return `postado em ${enviados.length} destino(s)`;
 }
 
