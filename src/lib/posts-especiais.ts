@@ -335,15 +335,26 @@ export function ofertasDoDiaParaReel(usados: string[] = lerConfigPostsEspeciais(
     .filter((x) => x.foto)
     .sort((a, b) => b.nota - a.nota);
   const vistos = new Set<string>();
+  const nichos = new Set<string>();
   const saida: Array<(typeof linhas)[number] & { imagem_url: string }> = [];
-  for (const x of ordenadas) {
-    const chave = x.o.titulo.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(/\s+/).slice(0, 4).join(" ");
-    if (vistos.has(chave)) continue;
-    vistos.add(chave);
-    saida.push({ ...x.o, imagem_url: x.foto as string });
-    if (saida.length >= quantas) break;
+  const chaveDe = (t: string) => t.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(/\s+/).slice(0, 4).join(" ");
+  const nichoDe = (o: { nichos?: string | null }) => (o.nichos || "").split(",")[0].trim();
+  // 1a passada: um produto por nicho (o top 3 fica variado); 2a: completa com os melhores
+  for (const soNichoNovo of [true, false]) {
+    for (const x of ordenadas) {
+      if (saida.length >= quantas) break;
+      const chave = chaveDe(x.o.titulo);
+      if (vistos.has(chave)) continue;
+      const nicho = nichoDe(x.o);
+      if (soNichoNovo && nicho && nichos.has(nicho)) continue;
+      vistos.add(chave);
+      if (nicho) nichos.add(nicho);
+      saida.push({ ...x.o, imagem_url: x.foto as string });
+    }
   }
-  return saida;
+  // de volta na ordem da nota (1o lugar = melhor nota)
+  const ordem = new Map(ordenadas.map((x, i) => [x.o.id, i]));
+  return saida.sort((a, b) => (ordem.get(a.id) ?? 0) - (ordem.get(b.id) ?? 0));
 }
 
 /** Modelo do Reels do dia: "top 3" na quarta e no domingo (se houver 3 ofertas), senao o "adivinha". */
