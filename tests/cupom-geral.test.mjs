@@ -1,7 +1,7 @@
 // Rode com: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analisarCupomGeral, chaveDoCupom, resumoDoCupom, textoAvisoCupom, textoCupom } from "../src/lib/cupom-geral.ts";
+import { analisarCupomGeral, chaveDoCupom, ehCupomMuitoBom, resumoDoCupom, textoAvisoCupom, textoCupom } from "../src/lib/cupom-geral.ts";
 
 test("cupom geral do ML com teto, minimo e codigo", () => {
   const c = analisarCupomGeral("🔥 Cupom Mercado Livre em Selecionados\n\n45% OFF acima de R$ 99, limitado a R$ 70 de desconto\n\nCupom: QUEIMADEESTOQUE\n\nhttps://mercadolivre.com/sec/2QQiu2B");
@@ -84,4 +84,14 @@ test("cupom com categoria e minimo escrito de varios jeitos", () => {
   const d = analisarCupomGeral("Cupom 40% Mercado Livre em 5 minutos! prepara o carrinho");
   assert.equal(d.categoria, null);
   assert.notEqual(chaveDoCupom(a), chaveDoCupom(analisarCupomGeral("Cupom Shopee R$ 80 OFF\nCompra mínima: R$ 899")));
+});
+
+test("ehCupomMuitoBom: so cupom realmente forte pode sair fora da janela", () => {
+  assert.equal(ehCupomMuitoBom(analisarCupomGeral("Cupom 30% OFF no Mercado Livre")), true);
+  assert.equal(ehCupomMuitoBom(analisarCupomGeral("Cupom R$ 100 OFF acima de R$ 300 na Shopee")), true);
+  assert.equal(ehCupomMuitoBom(analisarCupomGeral("Cupom R$ 50 OFF acima de R$ 150 no Mercado Livre")), true);
+  assert.equal(ehCupomMuitoBom(analisarCupomGeral("Cupom R$ 100 OFF acima de R$ 999 na Shopee")), false);
+  assert.equal(ehCupomMuitoBom(analisarCupomGeral("Cupom R$ 200 OFF acima de R$ 1200 na Shopee")), false);
+  assert.equal(ehCupomMuitoBom(analisarCupomGeral("Cupom R$ 40 OFF acima de R$ 199 no Mercado Livre")), false);
+  assert.equal(ehCupomMuitoBom(analisarCupomGeral("Cupom 15% OFF na Amazon")), false);
 });

@@ -4,7 +4,7 @@
  * - Cupom geral liberado agora: posta com o SEU link de afiliado da pagina de cupons da loja.
  * - Aviso antecipado ("as 17h", "em 5 minutos"): posta o aviso e agenda a liberacao.
  * - Na hora: posta o cupom (com o codigo, se alguma fonte ja mandou; senao "ativa na pagina").
- * Respeita a janela de envio; cupom pode sair tambem entre 23h30 e 1h (cupom de meia-noite).
+ * Respeita a janela de envio e um intervalo minimo entre posts para nao disparar rajadas.
  * Config em `configuracoes` (chave cupons_auto). Tabela `cupons_auto` guarda o que ja foi visto.
  */
 import { getConfigOperacao, getDb, gerarId } from "./db";
@@ -17,6 +17,7 @@ import { gerarArteCupom } from "./arte-cupom-auto";
 import {
   analisarCupomGeral,
   chaveDoCupom,
+  ehCupomMuitoBom,
   resumoDoCupom,
   textoAvisoCupom,
   textoCupom,
@@ -25,6 +26,8 @@ import {
 
 const CHAVE = "cupons_auto";
 const FUSO = process.env.PEGA_FUSO || "America/Sao_Paulo";
+/** Intervalo minimo entre dois posts de cupom no mesmo destino (evita rajada e espalha ao longo do dia). */
+export const INTERVALO_MIN_CUPOM_MS = 30 * 60_000;
 
 export interface ConfigCuponsAuto {
   ligado: boolean;
@@ -139,12 +142,11 @@ export function proximaVezAs(hhmm: string, agora = new Date()): string {
   return alvo.toISOString();
 }
 
-/** Cupom pode sair agora? Na janela de envio, ou entre 23h30 e 1h (cupom de meia-noite). */
-function podePostarCupomAgora(): boolean {
+/** Cupom pode sair agora? Na janela de envio, ou a qualquer hora se for um cupom muito bom. */
+function podePostarCupomAgora(c?: CupomGeral): boolean {
   const cfg = getConfigOperacao();
   if (dentroDaJanela(cfg.horario_inicio, cfg.horario_fim)) return true;
-  const { minuto } = relogio();
-  return minuto >= 23 * 60 + 30 || minuto < 60;
+  return Boolean(c && ehCupomMuitoBom(c));
 }
 
 function postsDeCupomHoje(jid: string): number {
@@ -154,6 +156,13 @@ function postsDeCupomHoje(jid: string): number {
     .prepare("SELECT COUNT(*) AS n FROM cupons_auto WHERE postado_em >= ? AND detalhe LIKE ?")
     .get(desde, `%${jid}%`) as { n: number };
   return row.n;
+}
+
+function ultimoPostDeCupom(jid: string): number {
+  const row = banco()
+    .prepare("SELECT MAX(postado_em) AS ultimo FROM cupons_auto WHERE postado_em IS NOT NULL AND detalhe LIKE ?")
+    .get(`%${jid}%`) as { ultimo: string | null } | undefined;
+  return row?.ultimo ? Date.parse(row.ultimo) || 0 : 0;
 }
 
 function linkDaPaginaDeCupons(loja: string): string {
@@ -167,8 +176,11 @@ function linkDaPaginaDeCupons(loja: string): string {
 async function postarEmTodos(texto: string, loja: string, imagem?: Buffer): Promise<string[]> {
   const cfg = lerConfigCuponsAuto();
   const enviados: string[] = [];
+  const agora = Date.now();
   for (const d of destinosDeCupom(loja)) {
     if (postsDeCupomHoje(d.jid) >= cfg.max_dia) continue;
+    const ultimo = ultimoPostDeCupom(d.jid);
+    if (ultimo && agora - ultimo < INTERVALO_MIN_CUPOM_MS) continue;
     const r = await enviarTexto(d, texto, imagem);
     if (r.ok) enviados.push(d.jid);
   }
@@ -191,6 +203,12 @@ async function postarCupom(id: string, c: CupomGeral): Promise<string> {
   // Arte com o sticker "cupom!" (se falhar, vai so o texto)
   const arte = await gerarArteCupom(c).catch(() => undefined);
   const enviados = await postarEmTodos(textoCupom(c, link), c.loja, arte);
+  if (!enviados.length) {
+    banco()
+      .prepare("UPDATE cupons_auto SET status = 'ignorado', detalhe = 'intervalo ou cota atingida' WHERE id = ?")
+      .run(id);
+    return "ignorado: intervalo ou cota atingida";
+  }
   banco()
     .prepare("UPDATE cupons_auto SET status = 'postado', codigo = ?, dados = ?, postado_em = ?, detalhe = ? WHERE id = ?")
     .run(c.codigo, JSON.stringify(c), new Date().toISOString(), `enviado: ${enviados.join(",")}`, id);
@@ -243,7 +261,7 @@ export async function receberPostDeCupom(texto: string, fonte: string): Promise<
       }
       return true;
     }
-    if (!podePostarCupomAgora()) {
+    if (!podePostarCupomAgora(c)) {
       db.prepare("UPDATE cupons_auto SET status = 'ignorado', detalhe = 'fora do horario' WHERE id = ?").run(id);
       return true;
     }
@@ -268,15 +286,15 @@ export async function tickCuponsAuto(): Promise<string[]> {
   try {
     if (!lerConfigCuponsAuto().ligado) return notas;
     const vencidos = banco()
-      .prepare("SELECT * FROM cupons_auto WHERE status = 'agendado' AND libera_em <= ? ORDER BY libera_em LIMIT 5")
+      .prepare("SELECT * FROM cupons_auto WHERE status = 'agendado' AND libera_em <= ? ORDER BY libera_em LIMIT 1")
       .all(new Date().toISOString()) as unknown as LinhaCupom[];
     for (const v of vencidos) {
+      const c = JSON.parse(v.dados) as CupomGeral;
       // Passou mais de 1h da hora (PC desligado): nao posta cupom velho
-      if (Date.now() - Date.parse(v.libera_em || "") > 3600_000 || !podePostarCupomAgora()) {
+      if (Date.now() - Date.parse(v.libera_em || "") > 3600_000 || !podePostarCupomAgora(c)) {
         banco().prepare("UPDATE cupons_auto SET status = 'ignorado', detalhe = 'perdeu a hora' WHERE id = ?").run(v.id);
         continue;
       }
-      const c = JSON.parse(v.dados) as CupomGeral;
       notas.push(`${v.loja} ${resumoDoCupom(c)}: ${await postarCupom(v.id, { ...c, codigo: v.codigo || c.codigo })}`);
     }
   } finally {

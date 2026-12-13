@@ -238,6 +238,16 @@ export function resumoDoCupom(c: CupomGeral): string {
   return `${base}${teto}`;
 }
 
+/** Cupom realmente forte (30%+ off, ou R$ 100+ com >=25% real, ou R$ 50+ com >=30% real): pode sair fora da janela. */
+export function ehCupomMuitoBom(c: CupomGeral): boolean {
+  if (c.percentual && c.percentual >= 30) return true;
+  if (c.valor_off) {
+    if (c.valor_off >= 100 && (!c.minimo || c.valor_off / c.minimo >= 0.25)) return true;
+    if (c.valor_off >= 50 && c.minimo && c.valor_off / c.minimo >= 0.3) return true;
+  }
+  return false;
+}
+
 /** Chave para nao postar o mesmo cupom duas vezes (fontes diferentes, aviso e liberacao). */
 export function chaveDoCupom(c: CupomGeral): string {
   const base = [c.loja, c.percentual || "", c.valor_off || "", c.teto || "", c.minimo || ""].join(":");
