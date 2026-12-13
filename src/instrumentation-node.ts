@@ -8,48 +8,56 @@ import { aplicarAjustesAssincronos, aplicarAjustesUnicos } from "./lib/ajustes-u
 import { tickPrecoDaLoja } from "./lib/enriquecer-preco";
 import { tickRelatorioDiario } from "./lib/relatorio-diario";
 
+function logarErroJob(nome: string, err: unknown) {
+  console.error(`[${nome}] falha:`, err instanceof Error ? err.message : String(err));
+}
+
 // Prepara grupos/nichos e liga as fontes por nicho na primeira vez
 try {
   getDbGrupos();
-} catch {
-  /* banco ainda nao pronto: tenta no proximo uso */
+} catch (err) {
+  logarErroJob("boot-grupos", err);
 }
 
 // Fork: ajustes de configuracao combinados com o dono (rodam uma vez so)
 try {
   const feitos = aplicarAjustesUnicos();
   if (feitos.length) console.log(`[ajustes] aplicados: ${feitos.join(", ")}`);
-} catch {
-  /* tenta de novo no proximo inicio */
+} catch (err) {
+  logarErroJob("ajustes", err);
 }
-// Os que precisam de rede rodam 1 minuto depois (WhatsApp e Telegram ja de pe)
-setTimeout(() => {
-  aplicarAjustesAssincronos()
-    .then((n) => n.length && console.log(`[ajustes] ${n.join(" | ")}`))
-    .catch(() => {});
-}, 60_000);
 
 const g = globalThis as typeof globalThis & {
+  __ajustesAsyncTimer?: ReturnType<typeof setTimeout>;
   __pilotoTimer?: ReturnType<typeof setInterval>;
   __enviosTimer?: ReturnType<typeof setInterval>;
   __linksTimer?: ReturnType<typeof setInterval>;
   __postsTimer?: ReturnType<typeof setInterval>;
+  __precoLojaTimer?: ReturnType<typeof setInterval>;
 };
 
+// Os que precisam de rede rodam 1 minuto depois (WhatsApp e Telegram ja de pe)
+if (!g.__ajustesAsyncTimer) {
+  g.__ajustesAsyncTimer = setTimeout(() => {
+    aplicarAjustesAssincronos()
+      .then((n) => n.length && console.log(`[ajustes] ${n.join(" | ")}`))
+      .catch((err) => logarErroJob("ajustes-async", err));
+  }, 60_000);
+}
+
 // Fork: preco "de" conferido na loja (Amazon; ML com o app) para ofertas que chegaram sem ele
-const gp = globalThis as typeof globalThis & { __precoLojaTimer?: ReturnType<typeof setInterval> };
-if (!gp.__precoLojaTimer) {
-  gp.__precoLojaTimer = setInterval(() => {
+if (!g.__precoLojaTimer) {
+  g.__precoLojaTimer = setInterval(() => {
     tickPrecoDaLoja()
       .then((n) => n.length && console.log(`[preco-loja] ${n.join(" | ")}`))
-      .catch(() => {});
+      .catch((err) => logarErroJob("preco-loja", err));
   }, 20_000);
 }
 
 // Busca de ofertas: no ritmo que a pessoa configurou
 if (!g.__pilotoTimer) {
   g.__pilotoTimer = setInterval(() => {
-    tickPilotoAutomatico().catch(() => {});
+    tickPilotoAutomatico().catch((err) => logarErroJob("piloto", err));
   }, 30_000);
 }
 
@@ -60,14 +68,14 @@ if (!g.__enviosTimer) {
       .then((r) => {
         if (r.postadas) console.log(`[envios] ${r.notas.join(" | ")}`);
       })
-      .catch(() => {});
+      .catch((err) => logarErroJob("envios", err));
   }, 20_000);
 }
 
 // Ofertas que cairam por link (encurtador novo, vitrine do ML): tenta de novo e devolve pra esteira
 if (!g.__linksTimer) {
   g.__linksTimer = setInterval(() => {
-    religarLinksSemLoja().catch(() => {});
+    religarLinksSemLoja().catch((err) => logarErroJob("links", err));
   }, 60_000);
 }
 
@@ -78,19 +86,19 @@ if (!g.__postsTimer) {
       .then((notas) => {
         if (notas.length) console.log(`[posts-especiais] ${notas.join(" | ")}`);
       })
-      .catch(() => {});
+      .catch((err) => logarErroJob("posts-especiais", err));
     tickCuponsAuto()
       .then((notas) => {
         if (notas.length) console.log(`[cupons] ${notas.join(" | ")}`);
       })
-      .catch(() => {});
+      .catch((err) => logarErroJob("cupons", err));
     tickRelatorioDiario()
       .then((n) => n.length && console.log(`[relatorio] ${n.join(" | ")}`))
-      .catch(() => {});
+      .catch((err) => logarErroJob("relatorio", err));
     tickOperacaoRespostas()
       .then((notas) => {
         if (notas.length) console.log(`[operacao-respostas] ${notas.join(" | ")}`);
       })
-      .catch(() => {});
+      .catch((err) => logarErroJob("operacao-respostas", err));
   }, 60_000);
 }

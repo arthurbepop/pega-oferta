@@ -1,10 +1,40 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const filhos = [];
 let encerrando = false;
+
+/**
+ * Encerra um processo filho e toda a sua arvore (no Windows, `proc.kill()` mata so o cmd.exe
+ * deixando `next dev` / `tsx` orfaos nas portas 3000 e 4320).
+ */
+export function encerrarArvoreProcesso(
+  proc,
+  deps = { platform: process.platform, executar: spawnSync }
+) {
+  const pid = proc?.pid;
+  if (!pid) return;
+  try {
+    if (deps.platform === "win32") {
+      // Primeiro tenta encerramento gracioso da arvore (/T); se recusar, aplica /T /F
+      const r = deps.executar("taskkill.exe", ["/PID", String(pid), "/T"], { stdio: "ignore" });
+      if (r?.status !== 0) {
+        deps.executar("taskkill.exe", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
+      }
+      return;
+    }
+    proc.kill("SIGTERM");
+  } catch {
+    try {
+      proc.kill?.();
+    } catch {
+      /* ja encerrado */
+    }
+  }
+}
 
 /**
  * Sobe um servico. Com `reiniciar`, se ele morrer sozinho volta em seguida
@@ -32,13 +62,8 @@ function subir(nome, comando, args, cwd, reiniciar = false, quedas = 0) {
   filhos.push(proc);
 }
 
-const raiz = process.cwd();
-const waDir = path.join(raiz, "servicos", "whatsapp");
-const appUrl = (process.env.APP_URL || "http://127.0.0.1:3000").replace(/\/+$/, "");
-const producao = process.argv.includes("--producao") || process.env.PEGA_PRODUCAO === "1";
-
 /** Segredo compartilhado entre painel, coletor e WhatsApp (dados/segredo-interno). */
-function segredoInterno() {
+function segredoInterno(raiz) {
   const doEnv = (process.env.PEGA_SEGREDO_INTERNO || "").trim();
   if (doEnv) return doEnv;
   const dir = process.env.PEGA_DADOS_DIR || path.join(raiz, "dados");
@@ -69,84 +94,100 @@ function segredoInterno() {
   }
   throw new Error(`Nao foi possivel criar ${arquivo}`);
 }
-const SEGREDO = segredoInterno();
 
-if (producao && !fs.existsSync(path.join(raiz, ".next", "BUILD_ID"))) {
-  console.log("[tudo] Modo producao sem build. Rode antes: npm run build (ou use npm run producao).");
-  process.exit(1);
-}
+function iniciarTudo() {
+  const raiz = process.cwd();
+  const waDir = path.join(raiz, "servicos", "whatsapp");
+  const appUrl = (process.env.APP_URL || "http://127.0.0.1:3000").replace(/\/+$/, "");
+  const producao = process.argv.includes("--producao") || process.env.PEGA_PRODUCAO === "1";
+  const SEGREDO = segredoInterno(raiz);
 
-console.log(
-  `[tudo] Subindo pega-oferta ${producao ? "(PRODUCAO)" : "(desenvolvimento)"}: Web + WhatsApp QR + Coletor 20s + Piloto Automatico...`
-);
-subir("web", "npm", ["run", producao ? "start" : "dev"], raiz);
-
-// No Mac, o computador dormindo derruba o WhatsApp e para tudo. Enquanto o pega estiver rodando,
-// o caffeinate impede o Mac de dormir sozinho (a tela ainda apaga). PEGA_DEIXAR_DORMIR=1 desliga.
-if (process.platform === "darwin" && process.env.PEGA_DEIXAR_DORMIR !== "1") {
-  try {
-    const cafe = spawn("caffeinate", ["-i", "-s", "-w", String(process.pid)], { stdio: "ignore" });
-    cafe.on("error", () => {});
-    cafe.unref();
-    console.log("[tudo] Mac acordado enquanto o pega roda (caffeinate).");
-  } catch {
-    /* sem caffeinate segue normal */
+  if (producao && !fs.existsSync(path.join(raiz, ".next", "BUILD_ID"))) {
+    console.log("[tudo] Modo producao sem build. Rode antes: npm run build (ou use npm run producao).");
+    process.exit(1);
   }
-}
 
-if (fs.existsSync(path.join(waDir, "node_modules"))) {
-  subir("whatsapp", "npm", ["start"], waDir, true);
-} else {
-  console.log("[tudo] servicos/whatsapp nao instalado. Rode: cd servicos/whatsapp && npm install");
-}
+  console.log(
+    `[tudo] Subindo pega-oferta ${producao ? "(PRODUCAO)" : "(desenvolvimento)"}: Web + WhatsApp QR + Coletor 20s + Piloto Automatico...`
+  );
+  subir("web", "npm", ["run", producao ? "start" : "dev"], raiz, true);
 
-// Coletor continuo de todas as fontes ativas a cada 20 segundos (sem duplicar)
-let coletandoFontes = false;
-async function rodarColetorContinuo() {
-  if (coletandoFontes) return;
-  coletandoFontes = true;
-  try {
-    const res = await fetch(`${appUrl}/api/fontes/coletar`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-pega-segredo": SEGREDO },
-      body: JSON.stringify({ automatico: true }),
-      signal: AbortSignal.timeout(90_000),
-    });
-    if (!res.ok) return;
-    const out = await res.json().catch(() => ({}));
-    if (out?.novas > 0) {
-      console.log(`[coletor-20s] +${out.novas} novas ofertas (${out.duplicadas || 0} duplicadas barradas)`);
-    }
-  } catch {
-    /* servidor ainda subindo */
-  } finally {
-    coletandoFontes = false;
-  }
-}
-
-const inicioColetor = setTimeout(() => {
-  rodarColetorContinuo();
-}, 6_000);
-
-const timerColetor = setInterval(() => {
-  rodarColetorContinuo();
-}, 20_000);
-
-// O Piloto Automatico agora roda dentro do proprio servidor (src/instrumentation.ts).
-
-function encerrar() {
-  encerrando = true;
-  clearTimeout(inicioColetor);
-  clearInterval(timerColetor);
-  for (const p of filhos) {
+  // No Mac, o computador dormindo derruba o WhatsApp e para tudo. Enquanto o pega estiver rodando,
+  // o caffeinate impede o Mac de dormir sozinho (a tela ainda apaga). PEGA_DEIXAR_DORMIR=1 desliga.
+  if (process.platform === "darwin" && process.env.PEGA_DEIXAR_DORMIR !== "1") {
     try {
-      p.kill();
+      const cafe = spawn("caffeinate", ["-i", "-s", "-w", String(process.pid)], { stdio: "ignore" });
+      cafe.on("error", () => {});
+      cafe.unref();
+      console.log("[tudo] Mac acordado enquanto o pega roda (caffeinate).");
     } catch {
-      /* ja encerrado */
+      /* sem caffeinate segue normal */
     }
   }
-  process.exit(0);
+
+  if (fs.existsSync(path.join(waDir, "node_modules"))) {
+    subir("whatsapp", "npm", ["start"], waDir, true);
+  } else {
+    console.log("[tudo] servicos/whatsapp nao instalado. Rode: cd servicos/whatsapp && npm install");
+  }
+
+  // Coletor continuo de todas as fontes ativas a cada 20 segundos (sem duplicar)
+  let coletandoFontes = false;
+  let jaConectouWeb = false;
+  async function rodarColetorContinuo() {
+    if (coletandoFontes) return;
+    coletandoFontes = true;
+    try {
+      const res = await fetch(`${appUrl}/api/fontes/coletar`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-pega-segredo": SEGREDO },
+        body: JSON.stringify({ automatico: true }),
+        signal: AbortSignal.timeout(90_000),
+      });
+      jaConectouWeb = true;
+      if (!res.ok) {
+        console.error(`[coletor-20s] Falha HTTP ${res.status} ao acionar /api/fontes/coletar`);
+        return;
+      }
+      const out = await res.json().catch(() => ({}));
+      if (out?.novas > 0) {
+        console.log(`[coletor-20s] +${out.novas} novas ofertas (${out.duplicadas || 0} duplicadas barradas)`);
+      }
+    } catch (err) {
+      if (jaConectouWeb) {
+        console.error("[coletor-20s] Erro ao acionar coleta:", err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      coletandoFontes = false;
+    }
+  }
+
+  const inicioColetor = setTimeout(() => {
+    rodarColetorContinuo();
+  }, 6_000);
+
+  const timerColetor = setInterval(() => {
+    rodarColetorContinuo();
+  }, 20_000);
+
+  // O Piloto Automatico agora roda dentro do proprio servidor (src/instrumentation.ts).
+
+  function encerrar() {
+    if (encerrando) return;
+    encerrando = true;
+    clearTimeout(inicioColetor);
+    clearInterval(timerColetor);
+    for (const p of [...filhos]) {
+      encerrarArvoreProcesso(p);
+    }
+    process.exit(0);
+  }
+
+  process.on("SIGINT", encerrar);
+  process.on("SIGTERM", encerrar);
 }
 
-process.on("SIGINT", encerrar);
-process.on("SIGTERM", encerrar);
+const ehPrincipal = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+if (ehPrincipal) {
+  iniciarTudo();
+}
