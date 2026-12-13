@@ -178,6 +178,14 @@ async function corpoComFoto(base: Record<string, unknown>, imagemUrl: string): P
  */
 const TEMPO_TELEGRAM_MS = 60_000;
 
+/** Fork: WhatsApp usa 3 crases (```codigo```) para fonte monoespacada; 1 crase aparece literal. */
+function whatsComCodigo(msg: string): string {
+  return msg
+    .split(/(https?:\/\/\S+)/g)
+    .map((parte, i) => (i % 2 === 1 ? parte : parte.replace(/(?<!`)`([^`\n]+)`(?!`)/g, "```$1```")))
+    .join("");
+}
+
 export async function enviarParaConexao(
   conexao: Conexao,
   mensagem: string,
@@ -282,7 +290,7 @@ export async function enviarParaConexao(
           "Content-Type": "application/json",
           ...cabecalhosWhatsapp(conexao.token),
         },
-        body: JSON.stringify(await corpoComFoto({ destino: conexao.destino, texto: mensagem }, imagemUrl)),
+        body: JSON.stringify(await corpoComFoto({ destino: conexao.destino, texto: whatsComCodigo(mensagem) }, imagemUrl)),
       });
       if (!res.ok) {
         return { ok: false, detalhe: `Servico Baileys retornou HTTP ${res.status}.` };
