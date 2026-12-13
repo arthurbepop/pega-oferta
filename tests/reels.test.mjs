@@ -1,4 +1,4 @@
-// Reels do achado do dia: video montado sem ffmpeg, legenda na voz do dois pila, ligado as 20h.
+// Reels do achado do dia: motion graphics montado sem ffmpeg, legenda pesquisavel, ligado as 20h.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -7,6 +7,7 @@ import path from "node:path";
 import { montarMp4, caixasDoTopo } from "../src/lib/mp4-simples.ts";
 import { zoomDoQuadro } from "../src/lib/reel-video.ts";
 import { legendaReel } from "../src/lib/reel-texto.ts";
+import { montarRoteiro } from "../src/lib/reel-roteiro.ts";
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pega-oferta-reels-"));
 process.env.PEGA_DADOS_DIR = tmpDir;
@@ -37,18 +38,51 @@ test("zoom vai de 1.00 a 1.08 sem pular", () => {
   for (let i = 1; i < 210; i++) assert.ok(zoomDoQuadro(i, 210) >= zoomDoQuadro(i - 1, 210));
 });
 
-test("legenda: minuscula no texto, sem travessao, preco de/por, chamada para o grupo e hashtags", () => {
-  const l = legendaReel({ titulo: "Fone JBL Tune 520BT — Bluetooth", loja: "mercadolivre", preco: 199.9, preco_antigo: 349, desconto_pct: null, cupom: "PILA10" }, 3);
+test("legenda: produto + promoção + loja na primeira frase, sem travessao, 3 a 5 hashtags", () => {
+  const l = legendaReel({ titulo: "Fone JBL Tune 520BT — Bluetooth", loja: "mercadolivre", preco: 199.9, preco_antigo: 349, desconto_pct: null, cupom: "pila10" }, 3);
+  const [primeira] = l.split("\n");
+  assert.match(primeira, /^fone jbl tune 520bt - bluetooth em promoção na mercado livre: de R\$ 349 por R\$ 199,90 \(43% off\)\.$/);
   assert.doesNotMatch(l, /—/);
-  assert.match(l, /fone jbl tune 520bt/);
-  assert.match(l, /de R\$ 349 por R\$ 199,90 \(43% off\) na mercado livre/);
-  assert.match(l, /cupom: PILA10/);
-  assert.match(l, /grupo do whats, link na bio/);
-  assert.match(l, /#achadinhos .*#mercadolivre/);
+  assert.match(l, /cupom PILA10/);
+  assert.match(l, /link da bio/);
+  assert.match(l, /manda pra quem tava de olho/);
+  const tags = l.split("\n").at(-1).split(" ");
+  assert.ok(tags.length >= 3 && tags.length <= 5 && tags.every((t) => t.startsWith("#")));
   assert.doesNotMatch(l, /\n\n\n/);
   const semAntigo = legendaReel({ titulo: "Perfume X", loja: "amazon", preco: 89, preco_antigo: null, desconto_pct: null, cupom: null }, 0);
-  assert.match(semAntigo, /por R\$ 89 na amazon/);
+  assert.match(semAntigo, /^perfume x em promoção na amazon: por R\$ 89\./);
   assert.doesNotMatch(semAntigo, /cupom/);
+});
+
+test("roteiro: gancho verdadeiro, selo pelo desconto, prova com cupom ou urgencia, capa no preco", () => {
+  const base = { titulo: "Perfume Bleu Eau de Parfum Masculino 100ml Original Lacrado e Mais Coisas Longas", loja: "amazon", preco: 349.9, preco_antigo: 629, desconto_pct: null, cupom: null };
+  const r = montarRoteiro(base, 1);
+  assert.equal(r.pct, 44);
+  assert.equal(r.economia, 279);
+  assert.equal(r.seloGancho, "ta-valendo");
+  assert.equal(r.prova.tipo, "urgencia");
+  assert.ok(r.titulo.length <= 60 && r.titulo === r.titulo.toLowerCase());
+  assert.ok(r.capaMs > 6000 && r.capaMs < 7500, "capa depois do preco bater (6s)");
+  assert.equal(r.segundos * r.bpm / 60 % 4, 0, "fecha em compasso inteiro (loop)");
+  for (let i = 0; i < 6; i++) for (const t of montarRoteiro(base, i).gancho) assert.doesNotMatch(t, /—/);
+  assert.equal(montarRoteiro({ ...base, preco: 300, preco_antigo: 700 }, 0).seloGancho, "achadao");
+  const c = montarRoteiro({ ...base, cupom: " pila10 " }, 0);
+  assert.deepEqual(c.prova, { tipo: "cupom", codigo: "PILA10", selo: "cupom" });
+  const semPreco = montarRoteiro({ ...base, preco_antigo: null }, 0);
+  assert.equal(semPreco.pct, 0);
+  assert.deepEqual(semPreco.gancho, ["achado do dia", "preço conferido"]);
+});
+
+test("mp4 com audio AAC: duas faixas, esds com o ASC, stco do audio depois do video", () => {
+  const quadros = [{ dados: Buffer.from([0, 0, 0, 2, 0x65, 0xaa]), chave: true }];
+  const audio = { asc: Buffer.from([0x11, 0x90]), quadros: [Buffer.from([1, 2, 3]), Buffer.from([4, 5])], taxa: 48000, canais: 2 };
+  const mp4 = montarMp4({ avcC: Buffer.from([1, 0x42, 0xe0, 0x28, 0xff, 0xe0, 0x00]), quadros, largura: 1080, altura: 1920, fps: 30, audio });
+  assert.deepEqual(caixasDoTopo(mp4), ["ftyp", "moov", "mdat"]);
+  assert.equal(mp4.toString("latin1").split("trak").length - 1, 2);
+  assert.ok(mp4.includes(Buffer.from([0x05, 0x80, 0x80, 0x80, 0x02, 0x11, 0x90])), "ASC dentro do esds");
+  const ultimoStco = mp4.lastIndexOf(Buffer.from("stco"));
+  const off = mp4.readUInt32BE(ultimoStco + 12);
+  assert.deepEqual([...mp4.subarray(off, off + 5)], [1, 2, 3, 4, 5]);
 });
 
 test("reels vem ligado as 20h e a busca do achado roda no banco vazio", () => {
@@ -56,5 +90,6 @@ test("reels vem ligado as 20h e a busca do achado roda no banco vazio", () => {
   assert.equal(cfg.reels_ligado, true);
   assert.equal(cfg.reels_hora, "20:00");
   assert.deepEqual(cfg.reels_usados, []);
+  assert.equal(cfg.reels_amostra, "");
   assert.equal(achadoDoDiaParaReel([]), null);
 });

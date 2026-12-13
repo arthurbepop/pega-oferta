@@ -1,6 +1,8 @@
 /**
  * Legenda do Reels do achado do dia (puro, sem banco). Voz do dois pila: minusculas, sem travessao.
- * No Instagram o link nao clica, entao a chamada e para o grupo do whats (link na bio).
+ * Busca do Instagram: o nome do produto + "em promoção" + loja na primeira frase (palavra-chave
+ * principal), o mesmo produto que aparece na tela, e 3 a 5 hashtags de rotulo. No Instagram o link
+ * nao clica, entao a chamada e para o grupo do whats (link na bio).
  */
 
 export interface OfertaReel {
@@ -12,14 +14,6 @@ export interface OfertaReel {
   cupom: string | null;
 }
 
-const ABERTURAS = [
-  "achado do dia 👀",
-  "o melhor preço que passou hoje 🏷️",
-  "esse aqui valeu o dia 🔥",
-  "se tava esperando baixar, baixou 📉",
-  "oferta do dia conferida ✅",
-];
-
 const LOJAS: Record<string, string> = {
   amazon: "amazon",
   mercadolivre: "mercado livre",
@@ -27,13 +21,20 @@ const LOJAS: Record<string, string> = {
   aliexpress: "aliexpress",
   kabum: "kabum",
   magalu: "magalu",
+  acer: "acer",
 };
+
+const FECHOS = [
+  "preço de oferta muda rápido, então se tava de olho, é agora.",
+  "conferi o preço antes de postar. se subir, a gente avisa no grupo.",
+  "esse tipo de preço costuma durar pouco.",
+];
 
 const reais = (n: number) =>
   `R$ ${n.toLocaleString("pt-BR", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 
 function tituloCurto(t: string, max = 90): string {
-  const limpo = t.replace(/\s+/g, " ").trim().toLowerCase();
+  const limpo = t.replace(/\s*[—–]\s*/g, " - ").replace(/\s+/g, " ").replace(/[|•]+/g, " ").trim().toLowerCase();
   if (limpo.length <= max) return limpo;
   return limpo.slice(0, max).replace(/[,\s-]+\S*$/, "").trim();
 }
@@ -44,25 +45,27 @@ function hashtagDaLoja(loja: string): string {
 }
 
 export function legendaReel(o: OfertaReel, semente: number): string {
-  const abertura = ABERTURAS[Math.abs(semente) % ABERTURAS.length];
   const antigo = o.preco_antigo && o.preco_antigo > o.preco ? o.preco_antigo : null;
-  const pct = o.desconto_pct || (antigo ? Math.round((1 - o.preco / antigo) * 100) : 0);
-  const preco = antigo ? `de ${reais(antigo)} por ${reais(o.preco)}${pct > 0 ? ` (${pct}% off)` : ""}` : `por ${reais(o.preco)}`;
+  const pct = antigo ? Math.round((1 - o.preco / antigo) * 100) : o.desconto_pct || 0;
   const loja = LOJAS[o.loja] || o.loja;
+  const produto = tituloCurto(o.titulo);
+  const preco = antigo ? `de ${reais(antigo)} por ${reais(o.preco)}${pct > 0 ? ` (${pct}% off)` : ""}` : `por ${reais(o.preco)}`;
+  // primeira frase = o que alguem digitaria na busca
+  const primeira = `${produto} em promoção${loja ? ` na ${loja}` : ""}: ${preco}.`;
   const linhas = [
-    abertura,
+    primeira,
+    o.cupom ? `com o cupom ${o.cupom.trim().toUpperCase()} fica ainda mais barato.` : "",
     "",
-    tituloCurto(o.titulo),
-    `${preco}${loja ? ` na ${loja}` : ""}`,
-    o.cupom ? `🎟️ cupom: ${o.cupom}` : "",
+    FECHOS[Math.abs(semente) % FECHOS.length],
+    "o link tá no grupo do whats do dois pila, que você acha no link da bio 📲 lá sai todo achadinho do dia primeiro, com preço conferido.",
     "",
-    "preço muda rápido. essa e muitas outras saem primeiro no grupo do whats, link na bio 📲",
+    "manda pra quem tava de olho nisso 👀",
     "",
-    ["#achadinhos", "#ofertas", "#promoção", "#descontos", hashtagDaLoja(o.loja)].filter(Boolean).join(" "),
+    ["#achadinhos", "#promoção", "#ofertasdodia", o.cupom ? "#cupomdedesconto" : "", hashtagDaLoja(o.loja)].filter(Boolean).slice(0, 5).join(" "),
   ];
   return linhas
-    .filter((l, i, arr) => !(l === "" && arr[i - 1] === ""))
+    .filter((l, i, arr) => !(l === "" && (arr[i - 1] === "" || i === 0)))
     .join("\n")
     .replace(/—/g, ",")
-    .slice(0, 2000);
+    .slice(0, 2200);
 }

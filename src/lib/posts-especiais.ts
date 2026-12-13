@@ -7,6 +7,7 @@
 import { getConfigOperacao, getDb, type Conexao } from "./db";
 import { enviarParaConexao, fotoConfiavel, inicioDoDiaISO, PREFIXO_TELEGRAM, whatsComCodigo } from "./disparador";
 import { PREFIXO_BUFFER, publicarChamadaGrupo, publicarReel, publicarSequenciaX } from "./buffer";
+import { gerarReel } from "./reel-video";
 import { cabecalhosWhatsapp } from "./segredo-interno";
 import { notaOferta, type DadosNota } from "./nota-oferta";
 import { contextoDaNota } from "./contexto-nota";
@@ -48,6 +49,8 @@ export interface ConfigPostsEspeciais {
   reels_hora: string;
   /** Controle interno: ofertas (hash) que ja viraram Reels, para nao repetir. */
   reels_usados: string[];
+  /** Controle interno: versao do Reels ja conferida no PC (gera uma amostra sem postar). */
+  reels_amostra: string;
   /** Controle interno: "<tipo>:<horario>:<jid>" -> dia (YYYY-MM-DD) em que ja saiu. */
   feitos: Record<string, string>;
 }
@@ -67,6 +70,7 @@ const PADRAO: ConfigPostsEspeciais = {
   reels_ligado: true,
   reels_hora: "20:00",
   reels_usados: [],
+  reels_amostra: "",
   feitos: {},
 };
 
@@ -325,6 +329,32 @@ export function achadoDoDiaParaReel(usados: string[] = lerConfigPostsEspeciais()
   return melhor ? { ...melhor.o, imagem_url: melhor.foto } : null;
 }
 
+export const VERSAO_AMOSTRA_REEL = "motion-v1";
+
+/** Gera um Reels com o achado de hoje em dados/backups/reel-amostra.mp4 (nao posta nada). */
+async function gerarAmostraReel(): Promise<string> {
+  const pasta = path.join(process.env.PEGA_DADOS_DIR?.trim() || path.join(process.cwd(), "dados"), "backups");
+  const marcar = (resumo: Record<string, unknown>) => {
+    fs.mkdirSync(pasta, { recursive: true });
+    fs.writeFileSync(path.join(pasta, "reel-amostra.json"), JSON.stringify({ versao: VERSAO_AMOSTRA_REEL, em: new Date().toISOString(), ...resumo }, null, 2));
+    gravar({ ...lerConfigPostsEspeciais(), reels_amostra: VERSAO_AMOSTRA_REEL });
+  };
+  const achado = achadoDoDiaParaReel([]);
+  if (!achado) return "sem oferta com foto ainda hoje";
+  const inicio = Date.now();
+  try {
+    const r = await gerarReel(achado, relogioNoFuso().diaDoAno);
+    fs.mkdirSync(pasta, { recursive: true });
+    fs.writeFileSync(path.join(pasta, "reel-amostra.mp4"), r.mp4);
+    marcar({ ok: true, audio: r.audio, bytes: r.mp4.length, ms: Date.now() - inicio, titulo: achado.titulo });
+    return `ok (${r.audio})`;
+  } catch (e) {
+    const erro = e instanceof Error ? e.message : String(e);
+    marcar({ ok: false, erro, ms: Date.now() - inicio, titulo: achado.titulo });
+    return `erro: ${erro}`;
+  }
+}
+
 export function destinoDoX(): Destino | null {
   const d = getDb()
     .prepare("SELECT jid, nome, instancia FROM grupos_auto WHERE ativo = 1 AND jid LIKE 'buffer:%' AND instancia = 'twitter' LIMIT 1")
@@ -454,6 +484,10 @@ export async function tickPostsEspeciais(): Promise<string[]> {
           notas.push(`chamada ${d.nome}: ${r.ok ? "ok" : r.detalhe}`);
         }
       }
+    }
+    // Amostra do Reels (uma vez por versao, sem postar): confere no PC que o video e o som saem
+    if (cfg.reels_ligado && cfg.reels_amostra !== VERSAO_AMOSTRA_REEL) {
+      notas.push(`reels amostra: ${await gerarAmostraReel()}`);
     }
     // Reels do achado do dia no Instagram, 1 vez por dia
     if (cfg.reels_ligado) {

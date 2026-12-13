@@ -5,7 +5,7 @@
  */
 import { getDb, type Oferta } from "./db";
 import { gerarArteStory } from "./arte-story";
-import { gerarVideoReel } from "./reel-video";
+import { gerarReel } from "./reel-video";
 import { legendaReel, type OfertaReel } from "./reel-texto";
 import { legendaInstagram, textoParaRede, threadThreads, threadX, TOPICO_THREADS, type OfertaTexto } from "./texto-redes";
 import { gerarArteApresentacao, gerarArteFeedInstagram } from "./arte-achado";
@@ -804,8 +804,8 @@ export async function publicarChamadaGrupo(canalId: string, rede: string, sement
 }
 
 /**
- * Reels do achado do dia: a arte do story vira um video de 7s (zoom lento) e sai como Reels
- * (aparece no feed tambem). O Buffer processa o video depois do upload; se ainda nao estiver
+ * Reels do achado do dia: motion graphics de 12s com trilha original (reel-video) e sai como
+ * Reels (aparece no feed tambem). O Buffer processa o video depois do upload; se ainda nao estiver
  * pronto, tenta criar o post de novo algumas vezes.
  */
 export async function publicarReel(
@@ -818,15 +818,15 @@ export async function publicarReel(
     const cota = cotaLiberaCanal(canalId, "instagram");
     if (!cota.ok) return { ok: false, detalhe: `sem cota no Buffer hoje (${cota.motivo})` };
     const conta = await contaDoCanal(canalId);
-    const arte = await gerarArteStory(oferta as Parameters<typeof gerarArteStory>[0]);
-    const video = await gerarVideoReel(arte);
-    const id = await subirArquivo(conta, video, "achado-do-dia.mp4");
+    const reel = await gerarReel(oferta, semente);
+    const id = await subirArquivo(conta, reel.mp4, "achado-do-dia.mp4");
     const input = {
       channelId: canalId,
       schedulingType: "automatic",
       mode: "shareNow",
       text: legendaReel(oferta, semente),
-      assets: [{ video: { id } }],
+      // capa: o quadro do preco revelado (produto + desconto + preco no centro da grade)
+      assets: [{ video: { id, metadata: { thumbnailOffset: reel.roteiro.capaMs } } }],
       metadata: { instagram: { type: "reel", shouldShareToFeed: true } },
     };
     let r = { ok: false, detalhe: "" };
