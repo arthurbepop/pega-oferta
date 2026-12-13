@@ -6,7 +6,7 @@
  */
 import { getConfigOperacao, getDb, type Conexao } from "./db";
 import { enviarParaConexao, fotoConfiavel, inicioDoDiaISO, PREFIXO_TELEGRAM, whatsComCodigo } from "./disparador";
-import { PREFIXO_BUFFER, publicarSequenciaX } from "./buffer";
+import { PREFIXO_BUFFER, publicarChamadaGrupo, publicarSequenciaX } from "./buffer";
 import { cabecalhosWhatsapp } from "./segredo-interno";
 import { notaOferta, type DadosNota } from "./nota-oferta";
 import { contextoDaNota } from "./contexto-nota";
@@ -40,6 +40,9 @@ export interface ConfigPostsEspeciais {
   /** Fork: corre do dia tambem no X (1 por dia, post sem link + respostas com os links). */
   corre_x_ligado: boolean;
   corre_x_horario: string;
+  /** Divulgacao cruzada: X, Threads e Instagram chamam para o grupo do WhatsApp, 1 vez por dia. */
+  chamada_ligado: boolean;
+  chamada_hora: string;
   /** Controle interno: "<tipo>:<horario>:<jid>" -> dia (YYYY-MM-DD) em que ja saiu. */
   feitos: Record<string, string>;
 }
@@ -54,6 +57,8 @@ const PADRAO: ConfigPostsEspeciais = {
   convites_manuais: {},
   corre_x_ligado: true,
   corre_x_horario: "20:30",
+  chamada_ligado: true,
+  chamada_hora: "18:00",
   feitos: {},
 };
 
@@ -85,6 +90,8 @@ export function salvarConfigPostsEspeciais(novo: Partial<ConfigPostsEspeciais>):
   if (novo.corre_x_horario && RE_HORA.test(novo.corre_x_horario)) cfg.corre_x_horario = novo.corre_x_horario;
   if (Number.isInteger(novo.convite_dia) && novo.convite_dia! >= 0 && novo.convite_dia! <= 6) cfg.convite_dia = novo.convite_dia!;
   if (novo.convite_hora && RE_HORA.test(novo.convite_hora)) cfg.convite_hora = novo.convite_hora;
+  if (typeof novo.chamada_ligado === "boolean") cfg.chamada_ligado = novo.chamada_ligado;
+  if (novo.chamada_hora && RE_HORA.test(novo.chamada_hora)) cfg.chamada_hora = novo.chamada_hora;
   if (novo.convites_manuais && typeof novo.convites_manuais === "object") {
     cfg.convites_manuais = Object.fromEntries(
       Object.entries(novo.convites_manuais)
@@ -280,6 +287,13 @@ function desistir(chave: string, dia: string): boolean {
 
 /** Chamado a cada minuto: posta o que venceu agora e ainda nao saiu hoje. */
 /** Fork: o canal do X na esteira (destino buffer:<id> com a rede twitter). */
+/** Redes do Buffer que recebem a chamada para o grupo (a rede fica no campo instancia). */
+export function destinosDaChamada(): Destino[] {
+  return getDb()
+    .prepare("SELECT jid, nome, instancia FROM grupos_auto WHERE ativo = 1 AND jid LIKE 'buffer:%' AND instancia IN ('twitter', 'threads', 'instagram') ORDER BY nome")
+    .all() as unknown as Destino[];
+}
+
 export function destinoDoX(): Destino | null {
   const d = getDb()
     .prepare("SELECT jid, nome, instancia FROM grupos_auto WHERE ativo = 1 AND jid LIKE 'buffer:%' AND instancia = 'twitter' LIMIT 1")
@@ -393,6 +407,21 @@ export async function tickPostsEspeciais(): Promise<string[]> {
         // mandar: WhatsApp fora do ar as 20h30 = corre perdido no dia.
         if (r.ok || desistir(chave, dia)) marcarFeito(chave, dia);
         notas.push(`${tipo} ${d.nome}: ${r.ok ? "ok" : `${r.detalhe} (tenta de novo no próximo minuto)`}`);
+      }
+    }
+    // Divulgacao cruzada: cada rede do Buffer chama para o grupo do WhatsApp, 1 vez por dia
+    if (cfg.chamada_ligado) {
+      const desde = minuto - minutoDe(cfg.chamada_hora);
+      if (desde >= 0 && desde <= TOLERANCIA_MIN) {
+        const { diaDoAno } = agoraNoFuso();
+        for (const d of destinosDaChamada()) {
+          const chave = `chamada:${cfg.chamada_hora}:${d.jid}`;
+          if (lerConfigPostsEspeciais().feitos[chave] === dia) continue;
+          const r = await publicarChamadaGrupo(d.jid.slice(PREFIXO_BUFFER.length), d.instancia, diaDoAno);
+          const semCota = !r.ok && /sem cota/.test(r.detalhe);
+          if (r.ok || semCota || desistir(chave, dia)) marcarFeito(chave, dia);
+          notas.push(`chamada ${d.nome}: ${r.ok ? "ok" : r.detalhe}`);
+        }
       }
     }
     // Fork: corre do dia no X, 1 vez por dia

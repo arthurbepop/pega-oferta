@@ -22,6 +22,7 @@ import { precoNoPix } from "./preco";
 import { fotoComMarca } from "./marca-dagua";
 import { custoDoPost, lerCabecalhoRateLimit, registrarLeitura, situacaoCota, type CotaConta, type SituacaoCota } from "./buffer-cota";
 import { diaNoFuso } from "./fuso";
+import { textoChamadaComResposta, textoChamadaInstagram, textoChamadaUmPost } from "./chamada-grupo-texto";
 
 const API = "https://api.buffer.com";
 const UPLOADS = "https://uploads.buffer.com/uploads";
@@ -749,5 +750,48 @@ export async function publicarApresentacao(
     return { ok: false, detalhe: "Só Threads e Instagram têm post de apresentação." };
   } catch (e) {
     return { ok: false, detalhe: e instanceof Error ? e.message : "Falha ao publicar a apresentação." };
+  }
+}
+
+/**
+ * Divulgacao cruzada: chama o publico da rede para o grupo do WhatsApp (1 vez por dia, ver posts-especiais).
+ * X: post sem link + link na resposta (ou tudo num post, se o link na resposta estiver desligado).
+ * Threads: post com a arte e o link na resposta. Instagram: story com a arte (link so na bio).
+ * Respeita a cota do Buffer: sem folga no dia, pula (a oferta vale mais que a chamada).
+ */
+export async function publicarChamadaGrupo(canalId: string, rede: string, semente: number): Promise<{ ok: boolean; detalhe: string }> {
+  try {
+    const cota = cotaLiberaCanal(canalId, rede);
+    if (!cota.ok) return { ok: false, detalhe: `sem cota no Buffer hoje (${cota.motivo})` };
+    if (rede === "twitter") {
+      if (!xLinkNaResposta()) return publicarSequenciaX(canalId, [textoChamadaUmPost(semente)]);
+      const t = textoChamadaComResposta(semente);
+      const arte = await gerarArteApresentacao("threads").catch(() => undefined);
+      return publicarSequenciaX(canalId, [t.post, t.resposta], arte);
+    }
+    const conta = await contaDoCanal(canalId);
+    const base = { channelId: canalId, schedulingType: "automatic", mode: "shareNow" };
+    if (rede === "threads") {
+      const t = textoChamadaComResposta(semente);
+      const primeiro: Record<string, unknown> = { text: t.post };
+      const idArte = await subirImagem(conta, await gerarArteApresentacao("threads")).catch(() => "");
+      if (idArte) primeiro.assets = [{ image: { id: idArte } }];
+      return criarPost(
+        conta,
+        { ...base, text: t.post, metadata: { threads: { type: "post", topic: TOPICO_THREADS, thread: [primeiro, { text: t.resposta }] } } },
+        "post de chamada"
+      );
+    }
+    if (rede === "instagram") {
+      const id = await subirImagem(conta, await gerarArteApresentacao("instagram"));
+      return criarPost(
+        conta,
+        { ...base, text: textoChamadaInstagram(semente), assets: [{ image: { id } }], metadata: { instagram: { type: "story", shouldShareToFeed: false } } },
+        "story de chamada"
+      );
+    }
+    return { ok: false, detalhe: `rede sem chamada: ${rede}` };
+  } catch (e) {
+    return { ok: false, detalhe: e instanceof Error ? e.message : "Falha ao publicar a chamada." };
   }
 }
