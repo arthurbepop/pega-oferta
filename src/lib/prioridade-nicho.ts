@@ -43,6 +43,8 @@ const TIPOS_ACESSORIO = [
   "mochila", "bolsa", "pochete", "carteira", "necessaire", "capa", "capinha", "case ", "pelicula",
   "relogio", "oculos", "pulseira", "colar ", "brinco", "anel ", "corrente ", "cinto ", "bone ", "chapeu",
   "gorro", "cachecol", "porta cartao", "semijoia", "joia", "kit relogio",
+  "carregador", "power bank", "powerbank", "bateria portatil", "bateria externa",
+  "cabo usb", "cabo tipo c", "cabo hdmi", "cabo lightning",
 ];
 
 /** Hardware de peso: monitor, notebook, placa de video, TV, celular, console, processador. */
@@ -61,6 +63,7 @@ const MARCAS_CONHECIDAS = [
   "chilli beans", "prada", "carrera", "vivara", "pandora", "rommanel", "life by vivara", "samsonite",
   "jansport", "the north face", "herschel", "nike", "adidas", "puma", "fila ", "new era", "vans ",
   "lenovo", "dell ", "xiaomi", "apple", "samsung",
+  "anker", "baseus", "ugreen", "i2go", "geonav", "belkin", "motorola", "philips", "elg ", "intelbras", "essager",
 ];
 
 export interface OfertaPeso {

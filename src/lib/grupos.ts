@@ -481,6 +481,7 @@ export function motivoDescarte(g: GrupoAuto, o: OfertaTriagem, regras?: RegrasRe
     if (!daOferta.some((n) => g.nichos.includes(n))) return "Fora do nicho do grupo";
   }
   if (!(o.preco > 0) && !o.cupom) return "Sem preço";
+  if (!/^https?:\/\//i.test(o.imagem_url || "")) return "Sem foto do produto";
   // Historico de precos + comissao (lib/contexto-nota): com historico, o desconto que vale e o real
   const contexto = contextoDaNota({ ...o, loja });
   const desconfianca = motivoDesconfianca({ loja, nichos: o.nichos }, contexto.historico);

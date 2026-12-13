@@ -616,11 +616,21 @@ export const GANCHOS_TECH: CategoriaGancho[] = [
     botoes: ["virar a página", "começar o livro", "ler agora"],
   },
   {
+    id: "cabo",
+    palavras: ["cabo usb", "cabo tipo c", "cabo usb-c", "cabo lightning", "cabo hdmi", "cabo displayport", "cabo de rede"],
+    frases: [
+      "o cabo que sempre some, agora tem reserva 🕵️",
+      "chega de cabo com mau contato 🔌",
+      "cabo reserva que salva na hora certa ⚡",
+      "sem precisar dobrar o cabo pra carregar 😅",
+    ],
+    botoes: ["plugar", "conectar", "garantir o reserva"],
+  },
+  {
     id: "carregador",
-    palavras: ["carregador", "power bank", "powerbank", "bateria portatil", "bateria externa", "cabo usb", "cabo tipo c", "cabo usb-c", "cabo lightning", "cabo hdmi", "fonte usb", "carregador por inducao", "carregador sem fio"],
+    palavras: ["carregador", "power bank", "powerbank", "bateria portatil", "bateria externa", "fonte usb", "carregador por inducao", "carregador sem fio"],
     frases: [
       "nunca mais 1% de bateria 🔋",
-      "o cabo que sempre some, agora tem reserva 🕵️",
       "carga pra viagem inteira ✈️",
       "fim da briga pela tomada 🔌",
       "salvou o dia antes de acontecer 🦸",
