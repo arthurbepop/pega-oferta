@@ -5,14 +5,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { VERSAO_SCHEMA } from "../src/lib/migrations.ts";
 import {
+  TAREFA_BOT_PADRAO,
   criarSanitizador,
   detectarErrosCriticosNoLog,
   inspecionarSqlite,
-  montarEnvComNode,
+  montarComandoSchtasks,
   parseArgs,
   restaurarBancoDeBackup,
-  subirServicosDetached,
+  versaoSchemaAtual,
 } from "../scripts/reinicio-agendado.mjs";
 
 test("reinicio-agendado: sanitizador remove segredos literais, tokens Telegram, Bearer e po_live_", () => {
@@ -64,22 +66,22 @@ test("reinicio-agendado: restaurarBancoDeBackup limpa -wal/-shm, restaura banco 
     fs.mkdirSync(path.join(backupDir, "dados"), { recursive: true });
     fs.mkdirSync(dadosDir, { recursive: true });
 
-    // Cria banco de backup valido (user_version = 0, tabela fontes)
+    // Cria banco de backup valido (user_version = 2, tabela fontes)
     const dbBkp = new DatabaseSync(path.join(backupDir, "dados", "pega-oferta.db"));
-    dbBkp.exec("CREATE TABLE fontes (id TEXT, ativa INTEGER, ultima_coleta TEXT);");
+    dbBkp.exec("PRAGMA user_version = 2; CREATE TABLE fontes (id TEXT, ativa INTEGER, ultima_coleta TEXT);");
     dbBkp.exec("INSERT INTO fontes VALUES ('f1', 1, '2026-12-13T12:00:00.000Z');");
     dbBkp.close();
 
-    // Simula banco ativo com user_version = 2 e arquivos -wal/-shm residuais
+    // Simula banco ativo com user_version = 3 e arquivos -wal/-shm residuais
     const dbAtivo = new DatabaseSync(path.join(dadosDir, "pega-oferta.db"));
-    dbAtivo.exec("PRAGMA user_version = 2; CREATE TABLE x (a INT);");
+    dbAtivo.exec("PRAGMA user_version = 3; CREATE TABLE x (a INT);");
     dbAtivo.close();
     fs.writeFileSync(path.join(dadosDir, "pega-oferta.db-wal"), "lixo-wal");
     fs.writeFileSync(path.join(dadosDir, "pega-oferta.db-shm"), "lixo-shm");
 
     const info = restaurarBancoDeBackup(backupDir, dadosDir);
     assert.equal(info.integridadeOk, true);
-    assert.equal(info.userVersion, 0);
+    assert.equal(info.userVersion, 2);
     assert.equal(info.ultimaColeta, "2026-12-13T12:00:00.000Z");
     assert.equal(fs.existsSync(path.join(dadosDir, "pega-oferta.db-wal")), false, "-wal deve ser removido");
     assert.equal(fs.existsSync(path.join(dadosDir, "pega-oferta.db-shm")), false, "-shm deve ser removido");
@@ -95,52 +97,24 @@ test("reinicio-agendado: restaurarBancoDeBackup limpa -wal/-shm, restaura banco 
   }
 });
 
-test("reinicio-agendado: parseArgs respeita padroes de seguranca e flags CLI", () => {
+test("reinicio-agendado: usa VERSAO_SCHEMA de migrations.ts, controla bot via schtasks (sem spawn filho) e faz git pull da main", () => {
+  assert.equal(versaoSchemaAtual(), VERSAO_SCHEMA);
+  assert.ok(VERSAO_SCHEMA >= 3);
+
   const padrao = parseArgs([]);
   assert.equal(padrao.dryRun, false);
-  assert.equal(padrao.branchEsperada, "estabilizacao");
-  assert.equal(padrao.commitBase, "9223592");
-  assert.equal(padrao.rollbackCommit, "58bce42");
+  assert.equal(padrao.branchEsperada, "main");
+  assert.equal(padrao.tarefaBot, TAREFA_BOT_PADRAO);
+  assert.equal(padrao.semPull, false);
+  assert.equal(padrao.permitirParado, false);
 
-  const custom = parseArgs(["--dry-run", "--esperado-commit", "abc1234", "--timeout-gracioso-ms", "15000"]);
-  assert.equal(custom.dryRun, true);
-  assert.equal(custom.esperadoCommit, "abc1234");
-  assert.equal(custom.timeoutGraciosoMs, 15000);
-});
+  assert.deepEqual(montarComandoSchtasks("end"), { cmd: "schtasks.exe", args: ["/End", "/TN", "PegaOferta-Bot"] });
+  assert.deepEqual(montarComandoSchtasks("run"), { cmd: "schtasks.exe", args: ["/Run", "/TN", "PegaOferta-Bot"] });
+  assert.deepEqual(montarComandoSchtasks("query"), { cmd: "schtasks.exe", args: ["/Query", "/TN", "PegaOferta-Bot"] });
 
-test("reinicio-agendado: montarEnvComNode preserva chave Path do Windows sem duplicar PATH e mantem system32", () => {
-  const baseWin = { Path: "C:\\Windows\\system32;C:\\Windows", SystemRoot: "C:\\Windows" };
-  const env1 = montarEnvComNode(baseWin, "C:\\Program Files\\nodejs");
-  const chavesPath = Object.keys(env1).filter((k) => k.toLowerCase() === "path");
-  assert.deepEqual(chavesPath, ["Path"], "nao deve criar chave PATH duplicada quando Path ja existe");
-  assert.ok(env1.Path.includes("C:\\Windows\\system32"), "deve preservar C:\\Windows\\system32");
-  assert.ok(env1.Path.startsWith("C:\\Program Files\\nodejs" + path.delimiter), "deve incluir pasta do node");
-
-  // Nao duplica se nodeDir ja estiver presente (case-insensitive)
-  const env2 = montarEnvComNode({ Path: "c:\\program files\\nodejs;C:\\Windows\\system32" }, "C:\\Program Files\\nodejs");
-  assert.equal(env2.Path, "c:\\program files\\nodejs;C:\\Windows\\system32");
-
-  // Em ambiente com PATH maiusculo (Linux/CI), mantem PATH
-  const envUnix = montarEnvComNode({ PATH: "/usr/bin:/bin" }, "/usr/local/bin");
-  assert.deepEqual(Object.keys(envUnix).filter((k) => k.toLowerCase() === "path"), ["PATH"]);
-  assert.ok(envUnix.PATH.includes("/usr/bin"));
-});
-
-test("reinicio-agendado: subirServicosDetached aguarda evento spawn, retorna PID valido e grava log", async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pega-spawn-test-"));
-  const logArq = path.join(tmp, "out.log");
-  const logs = [];
-  try {
-    const pid = await subirServicosDetached(tmp, logArq, (m) => logs.push(m), "echo spawn-ok-teste");
-    assert.ok(Number.isInteger(pid) && pid > 0, "deve retornar PID inteiro valido");
-    assert.ok(logs.some((l) => l.includes(`PID=${pid}`)));
-    // Aguarda breve escrita do echo
-    for (let i = 0; i < 20; i++) {
-      if (fs.existsSync(logArq) && fs.readFileSync(logArq, "utf8").includes("spawn-ok-teste")) break;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    assert.match(fs.readFileSync(logArq, "utf8"), /spawn-ok-teste/);
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
+  const src = fs.readFileSync(path.join(process.cwd(), "scripts/reinicio-agendado.mjs"), "utf8");
+  assert.match(src, /from "\.\.\/src\/lib\/migrations\.ts"/, "deve importar VERSAO_SCHEMA de migrations.ts");
+  assert.match(src, /infoDb\.userVersion < versaoSchemaEsperada/, "deve validar user_version >= VERSAO_SCHEMA");
+  assert.match(src, /"pull", "--ff-only", "origin"/, "deve fazer git pull da main antes de reiniciar");
+  assert.doesNotMatch(src, /spawn\(/, "nao deve subir o bot como processo filho com spawn()");
 });

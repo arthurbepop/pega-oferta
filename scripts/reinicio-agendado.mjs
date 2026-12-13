@@ -1,33 +1,38 @@
 /**
  * Reinicio agendado e supervisionado (sem intervencao manual) do pega-oferta.
  *
- * Fluxo:
- *  1. Pre-checagem: branch `estabilizacao`, commit aprovado `9223592` presente (e `--esperado-commit` se informado),
- *     arvore rastreada limpa, painel ativo em :3000, WhatsApp ativo em :4320 e Telegram operacional pareado.
+ * Fluxo (executado na pasta de producao na branch `main`):
+ *  1. Pre-checagem: branch `main`, arvore rastreada limpa, tarefa agendada `PegaOferta-Bot` existente,
+ *     painel ativo em :3000 e WhatsApp ativo em :4320 (exceto com `--permitir-parado`) e Telegram operacional pareado.
  *     Se qualquer item falhar -> NAO reinicia, registra log e avisa no Telegram.
  *  2. Backup consistente (`scripts/backup.mjs --testar-restauracao`) e snapshot (`scripts/snapshot.mjs`).
- *  3. (Apenas modo real) Parada graciosa (`taskkill /T`, fallback `/T /F` apos timeout) e subida com `npm run tudo`.
- *  4. Validacao pos-reinicio: painel :3000 OK, `PRAGMA user_version = 2` + `integrity_check = ok`,
- *     WhatsApp :4320 `conectado`, 1 ciclo de coleta concluido sem erro critico no log e snapshot sem perdas.
+ *  3. (Apenas modo real) `git pull --ff-only origin main` (salva o commit anterior para rollback),
+ *     para `PegaOferta-Bot` via `schtasks /End` (aguarda parada graciosa e limpa portas se sobrar filho)
+ *     e sobe via `schtasks /Run` (nunca como processo filho deste script!).
+ *  4. Validacao pos-reinicio: painel :3000 OK, `PRAGMA user_version >= VERSAO_SCHEMA` + `integrity_check = ok`,
+ *     WhatsApp :4320 `conectado`, 1 ciclo de coleta pos-boot concluido sem erro critico no log e snapshot sem perdas.
  *  5. Sucesso -> envia resumo curto no Telegram operacional.
- *     Falha (modo real) -> para servicos, restaura backup feito antes do reinicio (removendo -wal/-shm),
- *     faz `git checkout 58bce42`, sobe servicos de novo, valida retorno e avisa no Telegram com o motivo.
+ *     Falha (modo real) -> para `PegaOferta-Bot`, restaura backup (removendo -wal/-shm),
+ *     volta para o commit anterior (`git reset --hard <commitAnterior>`), sobe `PegaOferta-Bot` via `schtasks /Run`,
+ *     valida retorno e avisa no Telegram com o motivo.
  *
  * Uso:
  *   node scripts/reinicio-agendado.mjs --dry-run
- *   node scripts/reinicio-agendado.mjs --esperado-commit <hash>
+ *   node scripts/reinicio-agendado.mjs [--esperado-commit <hash>] [--permitir-parado]
  */
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
+import { VERSAO_SCHEMA } from "../src/lib/migrations.ts";
 
 const PORTA_WEB = 3000;
 const PORTA_WA = 4320;
 const APP_URL = (process.env.APP_URL || `http://127.0.0.1:${PORTA_WEB}`).replace(/\/+$/, "");
 const WA_URL = (process.env.WHATSAPP_URL || `http://127.0.0.1:${PORTA_WA}`).replace(/\/+$/, "");
+export const TAREFA_BOT_PADRAO = "PegaOferta-Bot";
 
 const PADROES_ERRO_CRITICO = [
   /SQLITE_BUSY/i,
@@ -143,14 +148,48 @@ export function parseArgs(argv) {
   return {
     dryRun: argv.includes("--dry-run"),
     naoEnviarTelegram: argv.includes("--nao-enviar-telegram"),
-    branchEsperada: val("--branch", "estabilizacao"),
-    commitBase: val("--commit-base", "9223592"),
+    permitirParado: argv.includes("--permitir-parado"),
+    semPull: argv.includes("--sem-pull"),
+    branchEsperada: val("--branch", "main"),
+    tarefaBot: val("--tarefa", TAREFA_BOT_PADRAO),
     esperadoCommit: val("--esperado-commit", ""),
-    rollbackCommit: val("--rollback-commit", "58bce42"),
+    rollbackCommit: val("--rollback-commit", ""),
     timeoutGraciosoMs: Number(val("--timeout-gracioso-ms", "20000")) || 20000,
     timeoutBootMs: Number(val("--timeout-boot-ms", "120000")) || 120000,
     timeoutColetaMs: Number(val("--timeout-coleta-ms", "90000")) || 90000,
   };
+}
+
+export function versaoSchemaAtual() {
+  return VERSAO_SCHEMA;
+}
+
+async function lerVersaoSchemaPosPull(raiz) {
+  try {
+    const modUrl = `${pathToFileURL(path.join(raiz, "src", "lib", "migrations.ts")).href}?t=${Date.now()}`;
+    const mod = await import(modUrl);
+    if (Number.isInteger(mod.VERSAO_SCHEMA) && mod.VERSAO_SCHEMA > 0) return mod.VERSAO_SCHEMA;
+  } catch {
+    /* usa versao carregada no inicio */
+  }
+  return VERSAO_SCHEMA;
+}
+
+export function montarComandoSchtasks(acao, nomeTarefa = TAREFA_BOT_PADRAO) {
+  if (acao === "query") return { cmd: "schtasks.exe", args: ["/Query", "/TN", nomeTarefa] };
+  if (acao === "end") return { cmd: "schtasks.exe", args: ["/End", "/TN", nomeTarefa] };
+  if (acao === "run") return { cmd: "schtasks.exe", args: ["/Run", "/TN", nomeTarefa] };
+  throw new Error(`Acao schtasks desconhecida: ${acao}`);
+}
+
+function executarSchtasks(acao, nomeTarefa) {
+  const { cmd, args } = montarComandoSchtasks(acao, nomeTarefa);
+  return spawnSync(cmd, args, { encoding: "utf8" });
+}
+
+function tarefaBotExiste(nomeTarefa) {
+  const r = executarSchtasks("query", nomeTarefa);
+  return r.status === 0;
 }
 
 function esperar(ms) {
@@ -245,14 +284,6 @@ function gitCmd(raiz, args) {
   return execFileSync("git", args, { cwd: raiz, encoding: "utf8" }).trim();
 }
 
-function gitAncestral(raiz, ancestral, descendente = "HEAD") {
-  const r = spawnSync("git", ["merge-base", "--is-ancestor", ancestral, descendente], {
-    cwd: raiz,
-    stdio: "ignore",
-  });
-  return r.status === 0;
-}
-
 async function checarPainel(segredo, timeoutMs = 15_000) {
   try {
     const res = await fetch(`${APP_URL}/api/v1/status`, {
@@ -312,41 +343,38 @@ function taskkill(pid, forcado) {
   return spawnSync("taskkill.exe", args, { encoding: "utf8" });
 }
 
-async function pararServicosGraciosamente(timeoutGraciosoMs, log) {
-  const encontrados = listarPidsBotWindows();
-  if (encontrados.length === 0) {
-    log("[parada] Nenhum processo ativo do bot encontrado em :3000/:4320/tudo.mjs.");
-    return;
-  }
+async function pararBotViaTarefa(nomeTarefa, timeoutGraciosoMs, log) {
+  log(`[parada] Encerrando tarefa agendada '${nomeTarefa}' via schtasks /End...`);
+  executarSchtasks("end", nomeTarefa);
 
-  // Primeiro tenta encerramento normal (sem /F): primeiro tudo.mjs (para nao ressuscitar filhos), depois portas
-  const ordenados = [...encontrados].sort((a, b) => (a.papel === "tudo" ? -1 : b.papel === "tudo" ? 1 : 0));
-  log(`[parada] Tentando encerramento normal (sem /F) nos PIDs: ${ordenados.map((x) => `${x.pid}(${x.papel})`).join(", ")}`);
-  for (const item of ordenados) {
-    taskkill(item.pid, false);
-  }
-
+  // Aguarda encerramento normal (sem /F)
   const limite = Date.now() + timeoutGraciosoMs;
   while (Date.now() < limite) {
     const restantes = listarPidsBotWindows();
     const p3000 = await portaAberta(PORTA_WEB);
     const p4320 = await portaAberta(PORTA_WA);
     if (restantes.length === 0 && !p3000 && !p4320) {
-      log("[parada] Servicos encerrados normalmente dentro do prazo.");
+      log("[parada] Servicos encerrados normalmente apos schtasks /End.");
       await esperar(1500);
       return;
+    }
+    // Se ainda restaram processos apos schtasks /End, tenta encerramento normal sem /F antes do fallback
+    if (Date.now() > limite - timeoutGraciosoMs + 3000) {
+      for (const item of restantes) taskkill(item.pid, false);
     }
     await esperar(1000);
   }
 
   // Fallback forcado apenas apos esgotar o tempo limite do encerramento normal
   const restantes = listarPidsBotWindows();
-  log(
-    `[parada] Encerramento normal excedeu ${Math.round(timeoutGraciosoMs / 1000)}s; ` +
-      `aplicando fallback forcado (/T /F) nos PIDs restantes: ${restantes.map((x) => `${x.pid}(${x.papel})`).join(", ") || "nenhum"}`
-  );
-  for (const item of restantes) {
-    taskkill(item.pid, true);
+  if (restantes.length > 0) {
+    log(
+      `[parada] Encerramento normal excedeu ${Math.round(timeoutGraciosoMs / 1000)}s; ` +
+        `aplicando fallback forcado (/T /F) nos PIDs restantes: ${restantes.map((x) => `${x.pid}(${x.papel})`).join(", ")}`
+    );
+    for (const item of restantes) {
+      taskkill(item.pid, true);
+    }
   }
 
   const limitePosForca = Date.now() + 15_000;
@@ -363,46 +391,13 @@ async function pararServicosGraciosamente(timeoutGraciosoMs, log) {
   throw new Error("Portas :3000 ou :4320 permaneceram ocupadas mesmo apos fallback de parada.");
 }
 
-export function montarEnvComNode(envBase = process.env, nodeDir = path.dirname(process.execPath)) {
-  const envAtual = { ...envBase };
-  const pathKey = Object.keys(envAtual).find((k) => k.toLowerCase() === "path") || "Path";
-  const pathAtual = String(envAtual[pathKey] || "");
-  const partes = pathAtual.split(path.delimiter).map((p) => p.trim().toLowerCase());
-  envAtual[pathKey] = partes.includes(nodeDir.toLowerCase())
-    ? pathAtual
-    : pathAtual
-      ? `${nodeDir}${path.delimiter}${pathAtual}`
-      : nodeDir;
-  return envAtual;
-}
-
-export async function subirServicosDetached(raiz, caminhoLogRuntime, log, comando = "npm run tudo") {
-  fs.mkdirSync(path.dirname(caminhoLogRuntime), { recursive: true });
-  const fd = fs.openSync(caminhoLogRuntime, "a");
-  try {
-    const envAtual = montarEnvComNode(process.env, path.dirname(process.execPath));
-    const comspec = process.env.ComSpec || "C:\\Windows\\system32\\cmd.exe";
-    // Mesmo comando usado hoje no reiniciar-bot.cmd: `npm run tudo`
-    const child = spawn(comspec, ["/d", "/s", "/c", comando], {
-      cwd: raiz,
-      env: envAtual,
-      detached: true,
-      stdio: ["ignore", fd, fd],
-      windowsHide: true,
-    });
-    await new Promise((resolve, reject) => {
-      child.once("error", reject);
-      child.once("spawn", () => resolve(undefined));
-    });
-    if (!child.pid) {
-      throw new Error(`Falha ao iniciar '${comando}': PID indefinido.`);
-    }
-    child.unref();
-    log(`[subida] Iniciado '${comando}' em segundo plano (PID=${child.pid}, log=${path.basename(caminhoLogRuntime)}).`);
-    return child.pid;
-  } finally {
-    fs.closeSync(fd);
+function subirBotViaTarefa(nomeTarefa, log) {
+  const r = executarSchtasks("run", nomeTarefa);
+  if (r.status !== 0) {
+    const msg = `${r.stdout || ""} ${r.stderr || ""}`.trim();
+    throw new Error(`Falha ao iniciar tarefa '${nomeTarefa}' via schtasks /Run (codigo ${r.status}): ${msg}`);
   }
+  log(`[subida] Tarefa agendada '${nomeTarefa}' iniciada via schtasks /Run (processo independente deste terminal).`);
 }
 
 function rodarNodeScript(raiz, scriptRelativo, args, sanitizar, log) {
@@ -418,12 +413,30 @@ function rodarNodeScript(raiz, scriptRelativo, args, sanitizar, log) {
   }
 }
 
+function lerLogDesdeOffset(caminho, offsetBytes) {
+  if (!caminho || !fs.existsSync(caminho)) return "";
+  const stat = fs.statSync(caminho);
+  const inicio = stat.size >= offsetBytes ? offsetBytes : 0;
+  const tam = stat.size - inicio;
+  if (tam <= 0) return "";
+  const fd = fs.openSync(caminho, "r");
+  try {
+    const buf = Buffer.alloc(tam);
+    fs.readSync(fd, buf, 0, tam, inicio);
+    return buf.toString("utf8");
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 async function aguardarValidacaoPosBoot({
   dbPath,
   segredo,
-  maxColetaAntes,
+  coletaLimiteMinIso,
   caminhoLogRuntime,
-  exigirUserVersion2,
+  offsetLogRuntime,
+  versaoSchemaEsperada,
+  exigirVersaoSchema,
   timeoutBootMs,
   timeoutColetaMs,
   log,
@@ -442,17 +455,19 @@ async function aguardarValidacaoPosBoot({
   }
   log(`[validacao] Painel :3000 OK (ofertas_total=${painel.data?.ofertas_total ?? "?"}).`);
 
-  // 2. PRAGMA user_version = 2 e integrity_check = ok
+  // 2. PRAGMA user_version >= VERSAO_SCHEMA e integrity_check = ok
   const infoDb = inspecionarSqlite(dbPath);
   if (!infoDb.integridadeOk) {
     throw new Error(`SQLite falhou em integrity_check: ${infoDb.integridade.join(", ")}`);
   }
-  if (exigirUserVersion2 && infoDb.userVersion !== 2) {
-    throw new Error(`PRAGMA user_version esperado=2, obtido=${infoDb.userVersion}.`);
+  if (exigirVersaoSchema && infoDb.userVersion < versaoSchemaEsperada) {
+    throw new Error(`PRAGMA user_version esperado>=${versaoSchemaEsperada}, obtido=${infoDb.userVersion}.`);
   }
   log(
     `[validacao] SQLite OK: integrity_check=ok, PRAGMA user_version=${infoDb.userVersion}` +
-      (exigirUserVersion2 ? " (esperado=2)." : " (dry-run: passara para 2 no reinicio real).")
+      (exigirVersaoSchema
+        ? ` (esperado>=${versaoSchemaEsperada}).`
+        : ` (dry-run: exigira >=${versaoSchemaEsperada} no reinicio real).`)
   );
 
   // 3. WhatsApp conectado em :4320
@@ -469,13 +484,13 @@ async function aguardarValidacaoPosBoot({
   }
   log(`[validacao] WhatsApp :4320 OK (estado=${wa.estado}, instancias=${wa.instancias}).`);
 
-  // 4. Um ciclo de coleta concluido (ultima_coleta avancou)
-  log(`[validacao] Aguardando ciclo de coleta (ultima_coleta anterior=${maxColetaAntes || "nenhuma"})...`);
+  // 4. Um ciclo de coleta concluido apos o boot (ultima_coleta avancou)
+  log(`[validacao] Aguardando ciclo de coleta (referencia=${coletaLimiteMinIso || "nenhuma"})...`);
   let coletaNova = null;
   const limiteColeta = Date.now() + timeoutColetaMs;
   while (Date.now() < limiteColeta) {
     const atual = inspecionarSqlite(dbPath).ultimaColeta;
-    if (atual && (!maxColetaAntes || atual > maxColetaAntes)) {
+    if (atual && (!coletaLimiteMinIso || atual > coletaLimiteMinIso)) {
       coletaNova = atual;
       break;
     }
@@ -488,8 +503,8 @@ async function aguardarValidacaoPosBoot({
 
   // 5. Log de runtime sem erros criticos (quando disponivel no modo real)
   if (caminhoLogRuntime && fs.existsSync(caminhoLogRuntime)) {
-    const conteudo = fs.readFileSync(caminhoLogRuntime, "utf8");
-    const erros = detectarErrosCriticosNoLog(conteudo);
+    const trechoNovo = lerLogDesdeOffset(caminhoLogRuntime, offsetLogRuntime);
+    const erros = detectarErrosCriticosNoLog(trechoNovo);
     if (erros.length > 0) {
       throw new Error(`Erros criticos encontrados no log pos-boot: ${erros.slice(0, 3).join(" | ")}`);
     }
@@ -505,6 +520,7 @@ async function main() {
   const dadosDir = process.env.PEGA_DADOS_DIR?.trim() || path.join(raiz, "dados");
   const backupsDir = path.join(dadosDir, "backups");
   const dbPath = path.join(dadosDir, "pega-oferta.db");
+  const runtimeLogPath = path.join(backupsDir, "bot-runtime.log");
   fs.mkdirSync(backupsDir, { recursive: true });
 
   const carimbo = carimboAgora();
@@ -530,6 +546,8 @@ async function main() {
   let backupDir = "";
   let snapshotPath = "";
   let servicosTocados = false;
+  let commitAntesDoPull = "";
+  let pullExecutado = false;
 
   try {
     log(`=== Reinicio agendado pega-oferta (${opts.dryRun ? "DRY-RUN" : "MODO REAL"}) ===`);
@@ -538,11 +556,11 @@ async function main() {
     // ---------- ETAPA 1: PRE-CHECAGEM ----------
     const falhasPre = [];
     const branchAtual = gitCmd(raiz, ["rev-parse", "--abbrev-ref", "HEAD"]);
-    const headCompleto = gitCmd(raiz, ["rev-parse", "HEAD"]);
-    const headCurto = headCompleto.slice(0, 7);
+    const headInicial = gitCmd(raiz, ["rev-parse", "HEAD"]);
+    commitAntesDoPull = headInicial;
     const statusRastreado = gitCmd(raiz, ["status", "--porcelain", "--untracked-files=no"]);
 
-    log(`[pre-check] Branch=${branchAtual}, HEAD=${headCurto}, rastreados_sujos=${statusRastreado ? "SIM" : "NAO"}`);
+    log(`[pre-check] Branch=${branchAtual}, HEAD=${headInicial.slice(0, 7)}, rastreados_sujos=${statusRastreado ? "SIM" : "NAO"}`);
 
     if (branchAtual !== opts.branchEsperada) {
       falhasPre.push(`branch atual '${branchAtual}' difere de '${opts.branchEsperada}'`);
@@ -550,13 +568,10 @@ async function main() {
     if (statusRastreado) {
       falhasPre.push("existem alteracoes locais nao commitadas em arquivos rastreados");
     }
-    if (!gitAncestral(raiz, opts.commitBase, "HEAD")) {
-      falhasPre.push(`commit aprovado '${opts.commitBase}' nao esta presente no HEAD (${headCurto})`);
+    if (!tarefaBotExiste(opts.tarefaBot)) {
+      falhasPre.push(`tarefa agendada '${opts.tarefaBot}' nao encontrada no Agendador do Windows`);
     } else {
-      log(`[pre-check] Commit base aprovado '${opts.commitBase}' confirmado como ancestral de HEAD (${headCurto}).`);
-    }
-    if (opts.esperadoCommit && !headCompleto.startsWith(opts.esperadoCommit)) {
-      falhasPre.push(`HEAD (${headCurto}) nao corresponde ao commit esperado (${opts.esperadoCommit})`);
+      log(`[pre-check] Tarefa agendada '${opts.tarefaBot}' confirmada no Agendador do Windows.`);
     }
     if (!segredo) {
       falhasPre.push("segredo-interno ausente em dados/segredo-interno");
@@ -567,13 +582,19 @@ async function main() {
     const painelPre = porta3000 ? await checarPainel(segredo, 10_000) : { ok: false, detalhe: "porta 3000 fechada" };
     const waPre = porta4320 ? await checarWhatsapp(segredo, 10_000) : { ok: false, estado: "porta 4320 fechada" };
 
-    log(`[pre-check] Porta :3000=${porta3000 ? "aberta" : "fechada"} (API=${painelPre.ok ? "OK" : "FALHA"}), Porta :4320=${porta4320 ? "aberta" : "fechada"} (WA=${waPre.estado})`);
+    log(
+      `[pre-check] Porta :3000=${porta3000 ? "aberta" : "fechada"} (API=${painelPre.ok ? "OK" : "FALHA"}), ` +
+        `Porta :4320=${porta4320 ? "aberta" : "fechada"} (WA=${waPre.estado})` +
+        (opts.permitirParado ? " [--permitir-parado ativo]" : "")
+    );
 
-    if (!porta3000 || !painelPre.ok) {
-      falhasPre.push(`painel nao esta ativo em :3000 (${painelPre.detalhe || "erro"})`);
-    }
-    if (!porta4320 || !waPre.ok) {
-      falhasPre.push(`servico WhatsApp nao esta ativo em :4320 (${waPre.estado})`);
+    if (!opts.permitirParado) {
+      if (!porta3000 || !painelPre.ok) {
+        falhasPre.push(`painel nao esta ativo em :3000 (${painelPre.detalhe || "erro"})`);
+      }
+      if (!porta4320 || !waPre.ok) {
+        falhasPre.push(`servico WhatsApp nao esta ativo em :4320 (${waPre.estado})`);
+      }
     }
     if (!tg.token || !tg.chatId) {
       falhasPre.push("chat operacional do Telegram nao configurado/pareado");
@@ -586,7 +607,7 @@ async function main() {
       log(`[pre-check] ABORTADO: ${resumo}. Nenhum servico foi reiniciado.`);
       await enviarTelegramOperacional(
         tg,
-        `⚠️ Reinício agendado ABORTADO na pré-checagem (${opts.dryRun ? "DRY-RUN" : "00h30"}).\n• Motivo: ${resumo}\n• Serviços não foram tocados.`,
+        `⚠️ Reinício agendado ABORTADO na pré-checagem (${opts.dryRun ? "DRY-RUN" : "REAL"}).\n• Motivo: ${resumo}\n• Serviços não foram tocados.`,
         log,
         opts.naoEnviarTelegram
       );
@@ -607,24 +628,55 @@ async function main() {
     const maxColetaAntes = inspecionarSqlite(dbPath).ultimaColeta;
     log(`[estado] Ultima coleta antes da operacao: ${maxColetaAntes || "nenhuma"}`);
 
-    // ---------- ETAPA 3: PARADA E SUBIDA (APENAS MODO REAL) ----------
-    let caminhoLogRuntime = "";
+    // ---------- ETAPA 3: GIT PULL + PARADA E SUBIDA VIA SCHTASKS (APENAS MODO REAL) ----------
+    let headAtivo = headInicial;
+    let versaoEsperada = VERSAO_SCHEMA;
+    let offsetLogRuntime = fs.existsSync(runtimeLogPath) ? fs.statSync(runtimeLogPath).size : 0;
+    let coletaLimiteMinIso = maxColetaAntes;
+
     if (opts.dryRun) {
-      log("[dry-run] Pulando parada e subida dos servicos (nenhum processo sera reiniciado).");
+      log("[dry-run] Pulando git pull, parada e subida da tarefa agendada.");
     } else {
+      if (!opts.semPull) {
+        log(`[git] Executando git pull --ff-only origin ${opts.branchEsperada}...`);
+        const saidaPull = gitCmd(raiz, ["pull", "--ff-only", "origin", opts.branchEsperada]);
+        pullExecutado = true;
+        headAtivo = gitCmd(raiz, ["rev-parse", "HEAD"]);
+        log(`[git] Pull concluido: ${commitAntesDoPull.slice(0, 7)} -> ${headAtivo.slice(0, 7)} (${saidaPull.replace(/\r?\n/g, " | ")})`);
+      }
+      if (opts.esperadoCommit && !headAtivo.startsWith(opts.esperadoCommit)) {
+        if (pullExecutado && headAtivo !== commitAntesDoPull) {
+          gitCmd(raiz, ["reset", "--hard", commitAntesDoPull]);
+        }
+        throw new Error(`HEAD pos-pull (${headAtivo.slice(0, 7)}) difere do commit esperado (${opts.esperadoCommit}).`);
+      }
+
+      versaoEsperada = await lerVersaoSchemaPosPull(raiz);
+      log(`[schema] VERSAO_SCHEMA esperada pos-pull: ${versaoEsperada}`);
+
       servicosTocados = true;
-      await pararServicosGraciosamente(opts.timeoutGraciosoMs, log);
-      caminhoLogRuntime = path.join(backupsDir, `bot-runtime-${carimbo}.log`);
-      await subirServicosDetached(raiz, caminhoLogRuntime, log);
+      await pararBotViaTarefa(opts.tarefaBot, opts.timeoutGraciosoMs, log);
+
+      // Atualiza referencia de coleta e offset de log imediatamente antes de subir o novo processo
+      const coletaPosParada = inspecionarSqlite(dbPath).ultimaColeta;
+      const bootInicioIso = new Date().toISOString();
+      coletaLimiteMinIso = coletaPosParada && coletaPosParada > bootInicioIso ? coletaPosParada : bootInicioIso;
+      offsetLogRuntime = fs.existsSync(runtimeLogPath) ? fs.statSync(runtimeLogPath).size : 0;
+
+      subirBotViaTarefa(opts.tarefaBot, log);
     }
+
+    const headCurto = headAtivo.slice(0, 7);
 
     // ---------- ETAPA 4: VALIDACAO ----------
     const validacao = await aguardarValidacaoPosBoot({
       dbPath,
       segredo,
-      maxColetaAntes,
-      caminhoLogRuntime,
-      exigirUserVersion2: !opts.dryRun,
+      coletaLimiteMinIso,
+      caminhoLogRuntime: opts.dryRun ? "" : runtimeLogPath,
+      offsetLogRuntime,
+      versaoSchemaEsperada: versaoEsperada,
+      exigirVersaoSchema: !opts.dryRun,
       timeoutBootMs: opts.timeoutBootMs,
       timeoutColetaMs: opts.timeoutColetaMs,
       log,
@@ -637,16 +689,17 @@ async function main() {
     const msgSucesso = opts.dryRun
       ? [
           `🧪 [DRY-RUN] Ensaio do reinício agendado OK (${branchAtual} @ ${headCurto}).`,
-          `• Pré-checagem OK | Backup+restore OK | Snapshot OK`,
+          `• Pré-checagem OK (tarefa ${opts.tarefaBot}) | Backup+restore OK | Snapshot OK`,
           `• Painel :3000 OK | WhatsApp :4320 ${validacao.wa.estado} | Coleta ativa OK`,
-          `• SQLite: integrity_check=ok, user_version=${validacao.infoDb.userVersion} (passará para 2 no reinício real)`,
+          `• SQLite: integrity_check=ok, user_version=${validacao.infoDb.userVersion} (esperado>=${versaoEsperada} no real)`,
           `• Nenhum serviço foi reiniciado.`,
         ].join("\n")
       : [
           `✅ Reinício agendado concluído (${branchAtual} @ ${headCurto}).`,
-          `• SQLite: user_version=${validacao.infoDb.userVersion}, integridade OK`,
+          `• Tarefa: ${opts.tarefaBot} (via schtasks)`,
+          `• SQLite: user_version=${validacao.infoDb.userVersion} (>=${versaoEsperada}), integridade OK`,
           `• Painel :3000 OK | WhatsApp :4320 ${validacao.wa.estado}`,
-          `• Coleta concluída (${validacao.coletaNova}) sem erros no log`,
+          `• Coleta pós-boot concluída (${validacao.coletaNova}) sem erros no log`,
           `• Snapshot OK | Backup: ${path.basename(backupDir)}`,
         ].join("\n");
 
@@ -670,22 +723,25 @@ async function main() {
 
     // ---------- ETAPA 5B: ROLLBACK AUTOMATICO (APENAS SE SERVICOS FORAM TOCADOS NO MODO REAL) ----------
     if (!opts.dryRun && servicosTocados && backupDir) {
-      log(`[rollback] INICIANDO ROLLBACK automatico para ${opts.rollbackCommit} + backup ${path.basename(backupDir)}...`);
-      let statusRollback = { painel: "ERRO", wa: "offline", banco: "ERRO", git: "ERRO" };
+      const alvoRollback = opts.rollbackCommit || commitAntesDoPull;
+      log(`[rollback] INICIANDO ROLLBACK automatico para ${alvoRollback.slice(0, 7)} + backup ${path.basename(backupDir)}...`);
+      const statusRollback = { painel: "ERRO", wa: "offline", banco: "ERRO", git: "ERRO", erroRollback: "" };
       try {
-        await pararServicosGraciosamente(opts.timeoutGraciosoMs, log);
+        await pararBotViaTarefa(opts.tarefaBot, opts.timeoutGraciosoMs, log);
 
         const infoRestaurado = restaurarBancoDeBackup(backupDir, dadosDir);
         statusRollback.banco = `OK (user_version=${infoRestaurado.userVersion})`;
         log(`[rollback] Banco restaurado com sucesso: ${statusRollback.banco}`);
 
-        gitCmd(raiz, ["checkout", opts.rollbackCommit]);
-        const headRollback = gitCmd(raiz, ["rev-parse", "--short", "HEAD"]);
-        statusRollback.git = headRollback;
-        log(`[rollback] Git checkout concluido: HEAD=${headRollback}`);
+        if (pullExecutado) {
+          gitCmd(raiz, ["reset", "--hard", alvoRollback]);
+        } else if (alvoRollback) {
+          gitCmd(raiz, ["checkout", alvoRollback]);
+        }
+        statusRollback.git = gitCmd(raiz, ["rev-parse", "--short", "HEAD"]);
+        log(`[rollback] Git restaurado: HEAD=${statusRollback.git}`);
 
-        const logRollback = path.join(backupsDir, `bot-rollback-${carimbo}.log`);
-        await subirServicosDetached(raiz, logRollback, log);
+        subirBotViaTarefa(opts.tarefaBot, log);
 
         const limiteRetorno = Date.now() + opts.timeoutBootMs;
         while (Date.now() < limiteRetorno) {

@@ -53,6 +53,9 @@ test("AUD-06: nenhum fetch externo em disparador, baileys, coletor, shopee-api, 
   const tudoSrc = fs.readFileSync(path.join(process.cwd(), "scripts/tudo.mjs"), "utf8");
   assert.match(tudoSrc, /AbortSignal\.timeout\(/, "scripts/tudo.mjs precisa de AbortSignal.timeout no coletor 20s");
 
+  const cuponsDispSrc = fs.readFileSync(path.join(process.cwd(), "src/app/api/cupons/[id]/disparar/route.ts"), "utf8");
+  assert.match(cuponsDispSrc, /AbortSignal\.timeout\(100_000\)/, "cupons/[id]/disparar precisa de AbortSignal.timeout(100_000)");
+
   const waSrc = fs.readFileSync(path.join(process.cwd(), "servicos/whatsapp/src/index.ts"), "utf8");
   const chamadasPainel = waSrc.match(/fetch\(`\$\{APP_URL\}\/api\/[^`]+`,\s*\{[\s\S]*?\}\)/g) || [];
   assert.ok(chamadasPainel.length >= 4, "esperadas >=4 chamadas fetch ao painel no servico WhatsApp");

@@ -109,6 +109,7 @@ export async function POST(
     try {
       const res = await fetch(`${WA_URL}/enviar`, {
         method: "POST",
+        signal: AbortSignal.timeout(100_000),
         headers: { "Content-Type": "application/json", ...cabecalhosWhatsapp() },
         body: JSON.stringify({
           destino,
