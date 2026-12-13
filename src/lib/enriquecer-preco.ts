@@ -132,39 +132,51 @@ function enriquecerComHistorico(desde: string): string[] {
   return notas;
 }
 
+const gTickPreco = globalThis as typeof globalThis & { __pegaTickPrecoRodando?: boolean };
+
+export function tickPrecoDaLojaEmAndamento(): boolean {
+  return Boolean(gTickPreco.__pegaTickPrecoRodando);
+}
+
 /** Uma rodada: confere ate 3 ofertas recentes sem preco "de". Devolve notas para o log. */
 export async function tickPrecoDaLoja(): Promise<string[]> {
-  garantirTabelaPrecoLoja();
-  const db = getDb();
-  const desde = new Date(Date.now() - 6 * 3600_000).toISOString();
-  const notas = enriquecerComHistorico(desde);
-  const lojas = lojasConferiveis();
-  if (!lojas.length) return notas;
-  const pendentes = db
-    .prepare(
-      `SELECT o.id, o.loja, o.preco, o.url_original, o.url_afiliado FROM ofertas o
-       WHERE o.loja IN (${lojas.map(() => "?").join(",")}) AND o.preco > 0 AND o.status != 'descartada'
-         AND (o.preco_antigo IS NULL OR o.preco_antigo <= o.preco) AND COALESCE(o.desconto_pct, 0) = 0
-         AND o.criado_em >= ? AND NOT EXISTS (SELECT 1 FROM preco_loja p WHERE p.oferta_id = o.id)
-       ORDER BY o.criado_em DESC LIMIT ?`
-    )
-    .all(...lojas, desde, POR_RODADA) as unknown as Pendente[];
-  for (const o of pendentes) {
-    try {
-      const r =
-        o.loja === "amazon"
-          ? await anteriorNaAmazon(o)
-          : o.loja === "shopee"
-            ? await anteriorNaShopee(o)
-            : await anteriorNoML(o);
-      marcar(o.id, r.status, r.anterior, r.detalhe);
-      if (r.anterior) gravarPrecoAnterior(o.id, o.preco, r.anterior);
-      notas.push(`${o.loja} ${o.id}: ${r.detalhe}`);
-    } catch (e) {
-      marcar(o.id, "erro", null, e instanceof Error ? e.message : String(e));
+  if (gTickPreco.__pegaTickPrecoRodando) return [];
+  gTickPreco.__pegaTickPrecoRodando = true;
+  try {
+    garantirTabelaPrecoLoja();
+    const db = getDb();
+    const desde = new Date(Date.now() - 6 * 3600_000).toISOString();
+    const notas = enriquecerComHistorico(desde);
+    const lojas = lojasConferiveis();
+    if (!lojas.length) return notas;
+    const pendentes = db
+      .prepare(
+        `SELECT o.id, o.loja, o.preco, o.url_original, o.url_afiliado FROM ofertas o
+         WHERE o.loja IN (${lojas.map(() => "?").join(",")}) AND o.preco > 0 AND o.status != 'descartada'
+           AND (o.preco_antigo IS NULL OR o.preco_antigo <= o.preco) AND COALESCE(o.desconto_pct, 0) = 0
+           AND o.criado_em >= ? AND NOT EXISTS (SELECT 1 FROM preco_loja p WHERE p.oferta_id = o.id)
+         ORDER BY o.criado_em DESC LIMIT ?`
+      )
+      .all(...lojas, desde, POR_RODADA) as unknown as Pendente[];
+    for (const o of pendentes) {
+      try {
+        const r =
+          o.loja === "amazon"
+            ? await anteriorNaAmazon(o)
+            : o.loja === "shopee"
+              ? await anteriorNaShopee(o)
+              : await anteriorNoML(o);
+        marcar(o.id, r.status, r.anterior, r.detalhe);
+        if (r.anterior) gravarPrecoAnterior(o.id, o.preco, r.anterior);
+        notas.push(`${o.loja} ${o.id}: ${r.detalhe}`);
+      } catch (e) {
+        marcar(o.id, "erro", null, e instanceof Error ? e.message : String(e));
+      }
     }
+    return notas;
+  } finally {
+    gTickPreco.__pegaTickPrecoRodando = false;
   }
-  return notas;
 }
 
 /** A esteira deve esperar esta oferta? (loja conferivel, sem preco "de", chegou ha pouco e ainda nao conferida) */

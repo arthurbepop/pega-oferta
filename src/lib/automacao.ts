@@ -1,7 +1,7 @@
 import { gerarId, getConfigOperacao, type Fonte, type Marca } from "./db";
 import { getDbV4, getConfigAutomacao, registrarLogAutomacao, type MonitorPreco } from "./db-v4";
 import { registrarPrecoHistorico } from "./db-v3";
-import { coletarFonteRss } from "./coletor";
+import { coletarFontesSingleFlight } from "./coletor";
 import { dispararOferta } from "./disparador";
 import { triarTodos } from "./grupos";
 import { extrairMetadadosUrl } from "./scraper-og";
@@ -113,115 +113,121 @@ export async function checarMonitor(monitorId: string): Promise<ResultadoMonitor
   };
 }
 
+const gAutomacao = globalThis as typeof globalThis & { __pegaCicloAutomacaoEmAndamento?: boolean };
+
 export async function executarCicloAutomacao(forcar = false) {
+  if (gAutomacao.__pegaCicloAutomacaoEmAndamento) {
+    return { executado: false, motivo: "Ciclo anterior ainda em andamento." };
+  }
   const db = getDbV4();
   const cfg = getConfigAutomacao();
-  const op = getConfigOperacao();
 
   if (!forcar && !cfg.ativo) {
     return { executado: false, motivo: "Piloto automatico desligado." };
   }
 
-  let ofertasColetadas = 0;
-  let monitoresChecados = 0;
-  let alertasDisparados = 0;
-  let enviosFeitos = 0;
-  const notas: string[] = [];
+  gAutomacao.__pegaCicloAutomacaoEmAndamento = true;
+  try {
+    let ofertasColetadas = 0;
+    let monitoresChecados = 0;
+    let alertasDisparados = 0;
+    let enviosFeitos = 0;
+    const notas: string[] = [];
 
-  if (cfg.coletar_rss) {
-    try {
-      const fontes = db
-        .prepare("SELECT * FROM fontes WHERE ativa = 1 AND tipo = 'rss'")
-        .all() as unknown as Fonte[];
-      for (const f of fontes) {
-        const res = await coletarFonteRss(f);
-        ofertasColetadas += res.novas || 0;
-      }
-      notas.push(`RSS: +${ofertasColetadas}`);
-    } catch {
-      notas.push("RSS: erro na coleta");
-    }
-  }
-
-  if (cfg.checar_monitores) {
-    const monitores = db
-      .prepare("SELECT id FROM monitores_preco WHERE ativo = 1 LIMIT 12")
-      .all() as unknown as Array<{ id: string }>;
-    for (const m of monitores) {
+    if (cfg.coletar_rss) {
       try {
-        const res = await checarMonitor(m.id);
-        monitoresChecados++;
-        if (res?.oferta_criada_id) alertasDisparados++;
+        const fontes = db
+          .prepare("SELECT * FROM fontes WHERE ativa = 1 AND tipo = 'rss'")
+          .all() as unknown as Fonte[];
+        const resLote = await coletarFontesSingleFlight(fontes, { automatico: !forcar });
+        if (resLote.pulado) {
+          notas.push("RSS: coleta ja em andamento");
+        } else {
+          ofertasColetadas = resLote.novas || 0;
+          notas.push(`RSS: +${ofertasColetadas}`);
+        }
       } catch {
-        /* proximo */
+        notas.push("RSS: erro na coleta");
       }
     }
-    notas.push(`Monitores: ${monitoresChecados} checados, ${alertasDisparados} alertas`);
-  }
 
-  // Ofertas novas ja entram na esteira de cada grupo (fila ou descartada). O envio roda no proprio relogio.
-  triarTodos();
-
-  // Conexoes antigas (Telegram, webhook, Evolution...) continuam recebendo o que voce aprovar
-  const temConexao = db.prepare("SELECT 1 FROM conexoes WHERE ativa = 1 LIMIT 1").get();
-  if (cfg.disparar_aprovadas && temConexao) {
-    const aprovadas = db
-      .prepare("SELECT id FROM ofertas WHERE status = 'aprovada' ORDER BY criado_em DESC LIMIT 20")
-      .all() as unknown as Array<{ id: string }>;
-    let viaConexao = 0;
-    for (const o of aprovadas) {
-      if (viaConexao >= 3) break;
-      const r = await dispararOferta(o.id);
-      if (r.ok) {
-        viaConexao++;
-        continue;
+    if (cfg.checar_monitores) {
+      const monitores = db
+        .prepare("SELECT id FROM monitores_preco WHERE ativo = 1 LIMIT 12")
+        .all() as unknown as Array<{ id: string }>;
+      for (const m of monitores) {
+        try {
+          const res = await checarMonitor(m.id);
+          monitoresChecados++;
+          if (res?.oferta_criada_id) alertasDisparados++;
+        } catch {
+          /* proximo */
+        }
       }
-      // Link sem loja oficial ou sem a sua tag: essa oferta nunca vai sair, entao nao trava as outras
-      if (r.status === "erro" && /link oficial|SUA tag/i.test(r.detalhe)) {
-        db.prepare("UPDATE ofertas SET status = 'nova' WHERE id = ?").run(o.id);
-        continue;
-      }
-      break; // trava anti-ban ou conexao fora: tenta no proximo ciclo
+      notas.push(`Monitores: ${monitoresChecados} checados, ${alertasDisparados} alertas`);
     }
-    enviosFeitos += viaConexao;
-    notas.push(`Conexões: ${viaConexao}`);
+
+    // Ofertas novas ja entram na esteira de cada grupo (fila ou descartada). O envio roda no proprio relogio.
+    triarTodos();
+
+    // Conexoes antigas (Telegram, webhook, Evolution...) continuam recebendo o que voce aprovar
+    const temConexao = db.prepare("SELECT 1 FROM conexoes WHERE ativa = 1 LIMIT 1").get();
+    if (cfg.disparar_aprovadas && temConexao) {
+      const aprovadas = db
+        .prepare("SELECT id FROM ofertas WHERE status = 'aprovada' ORDER BY criado_em DESC LIMIT 20")
+        .all() as unknown as Array<{ id: string }>;
+      let viaConexao = 0;
+      for (const o of aprovadas) {
+        if (viaConexao >= 3) break;
+        const r = await dispararOferta(o.id);
+        if (r.ok) {
+          viaConexao++;
+          continue;
+        }
+        // Link sem loja oficial ou sem a sua tag: essa oferta nunca vai sair, entao nao trava as outras
+        if (r.status === "erro" && /link oficial|SUA tag/i.test(r.detalhe)) {
+          db.prepare("UPDATE ofertas SET status = 'nova' WHERE id = ?").run(o.id);
+          continue;
+        }
+        break; // trava anti-ban ou conexao fora: tenta no proximo ciclo
+      }
+      enviosFeitos += viaConexao;
+      notas.push(`Conexões: ${viaConexao}`);
+    }
+
+    const detalhe = notas.join(" | ") || "Ciclo concluido sem pendencias.";
+    registrarLogAutomacao({
+      ofertas_coletadas: ofertasColetadas,
+      monitores_checados: monitoresChecados,
+      alertas_disparados: alertasDisparados,
+      envios_feitos: enviosFeitos,
+      detalhe,
+    });
+
+    return {
+      executado: true,
+      ofertas_coletadas: ofertasColetadas,
+      monitores_checados: monitoresChecados,
+      alertas_disparados: alertasDisparados,
+      envios_feitos: enviosFeitos,
+      detalhe,
+    };
+  } finally {
+    gAutomacao.__pegaCicloAutomacaoEmAndamento = false;
   }
-
-  const detalhe = notas.join(" | ") || "Ciclo concluido sem pendencias.";
-  registrarLogAutomacao({
-    ofertas_coletadas: ofertasColetadas,
-    monitores_checados: monitoresChecados,
-    alertas_disparados: alertasDisparados,
-    envios_feitos: enviosFeitos,
-    detalhe,
-  });
-
-  return {
-    executado: true,
-    ofertas_coletadas: ofertasColetadas,
-    monitores_checados: monitoresChecados,
-    alertas_disparados: alertasDisparados,
-    envios_feitos: enviosFeitos,
-    detalhe,
-  };
 }
-
-let cicloEmAndamento = false;
 
 /** Chamado pelo agendador do servidor: roda o ciclo so quando o intervalo do Piloto venceu. */
 export async function tickPilotoAutomatico() {
-  if (cicloEmAndamento) return;
+  if (gAutomacao.__pegaCicloAutomacaoEmAndamento) return;
   const cfg = getConfigAutomacao();
   if (!cfg.ativo) return;
   const ultimo = cfg.ultimo_ciclo ? Date.parse(cfg.ultimo_ciclo) : 0;
   if (Date.now() - (ultimo || 0) < cfg.intervalo_minutos * 60_000) return;
-  cicloEmAndamento = true;
   try {
     const out = await executarCicloAutomacao(false);
     if (out.executado) console.log(`[piloto] Ciclo concluido: ${out.detalhe}`);
   } catch (e) {
     console.error("[piloto] Falha no ciclo:", e);
-  } finally {
-    cicloEmAndamento = false;
   }
 }

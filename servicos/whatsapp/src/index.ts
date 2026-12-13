@@ -285,6 +285,7 @@ async function processarMensagemGrupoEspelhado(item: MsgCache) {
     fetch(`${APP_URL}/api/cupons/status-auto`, {
       method: "POST",
       headers: CABECALHOS_PAINEL,
+      signal: AbortSignal.timeout(20_000),
       body: JSON.stringify({
         texto,
         status: pareceExpirado ? "expirado" : "acabando",
@@ -302,6 +303,7 @@ async function processarMensagemGrupoEspelhado(item: MsgCache) {
     await fetch(`${APP_URL}/api/v1/ofertas`, {
       method: "POST",
       headers: CABECALHOS_PAINEL,
+      signal: AbortSignal.timeout(25_000),
       body: JSON.stringify({
         texto,
         disparar: false,
@@ -315,6 +317,7 @@ async function processarMensagemGrupoEspelhado(item: MsgCache) {
     await fetch(`${APP_URL}/api/cupons/capturar`, {
       method: "POST",
       headers: CABECALHOS_PAINEL,
+      signal: AbortSignal.timeout(20_000),
       body: JSON.stringify({
         texto,
         origem_label: origemLabel,
@@ -707,6 +710,7 @@ async function conectarInstancia(id = "principal", nome?: string) {
               fetch(`${APP_URL}/api/crm/auto`, {
                 method: "POST",
                 headers: CABECALHOS_PAINEL,
+                signal: AbortSignal.timeout(15_000),
                 body: JSON.stringify({
                   telefone,
                   nome: msg.pushName || "",

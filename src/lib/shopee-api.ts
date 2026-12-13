@@ -99,18 +99,15 @@ export async function gerarLinkCurtoShopee(
     .digest("hex");
 
   try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 6000);
     const res = await fetch(ENDPOINT, {
       method: "POST",
-      signal: ctrl.signal,
+      signal: AbortSignal.timeout(6_000),
       headers: {
         "Content-Type": "application/json",
         Authorization: `SHA256 Credential=${cred.appId}, Timestamp=${timestamp}, Signature=${assinatura}`,
       },
       body: payload,
     });
-    clearTimeout(t);
     const d = (await res.json().catch(() => ({}))) as {
       data?: { generateShortLink?: { shortLink?: string } };
       errors?: Array<{ message?: string }>;

@@ -28,7 +28,11 @@ export async function GET(req: Request) {
 
   let whatsapp: Record<string, unknown> = { online: false, instancias: [] };
   try {
-    const r = await fetch(`${WA_URL}/status`, { cache: "no-store", headers: cabecalhosWhatsapp() });
+    const r = await fetch(`${WA_URL}/status`, {
+      cache: "no-store",
+      headers: cabecalhosWhatsapp(),
+      signal: AbortSignal.timeout(5_000),
+    });
     if (r.ok) whatsapp = { online: true, ...(await r.json()) };
   } catch {
     /* offline */

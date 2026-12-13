@@ -351,6 +351,8 @@ async function requisicaoNoSocket(
   });
 }
 
+const TIMEOUT_PADRAO_REDE_MS = 25_000;
+
 async function fetchComRedirecionamentos(
   url: string,
   init: RequestInit,
@@ -360,7 +362,8 @@ async function fetchComRedirecionamentos(
 ): Promise<Response> {
   const seguir = (init.redirect ?? "follow") === "follow";
   let atual = url;
-  let initAtual: RequestInit = init;
+  // Garante timeout padrao ativo ate o fim da leitura do body quando o chamador nao passa signal
+  let initAtual: RequestInit = init.signal ? init : { ...init, signal: AbortSignal.timeout(TIMEOUT_PADRAO_REDE_MS) };
   for (let pulo = 0; ; pulo++) {
     const res = await requisicaoNoSocket(atual, initAtual, exigirPublica, resolver);
     const local = res.headers.get("location");

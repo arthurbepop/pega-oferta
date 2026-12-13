@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
 import { getDb, type Fonte } from "@/lib/db";
-import { coletarFonteRss, type ResultadoColeta } from "@/lib/coletor";
+import { coletaEmAndamento, coletarFontesSingleFlight } from "@/lib/coletor";
 
 export const dynamic = "force-dynamic";
 
-let coletandoAgora = false;
 let ultimaExecucao: string | null = null;
 let novasUltima = 0;
 let duplicadasUltima = 0;
@@ -15,7 +14,7 @@ export async function GET() {
     .prepare("SELECT COUNT(*) as total FROM fontes WHERE tipo = 'rss' AND ativa = 1")
     .get() as { total: number };
   return NextResponse.json({
-    rodando: coletandoAgora,
+    rodando: coletaEmAndamento(),
     ultima_execucao: ultimaExecucao,
     novas_ultima: novasUltima,
     duplicadas_ultima: duplicadasUltima,
@@ -31,7 +30,7 @@ export async function POST(req: Request) {
     automatico?: boolean;
   };
 
-  if (coletandoAgora && body.automatico) {
+  if (coletaEmAndamento() && body.automatico) {
     return NextResponse.json({ pulado: true, motivo: "Coleta anterior ainda em andamento.", resultados: [] });
   }
 
@@ -45,30 +44,18 @@ export async function POST(req: Request) {
     return NextResponse.json({ resultados: [], novas: 0, duplicadas: 0 });
   }
 
-  coletandoAgora = true;
-  try {
-    const settled = await Promise.allSettled(fontes.map((f) => coletarFonteRss(f)));
-    const resultados: ResultadoColeta[] = settled.map((item, i) => {
-      if (item.status === "fulfilled") return item.value;
-      return {
-        fonte_id: fontes[i].id,
-        fonte_nome: fontes[i].nome,
-        lidas: 0,
-        novas: 0,
-        duplicadas: 0,
-        filtradas: 0,
-        erro: item.reason instanceof Error ? item.reason.message : "Erro inesperado na coleta.",
-      };
-    });
-
-    const novas = resultados.reduce((acc, r) => acc + (r.novas || 0), 0);
-    const duplicadas = resultados.reduce((acc, r) => acc + (r.duplicadas || 0), 0);
-    ultimaExecucao = new Date().toISOString();
-    novasUltima = novas;
-    duplicadasUltima = duplicadas;
-
-    return NextResponse.json({ resultados, novas, duplicadas });
-  } finally {
-    coletandoAgora = false;
+  const out = await coletarFontesSingleFlight(fontes, { automatico: Boolean(body.automatico) });
+  if (out.pulado) {
+    return NextResponse.json(out);
   }
+
+  ultimaExecucao = new Date().toISOString();
+  novasUltima = out.novas;
+  duplicadasUltima = out.duplicadas;
+
+  return NextResponse.json({
+    resultados: out.resultados,
+    novas: out.novas,
+    duplicadas: out.duplicadas,
+  });
 }

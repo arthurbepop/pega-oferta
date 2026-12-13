@@ -229,13 +229,10 @@ async function destinoDaOfertaPromobit(offerId: number): Promise<string | null |
   const vez = filaLinksPromobit.then(async () => {
     if (Date.now() < promobitBloqueadoAte) return PROMOBIT_BLOQUEADO;
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8000);
       const res = await fetchSeguro(`https://www.promobit.com.br/Redirect/to/${offerId}/`, {
-        signal: controller.signal,
+        signal: AbortSignal.timeout(8_000),
         headers: { "User-Agent": UA_NAVEGADOR, "Accept-Language": "pt-BR,pt;q=0.9" },
       });
-      clearTimeout(timer);
       if (res.status === 429 || res.status === 403) {
         promobitBloqueadoAte = Date.now() + DESCANSO_SE_BLOQUEAR_MS;
         return PROMOBIT_BLOQUEADO;
@@ -300,10 +297,8 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
   };
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
     const response = await fetchSeguro(fonte.url || "https://www.promobit.com.br/", {
-      signal: controller.signal,
+      signal: AbortSignal.timeout(15_000),
       headers: {
         "User-Agent":
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
@@ -311,7 +306,6 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
         "Accept-Language": "pt-BR,pt;q=0.9",
       },
     });
-    clearTimeout(timer);
 
     if (!response.ok) {
       res.erro = `Promobit retornou HTTP ${response.status}.`;
@@ -586,10 +580,8 @@ async function coletarPechinchou(fonte: Fonte, marca: Marca): Promise<ResultadoC
   };
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
     const response = await fetchSeguro(fonte.url || "https://www.pechinchou.com.br/", {
-      signal: controller.signal,
+      signal: AbortSignal.timeout(15_000),
       headers: {
         "User-Agent":
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
@@ -597,7 +589,6 @@ async function coletarPechinchou(fonte: Fonte, marca: Marca): Promise<ResultadoC
         "Accept-Language": "pt-BR,pt;q=0.9",
       },
     });
-    clearTimeout(timer);
     if (!response.ok) {
       res.erro = `Pechinchou retornou HTTP ${response.status}.`;
       return res;
@@ -949,16 +940,13 @@ export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
   }
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10000);
     const response = await fetchSeguro(fonte.url, {
-      signal: controller.signal,
+      signal: AbortSignal.timeout(15_000),
       headers: {
         "User-Agent": "pega-oferta/1.0 (+https://github.com/pega-oferta)",
         Accept: "application/rss+xml, application/xml, text/xml, */*",
       },
     });
-    clearTimeout(timer);
 
     if (!response.ok) {
       res.erro = `HTTP ${response.status} ao ler o feed.`;
@@ -1066,4 +1054,80 @@ export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
     res.erro = err instanceof Error ? err.message : "Erro ao coletar feed.";
     return res;
   }
+}
+
+export interface ResultadoColetaLote {
+  pulado?: boolean;
+  motivo?: string;
+  resultados: ResultadoColeta[];
+  novas: number;
+  duplicadas: number;
+}
+
+const gColeta = globalThis as typeof globalThis & {
+  __pegaColetaLoteEmVoo?: Promise<ResultadoColetaLote> | null;
+};
+
+export function coletaEmAndamento(): boolean {
+  return Boolean(gColeta.__pegaColetaLoteEmVoo);
+}
+
+/**
+ * Coordenador single-flight compartilhado entre scripts/tudo.mjs, tickPilotoAutomatico
+ * e disparo manual (POST /api/fontes/coletar e POST /api/automacao).
+ * - Chamadas automaticas concorrentes pulam imediatamente sem empilhar scrapes.
+ * - Chamadas manuais concorrentes aguardam a execucao ja em voo em vez de duplicar trabalho.
+ */
+export async function coletarFontesSingleFlight(
+  fontes: Fonte[],
+  opcoes: {
+    automatico?: boolean;
+    executor?: (lista: Fonte[]) => Promise<ResultadoColetaLote>;
+  } = {}
+): Promise<ResultadoColetaLote> {
+  if (gColeta.__pegaColetaLoteEmVoo) {
+    if (opcoes.automatico) {
+      return {
+        pulado: true,
+        motivo: "Coleta anterior ainda em andamento.",
+        resultados: [],
+        novas: 0,
+        duplicadas: 0,
+      };
+    }
+    return gColeta.__pegaColetaLoteEmVoo;
+  }
+
+  const executar =
+    opcoes.executor ||
+    (async (lista: Fonte[]): Promise<ResultadoColetaLote> => {
+      if (lista.length === 0) return { resultados: [], novas: 0, duplicadas: 0 };
+      const settled = await Promise.allSettled(lista.map((f) => coletarFonteRss(f)));
+      const resultados: ResultadoColeta[] = settled.map((item, i) => {
+        if (item.status === "fulfilled") return item.value;
+        return {
+          fonte_id: lista[i].id,
+          fonte_nome: lista[i].nome,
+          lidas: 0,
+          novas: 0,
+          duplicadas: 0,
+          filtradas: 0,
+          erro: item.reason instanceof Error ? item.reason.message : "Erro inesperado na coleta.",
+        };
+      });
+      const novas = resultados.reduce((acc, r) => acc + (r.novas || 0), 0);
+      const duplicadas = resultados.reduce((acc, r) => acc + (r.duplicadas || 0), 0);
+      return { resultados, novas, duplicadas };
+    });
+
+  const promessa = (async () => {
+    try {
+      return await executar(fontes);
+    } finally {
+      gColeta.__pegaColetaLoteEmVoo = null;
+    }
+  })();
+
+  gColeta.__pegaColetaLoteEmVoo = promessa;
+  return promessa;
 }

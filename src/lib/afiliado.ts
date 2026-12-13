@@ -194,19 +194,16 @@ export function chegouNaLoja(url: string): boolean {
 async function abrir(url: string): Promise<{ status: number; local: string; html: string } | null> {
   for (let tentativa = 0; tentativa < 2; tentativa++) {
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 10000);
       const res = await fetchSeguro(url, {
         method: "GET",
         redirect: "manual",
-        signal: controller.signal,
+        signal: AbortSignal.timeout(10_000),
         headers: { "User-Agent": UA_EXPANDIR, "Accept-Language": "pt-BR,pt;q=0.9", Accept: "text/html,*/*" },
       });
       let html = "";
       if (res.status < 300 && (res.headers.get("content-type") || "").includes("html")) {
         html = (await res.text()).slice(0, 1_500_000);
       }
-      clearTimeout(timer);
       return { status: res.status, local: res.headers.get("location") || "", html };
     } catch (e) {
       if (e instanceof EnderecoBloqueado) return null;

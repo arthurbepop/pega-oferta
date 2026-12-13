@@ -381,6 +381,23 @@ export const MIGRACOES: readonly Migracao[] = [
       `);
     },
   },
+  {
+    versao: 3,
+    nome: "envios_claim_lease_atomico_aud06",
+    aplicar(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS envios_claim (
+          oferta_id TEXT NOT NULL,
+          destino TEXT NOT NULL,
+          dono TEXT NOT NULL,
+          expira_em INTEGER NOT NULL,
+          criado_em TEXT NOT NULL,
+          PRIMARY KEY (oferta_id, destino)
+        );
+        CREATE INDEX IF NOT EXISTS idx_envios_claim_expira ON envios_claim(expira_em);
+      `);
+    },
+  },
 ];
 
 export const VERSAO_SCHEMA = MIGRACOES[MIGRACOES.length - 1].versao;

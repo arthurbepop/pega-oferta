@@ -110,6 +110,7 @@ async function rodarColetorContinuo() {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-pega-segredo": SEGREDO },
       body: JSON.stringify({ automatico: true }),
+      signal: AbortSignal.timeout(90_000),
     });
     if (!res.ok) return;
     const out = await res.json().catch(() => ({}));

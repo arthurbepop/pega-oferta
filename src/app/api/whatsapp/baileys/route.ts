@@ -21,6 +21,7 @@ export async function GET(req: Request) {
       if (instancia) qs.set("instancia", instancia);
       const res = await fetch(`${WA_URL}/convite?${qs.toString()}`, {
         headers: headers(),
+        signal: AbortSignal.timeout(15_000),
       });
       const data = await res.json().catch(() => ({}));
       return NextResponse.json(data, { status: res.status });
@@ -30,17 +31,15 @@ export async function GET(req: Request) {
   }
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+    const signal = AbortSignal.timeout(10_000);
     const qsGrupos = new URLSearchParams();
     if (instancia) qsGrupos.set("instancia", instancia);
     if (forcar === "1") qsGrupos.set("forcar", "1");
     const gruposUrl = `${WA_URL}/grupos${qsGrupos.toString() ? `?${qsGrupos.toString()}` : ""}`;
     const [stRes, grRes] = await Promise.all([
-      fetch(`${WA_URL}/status`, { headers: headers(), signal: controller.signal, cache: "no-store" }),
-      fetch(gruposUrl, { headers: headers(), signal: controller.signal, cache: "no-store" }).catch(() => null),
+      fetch(`${WA_URL}/status`, { headers: headers(), signal, cache: "no-store" }),
+      fetch(gruposUrl, { headers: headers(), signal, cache: "no-store" }).catch(() => null),
     ]);
-    clearTimeout(timer);
     if (!stRes.ok) {
       return NextResponse.json({ online: false, estado: "offline", grupos: [], instancias: [] });
     }
@@ -86,6 +85,7 @@ export async function POST(req: Request) {
   try {
     const res = await fetch(`${WA_URL}/${acao}`, {
       method: "POST",
+      signal: AbortSignal.timeout(acao === "enviar" ? 100_000 : 25_000),
       headers: headers(),
       body: JSON.stringify(body),
     });

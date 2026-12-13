@@ -4,6 +4,7 @@ import {
   getConfigOperacao,
   getDb,
   gerarId,
+  withTransaction,
   type ConfigOperacao,
   type Conexao,
   type Marca,
@@ -245,6 +246,7 @@ export async function enviarParaConexao(
       const url = imagemUrl ? `${base}/message/sendMedia/${encodeURIComponent(conexao.instancia)}` : `${base}/message/sendText/${encodeURIComponent(conexao.instancia)}`;
       const res = await fetchConexao(url, {
         method: "POST",
+        signal: AbortSignal.timeout(25_000),
         headers: {
           "Content-Type": "application/json",
           apikey: conexao.token,
@@ -263,6 +265,7 @@ export async function enviarParaConexao(
       }
       const res = await fetchConexao(conexao.endpoint, {
         method: "POST",
+        signal: AbortSignal.timeout(25_000),
         headers: {
           "Content-Type": "application/json",
           ...(conexao.token ? { "Client-Token": conexao.token } : {}),
@@ -307,6 +310,7 @@ export async function enviarParaConexao(
       }
       const res = await fetchConexao(conexao.endpoint, {
         method: "POST",
+        signal: AbortSignal.timeout(25_000),
         headers: {
           "Content-Type": "application/json",
           ...(conexao.token ? { Authorization: `Bearer ${conexao.token}` } : {}),
@@ -562,6 +566,53 @@ export function fotoConfiavel(o: Pick<Oferta, "id" | "titulo" | "imagem_url"> & 
   return url;
 }
 
+const TEMPO_CLAIM_ENVIO_MS = 180_000;
+const TEMPO_DEDUP_POS_ENVIO_MS = 8_000;
+
+/**
+ * Adquire lease atomico no SQLite para impedir que dois disparos concorrentes (piloto, BUG,
+ * manual, /api/v1/disparar) publiquem a mesma oferta no mesmo destino simultaneamente.
+ */
+export function adquirirClaimEnvio(
+  ofertaId: string,
+  destino: string,
+  ttlMs = TEMPO_CLAIM_ENVIO_MS
+): string | null {
+  const db = getDb();
+  const agoraMs = Date.now();
+  const dono = gerarId("clm");
+  return withTransaction(db, () => {
+    db.prepare("DELETE FROM envios_claim WHERE expira_em <= ?").run(agoraMs);
+    const r = db
+      .prepare(
+        "INSERT OR IGNORE INTO envios_claim (oferta_id, destino, dono, expira_em, criado_em) VALUES (?, ?, ?, ?, ?)"
+      )
+      .run(ofertaId, destino, dono, agoraMs + ttlMs, new Date(agoraMs).toISOString());
+    return Number(r.changes) === 1 ? dono : null;
+  });
+}
+
+/** Ajusta a janela de expiracao de um claim ja adquirido (ex.: 8s apos envio bem-sucedido). */
+export function renovarClaimEnvio(ofertaId: string, destino: string, dono: string, ttlMs: number): void {
+  const db = getDb();
+  db.prepare("UPDATE envios_claim SET expira_em = ? WHERE oferta_id = ? AND destino = ? AND dono = ?").run(
+    Date.now() + ttlMs,
+    ofertaId,
+    destino,
+    dono
+  );
+}
+
+/** Libera o lease imediatamente quando o envio falha ou ocorre excecao. */
+export function liberarClaimEnvio(ofertaId: string, destino: string, dono: string): void {
+  const db = getDb();
+  db.prepare("DELETE FROM envios_claim WHERE oferta_id = ? AND destino = ? AND dono = ?").run(
+    ofertaId,
+    destino,
+    dono
+  );
+}
+
 export async function dispararOfertaEmGrupos(
   ofertaId: string,
   destinosBrutos: string[],
@@ -607,8 +658,7 @@ export async function dispararOfertaEmGrupos(
   }
   registrarGanchoDaOferta(oferta);
 
-  const agora = Date.now();
-  limparEnviosRecentes(agora);
+  limparEnviosRecentes(Date.now());
   const resultados: ResultadoDisparoGrupos["resultados"] = [];
   // Com as travas ligadas, um disparo pra varios grupos nao passa do limite do dia (de cada canal).
   const cfgTravas = getConfigOperacao();
@@ -686,87 +736,117 @@ export async function dispararOfertaEmGrupos(
       continue;
     }
     const chave = `${oferta.id}::${destino}`;
-    if (agora - (enviosGrupoRecentes.get(chave) || 0) < 8000) {
+    const agoraDestino = Date.now();
+    limparEnviosRecentes(agoraDestino);
+    if (agoraDestino - (enviosGrupoRecentes.get(chave) || 0) < TEMPO_DEDUP_POS_ENVIO_MS) {
       resultados.push({ destino, ok: true, ignorado_duplicado: true });
       continue;
     }
-    enviosGrupoRecentes.set(chave, agora);
-    // Fork: canal/grupo do Telegram pela Bot API da conexao
-    if (viaTelegram) {
-      const conexao = db
-        .prepare("SELECT * FROM conexoes WHERE id = ? AND tipo = 'telegram'")
-        .get(destino.slice(PREFIXO_TELEGRAM.length)) as Conexao | undefined;
-      // Fork: achado absurdo sai com a arte para compartilhar e a linha "encaminha"
-      const achadoTg = conexao ? await achadoParaDestino(oferta, destino, infoDestino?.nome || "", inicioDoDiaISO()) : null;
-      const mensagemTg = achadoTg ? mensagemCanal + achadoTg.linha : mensagemCanal;
-      const r = conexao
-        ? await enviarParaConexao(conexao, mensagemTg, oferta.imagem_url || "", achadoTg?.arte)
-        : { ok: false, detalhe: "Conexão do Telegram não encontrada. Confira em Conexões." };
-      if (r.ok) contar();
-      else enviosGrupoRecentes.delete(chave);
-      resultados.push({ destino, ok: r.ok, erro: r.ok ? undefined : r.detalhe });
-      db.prepare(
-        "INSERT INTO envios (id, oferta_id, conexao_id, canal, destino, status, detalhe, mensagem, criado_em) VALUES (?, ?, ?, 'telegram', ?, ?, ?, ?, ?)"
-      ).run(gerarId("env"), oferta.id, conexao?.id || null, destino, r.ok ? "enviado" : "erro", r.detalhe, mensagemTg, new Date().toISOString());
+    const claimDono = adquirirClaimEnvio(oferta.id, destino, TEMPO_CLAIM_ENVIO_MS);
+    if (!claimDono) {
+      resultados.push({ destino, ok: true, ignorado_duplicado: true });
       continue;
     }
-    // Outras redes (Buffer): a rede do canal fica salva no destino da esteira (campo instancia)
-    if (viaBuffer) {
-      const rede = (db.prepare("SELECT instancia FROM grupos_auto WHERE jid = ?").get(destino) as { instancia: string } | undefined)?.instancia || "";
-      const r = await publicarOfertaNoBuffer(destino.slice(PREFIXO_BUFFER.length), rede, ofertaCanal, mensagemCanal, opcoes.ganchoRedes);
-      if (r.ok) contar();
-      else enviosGrupoRecentes.delete(chave);
-      resultados.push({ destino, ok: r.ok, erro: r.ok ? undefined : r.detalhe });
-      db.prepare(
-        "INSERT INTO envios (id, oferta_id, conexao_id, canal, destino, status, detalhe, mensagem, criado_em) VALUES (?, ?, NULL, 'buffer', ?, ?, ?, ?, ?)"
-      ).run(gerarId("env"), oferta.id, destino, r.ok ? "enviado" : "erro", r.detalhe, mensagemCanal, new Date().toISOString());
-      continue;
-    }
-    // Fork: achado absurdo (grupos do WhatsApp; canal do WhatsApp nao, la nao da pra encaminhar igual)
-    const achadoWa = destino.endsWith("@g.us") ? await achadoParaDestino(oferta, destino, infoDestino?.nome || "", inicioDoDiaISO()) : null;
-    const mensagemWa = achadoWa ? mensagemCanal + achadoWa.linha : mensagemCanal;
+    enviosGrupoRecentes.set(chave, agoraDestino);
+    let envioConfirmado = false;
     try {
-      const res = await fetch(`${WA_URL}/enviar`, {
-        method: "POST",
-        // O servico espera ate 25s uma reconexao e 60s o envio: passou disso, algo travou
-        signal: AbortSignal.timeout(100_000),
-        headers: { "Content-Type": "application/json", ...cabecalhosWhatsapp() },
-        body: JSON.stringify({
+      // Fork: canal/grupo do Telegram pela Bot API da conexao
+      if (viaTelegram) {
+        const conexao = db
+          .prepare("SELECT * FROM conexoes WHERE id = ? AND tipo = 'telegram'")
+          .get(destino.slice(PREFIXO_TELEGRAM.length)) as Conexao | undefined;
+        // Fork: achado absurdo sai com a arte para compartilhar e a linha "encaminha"
+        const achadoTg = conexao ? await achadoParaDestino(oferta, destino, infoDestino?.nome || "", inicioDoDiaISO()) : null;
+        const mensagemTg = achadoTg ? mensagemCanal + achadoTg.linha : mensagemCanal;
+        const r = conexao
+          ? await enviarParaConexao(conexao, mensagemTg, oferta.imagem_url || "", achadoTg?.arte)
+          : { ok: false, detalhe: "Conexão do Telegram não encontrada. Confira em Conexões." };
+        if (r.ok) {
+          envioConfirmado = true;
+          contar();
+        } else {
+          enviosGrupoRecentes.delete(chave);
+        }
+        resultados.push({ destino, ok: r.ok, erro: r.ok ? undefined : r.detalhe });
+        db.prepare(
+          "INSERT INTO envios (id, oferta_id, conexao_id, canal, destino, status, detalhe, mensagem, criado_em) VALUES (?, ?, ?, 'telegram', ?, ?, ?, ?, ?)"
+        ).run(gerarId("env"), oferta.id, conexao?.id || null, destino, r.ok ? "enviado" : "erro", r.detalhe, mensagemTg, new Date().toISOString());
+        continue;
+      }
+      // Outras redes (Buffer): a rede do canal fica salva no destino da esteira (campo instancia)
+      if (viaBuffer) {
+        const rede = (db.prepare("SELECT instancia FROM grupos_auto WHERE jid = ?").get(destino) as { instancia: string } | undefined)?.instancia || "";
+        const r = await publicarOfertaNoBuffer(destino.slice(PREFIXO_BUFFER.length), rede, ofertaCanal, mensagemCanal, opcoes.ganchoRedes);
+        if (r.ok) {
+          envioConfirmado = true;
+          contar();
+        } else {
+          enviosGrupoRecentes.delete(chave);
+        }
+        resultados.push({ destino, ok: r.ok, erro: r.ok ? undefined : r.detalhe });
+        db.prepare(
+          "INSERT INTO envios (id, oferta_id, conexao_id, canal, destino, status, detalhe, mensagem, criado_em) VALUES (?, ?, NULL, 'buffer', ?, ?, ?, ?, ?)"
+        ).run(gerarId("env"), oferta.id, destino, r.ok ? "enviado" : "erro", r.detalhe, mensagemCanal, new Date().toISOString());
+        continue;
+      }
+      // Fork: achado absurdo (grupos do WhatsApp; canal do WhatsApp nao, la nao da pra encaminhar igual)
+      const achadoWa = destino.endsWith("@g.us") ? await achadoParaDestino(oferta, destino, infoDestino?.nome || "", inicioDoDiaISO()) : null;
+      const mensagemWa = achadoWa ? mensagemCanal + achadoWa.linha : mensagemCanal;
+      try {
+        const res = await fetch(`${WA_URL}/enviar`, {
+          method: "POST",
+          // O servico espera ate 25s uma reconexao e 60s o envio: passou disso, algo travou
+          signal: AbortSignal.timeout(100_000),
+          headers: { "Content-Type": "application/json", ...cabecalhosWhatsapp() },
+          body: JSON.stringify({
+            destino,
+            texto: mensagemWa,
+            // Postar junto: cada grupo/canal do WhatsApp sai pelo numero dele
+            ...(opcoes.juntos && infoDestino?.instancia
+              ? { instancia: infoDestino.instancia }
+              : opcoes.instancia
+                ? { instancia: opcoes.instancia }
+                : {}),
+            ...(achadoWa ? { imagem_base64: achadoWa.arte.toString("base64") } : await fotoParaWhatsapp(oferta.imagem_url || "")),
+          }),
+        });
+        const d = (await res.json().catch(() => ({}))) as { ok?: boolean; erro?: string };
+        const ok = Boolean(res.ok && d.ok);
+        if (ok) {
+          envioConfirmado = true;
+          contar();
+        } else {
+          // Falhou: libera a trava anti-duplicado para a proxima tentativa nao ser ignorada
+          enviosGrupoRecentes.delete(chave);
+        }
+        resultados.push({ destino, ok, erro: d.erro });
+        db.prepare(
+          "INSERT INTO envios (id, oferta_id, conexao_id, canal, destino, status, detalhe, mensagem, criado_em) VALUES (?, ?, NULL, 'whatsapp_baileys', ?, ?, ?, ?, ?)"
+        ).run(
+          gerarId("env"),
+          oferta.id,
           destino,
-          texto: mensagemWa,
-          // Postar junto: cada grupo/canal do WhatsApp sai pelo numero dele
-          ...(opcoes.juntos && infoDestino?.instancia
-            ? { instancia: infoDestino.instancia }
-            : opcoes.instancia
-              ? { instancia: opcoes.instancia }
-              : {}),
-          ...(achadoWa ? { imagem_base64: achadoWa.arte.toString("base64") } : await fotoParaWhatsapp(oferta.imagem_url || "")),
-        }),
-      });
-      const d = (await res.json().catch(() => ({}))) as { ok?: boolean; erro?: string };
-      const ok = Boolean(res.ok && d.ok);
-      if (ok) contar();
-      // Falhou: libera a trava anti-duplicado para a proxima tentativa nao ser ignorada
-      else enviosGrupoRecentes.delete(chave);
-      resultados.push({ destino, ok, erro: d.erro });
-      db.prepare(
-        "INSERT INTO envios (id, oferta_id, conexao_id, canal, destino, status, detalhe, mensagem, criado_em) VALUES (?, ?, NULL, 'whatsapp_baileys', ?, ?, ?, ?, ?)"
-      ).run(
-        gerarId("env"),
-        oferta.id,
-        destino,
-        ok ? "enviado" : "erro",
-        ok ? "Enviado direto para grupo via WhatsApp QR." : d.erro || "Falha no envio.",
-        mensagemWa,
-        new Date().toISOString()
-      );
-    } catch (e) {
-      enviosGrupoRecentes.delete(chave);
-      resultados.push({
-        destino,
-        ok: false,
-        erro: "WhatsApp nao respondeu. Ele esta conectado? (rode npm run tudo)",
-      });
+          ok ? "enviado" : "erro",
+          ok ? "Enviado direto para grupo via WhatsApp QR." : d.erro || "Falha no envio.",
+          mensagemWa,
+          new Date().toISOString()
+        );
+      } catch {
+        enviosGrupoRecentes.delete(chave);
+        resultados.push({
+          destino,
+          ok: false,
+          erro: "WhatsApp nao respondeu. Ele esta conectado? (rode npm run tudo)",
+        });
+      }
+    } finally {
+      if (envioConfirmado) {
+        enviosGrupoRecentes.set(chave, Date.now());
+        renovarClaimEnvio(oferta.id, destino, claimDono, TEMPO_DEDUP_POS_ENVIO_MS);
+      } else {
+        enviosGrupoRecentes.delete(chave);
+        liberarClaimEnvio(oferta.id, destino, claimDono);
+      }
     }
   }
 

@@ -101,12 +101,10 @@ export async function gerarComentarioIA(titulo: string, situacao: Situacao, tom:
   const chave = process.env.GEMINI_API_KEY?.trim();
   if (!chave) return null;
   const modelo = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
   try {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
       method: "POST",
-      signal: controller.signal,
+      signal: AbortSignal.timeout(8_000),
       headers: { "Content-Type": "application/json", "x-goog-api-key": chave },
       body: JSON.stringify({
         contents: [{ role: "user", parts: [{ text: montarPrompt(titulo, situacao, tom, ctx) }] }],
@@ -123,7 +121,5 @@ export async function gerarComentarioIA(titulo: string, situacao: Situacao, tom:
     return linha.toLowerCase();
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }

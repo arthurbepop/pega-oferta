@@ -59,7 +59,7 @@ test("AUD-16: chamar apenas getDb() em banco novo cria todas as 25 tabelas, colu
   for (const t of TODAS_25_TABELAS) {
     assert.ok(tabelas.includes(t), `Tabela ausente apos getDb(): ${t}`);
   }
-  assert.equal(tabelas.length, 25);
+  assert.ok(tabelas.length >= TODAS_25_TABELAS.length);
 
   const colsOfertas = new Set(db.prepare("PRAGMA table_info('ofertas')").all().map((r) => r.name));
   assert.ok(colsOfertas.has("origem_label"), "ofertas.origem_label deve existir desde getDb()");
