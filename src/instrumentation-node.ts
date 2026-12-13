@@ -8,6 +8,7 @@ import { tickOperacaoRespostas } from "./lib/operacao-respostas";
 import { aplicarAjustesAssincronos, aplicarAjustesUnicos } from "./lib/ajustes-unicos";
 import { tickPrecoDaLoja } from "./lib/enriquecer-preco";
 import { tickRelatorioDiario } from "./lib/relatorio-diario";
+import { tickRelatorioRetencaoSemanal } from "./lib/retencao-relatorio";
 
 function logarErroJob(nome: string, err: unknown) {
   console.error(`[${nome}] falha:`, err instanceof Error ? err.message : String(err));
@@ -105,6 +106,9 @@ if (!g.__postsTimer) {
     tickRelatorioDiario()
       .then((n) => n.length && console.log(`[relatorio] ${n.join(" | ")}`))
       .catch((err) => logarErroJob("relatorio", err));
+    tickRelatorioRetencaoSemanal()
+      .then((n) => n.length && console.log(`[retencao] ${n.join(" | ")}`))
+      .catch((err) => logarErroJob("retencao", err));
     tickOperacaoRespostas()
       .then((notas) => {
         if (notas.length) console.log(`[operacao-respostas] ${notas.join(" | ")}`);

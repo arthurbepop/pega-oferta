@@ -461,6 +461,15 @@ export function checarTravas(
   const db = getDb();
   const cfg = getConfigOperacao();
   const bloquear = (destino: string, detalhe: string): ResultadoDisparo => {
+    // AUD-17: grava no maximo 1 linha 'bloqueado' por (destino, detalhe) no dia para nao inflar `envios`
+    const jaRegistradoHoje = db
+      .prepare(
+        "SELECT 1 FROM envios WHERE status = 'bloqueado' AND destino = ? AND detalhe = ? AND criado_em >= ? LIMIT 1"
+      )
+      .get(destino, detalhe, inicioDoDiaISO());
+    if (jaRegistradoHoje) {
+      return { ok: false, status: "bloqueado", detalhe, mensagem, enviosCriados: 0 };
+    }
     db.prepare(
       "INSERT INTO envios (id, oferta_id, conexao_id, canal, destino, status, detalhe, mensagem, criado_em) VALUES (?, ?, NULL, 'sistema', ?, 'bloqueado', ?, ?, ?)"
     ).run(gerarId("env"), ofertaId, destino, detalhe, mensagem, new Date().toISOString());
