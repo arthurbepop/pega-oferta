@@ -13,6 +13,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { relogioNoFuso } from "../src/lib/fuso.ts";
 import { enviarBackupParaNuvemSeConfigurado } from "./backup-nuvem.mjs";
+import { rotacionarLogsSemanais } from "./rotacao-logs.mjs";
 
 export const MANTER_DIARIOS_PADRAO = 7;
 export const MANTER_SEMANAIS_PADRAO = 4;
@@ -114,8 +115,14 @@ export async function executarBackupDiario({
   }
 
   const nuvem = await enviarBackupParaNuvemSeConfigurado(destinoDiario, { agora, dadosDir });
+  const logs = rotacionarLogsSemanais(backupsDir, { agora });
+  if (logs.rotacionados.length || logs.removidos.length) {
+    console.log(
+      `[backup-diario] Rotacao semanal de logs: arquivados=${logs.rotacionados.length}, removidos=${logs.removidos.length}.`
+    );
+  }
 
-  return { destinoDiario, destinoSemanal, rotacao, nuvem };
+  return { destinoDiario, destinoSemanal, rotacao, nuvem, logs };
 }
 
 const ehPrincipal = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
