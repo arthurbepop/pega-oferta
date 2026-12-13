@@ -119,7 +119,7 @@ export function montarRoteiro(o: OfertaRoteiro, semente: number): RoteiroReel {
   const pct = descontoReal(o);
   const antigo = o.preco_antigo && o.preco_antigo > o.preco ? o.preco_antigo : null;
   const cupom = (o.cupom || "").trim().toUpperCase().slice(0, 18);
-  const urgencias = ["preço de agora, pode subir", "conferido hoje, corre"];
+  const urgencias = ["preço de agora, pode subir", "esse preço não dura"];
   return {
     segundos: SEGUNDOS,
     bpm: BPM,

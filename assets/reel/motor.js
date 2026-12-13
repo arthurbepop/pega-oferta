@@ -234,12 +234,57 @@
       silhueta = c;
     }
 
+    // meio-tom (pontos de impressao) para o card do misterio e para o fundo azul
+    function meioTom(cor, passo, rMin, rMax, direcao) {
+      const c = new OffscreenCanvas(W, H);
+      const g = c.getContext("2d");
+      g.fillStyle = cor;
+      for (let y = 0; y < H + passo; y += passo) {
+        for (let x = (Math.round(y / passo) % 2) * (passo / 2); x < W + passo; x += passo) {
+          const k = direcao ? clamp((x / W) * 0.45 + (y / H) * 0.75 - 0.25) : 1;
+          const r = lerp(rMin, rMax, k);
+          if (r < 0.6) continue;
+          g.beginPath();
+          g.arc(x, y, r, 0, TAU);
+          g.fill();
+        }
+      }
+      return c;
+    }
+    const tomAmarelo = meioTom("rgba(17,24,39,0.10)", 20, 3.2, 3.2, false);
+    const tomAzul = meioTom("rgba(10,20,90,0.35)", 26, 0, 9, true);
+    const vinheta = new OffscreenCanvas(W, H);
+    {
+      const g = vinheta.getContext("2d");
+      const grad = g.createRadialGradient(W / 2, H * 0.45, H * 0.3, W / 2, H * 0.45, H * 0.78);
+      grad.addColorStop(0, "rgba(17,24,39,0)");
+      grad.addColorStop(1, "rgba(17,24,39,0.10)");
+      g.fillStyle = grad;
+      g.fillRect(0, 0, W, H);
+    }
+
+    // brilhos soltos no ar (semeados, longe do centro): profundidade sem roubar a cena
+    const ar = Array.from({ length: 6 }, (_, i) => {
+      const r = mulberry32(900 + i);
+      const lado = i % 2 === 0 ? -1 : 1;
+      return { x: W / 2 + lado * (430 + r() * 80), y: 420 + r() * 1100, tam: 14 + r() * 14, fase: r() * TAU, vel: 0.25 + r() * 0.35 };
+    });
+    function brilhosNoAr(ctx, u, cor) {
+      for (const b of ar) {
+        const y = b.y + Math.sin(u * b.vel + b.fase) * 26 - u * 3;
+        const pisca = 0.75 + 0.25 * Math.sin(u * Math.PI + b.fase);
+        brilho(ctx, b.x + Math.cos(u * 0.4 + b.fase) * 12, y, b.tam * pisca, u * 0.15 + b.fase, cor);
+      }
+    }
+
     function fundo(ctx, u, azul) {
       if (azul) {
         ctx.fillStyle = C.azul;
         ctx.fillRect(-80, -80, W + 160, H + 160);
+        ctx.drawImage(tomAzul, 0, 0);
       } else {
         ctx.drawImage(papel, 0, 0);
+        ctx.drawImage(vinheta, 0, 0);
       }
       const passo = 54;
       const off = (u * 7) % passo;
@@ -318,6 +363,7 @@
         const foto = img.foto;
         const z = zoomLog(1, 1.07, clamp(u / 24));
         const k = foto ? Math.min((r.w - 90) / foto.width, (r.h - 90) / foto.height) * z : 1;
+        if (kRevela < 1) ctx.drawImage(tomAmarelo, x, y, r.w, r.h, x, y, r.w, r.h);
         if (kRevela < 1 && silhueta) {
           // misterio: silhueta balancando no tempo, em cima do amarelo
           ctx.save();
@@ -361,7 +407,7 @@
       });
     }
 
-    function pilulaDesconto(ctx, cx, cy, sx, sy, rot) {
+    function pilulaDesconto(ctx, cx, cy, sx, sy, rot, kBrilho = -1) {
       if (!R.pct) return;
       em(ctx, cx, cy, sx, sy, rot, 1, () => {
         fonte(ctx, 800, 100, "Mono");
@@ -373,6 +419,82 @@
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText(txt, 0, 6);
+        if (kBrilho > 0 && kBrilho < 1) {
+          ctx.save();
+          rr(ctx, -w / 2 + 3, -h / 2 + 3, w - 6, h - 6, 72);
+          ctx.clip();
+          const bx = lerp(-w, w, E.inOutCubic(kBrilho));
+          ctx.rotate(0.4);
+          const g = ctx.createLinearGradient(bx - 50, 0, bx + 50, 0);
+          g.addColorStop(0, "rgba(255,255,255,0)");
+          g.addColorStop(0.5, "rgba(255,255,255,0.75)");
+          g.addColorStop(1, "rgba(255,255,255,0)");
+          ctx.fillStyle = g;
+          ctx.fillRect(bx - 50, -h * 2, 100, h * 4);
+          ctx.restore();
+        }
+      });
+    }
+
+    /** Toque na tela: o dedo chega, aperta, solta ondas e sai. u0 = batida do aperto. */
+    function toque(ctx, u, u0, x, y) {
+      if (u < u0 - 0.6 || u > u0 + 1.4) return 0;
+      const chega = mola(u, u0 - 0.6, MOLA.rapida);
+      const sai = E.inCubic(prog(u, u0 + 0.8, u0 + 1.3));
+      const aperto = u >= u0 ? Math.max(0, 1 - (u - u0) / 0.35) : prog(u, u0 - 0.15, u0);
+      for (let i = 0; i < 2; i++) {
+        const k = prog(u, u0 + i * 0.12, u0 + 0.9 + i * 0.12);
+        if (k <= 0 || k >= 1) continue;
+        ctx.beginPath();
+        ctx.arc(x, y, lerp(40, 150, E.outCubic(k)), 0, TAU);
+        ctx.lineWidth = 8 * (1 - k);
+        ctx.strokeStyle = C.tinta;
+        ctx.stroke();
+      }
+      const px = x + (1 - chega) * 90 + sai * 70;
+      const py = y + (1 - chega) * 180 + sai * 140;
+      em(ctx, px, py, 1 - 0.18 * aperto, 1 - 0.18 * aperto, 0, chega * (1 - sai), () => {
+        ctx.beginPath();
+        ctx.arc(0, 6, 40, 0, TAU);
+        ctx.fillStyle = "rgba(17,24,39,0.35)";
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(0, 0, 40, 0, TAU);
+        ctx.fillStyle = "rgba(255,255,255,0.92)";
+        ctx.fill();
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = C.tinta;
+        ctx.stroke();
+      });
+      return aperto;
+    }
+
+    /** Aviso curto que pula (tipo notificacao): "copiado" / "preco conferido", com o check desenhado. */
+    function aviso(ctx, u, u0, x, y, txt) {
+      const k = mola(u, u0, MOLA.pulo);
+      const sai = E.inCubic(prog(u, u0 + 2.4, u0 + 2.8));
+      if (k <= 0 || sai >= 1) return;
+      em(ctx, x, y - sai * 30, k, k, -0.03, 1 - sai, () => {
+        fonte(ctx, 800, 42, "Display");
+        const w = ctx.measureText(txt).width + 120;
+        caixa(ctx, -w / 2, -40, w, 80, 40, C.tinta, 0, 0);
+        ctx.beginPath();
+        ctx.arc(-w / 2 + 44, 0, 20, 0, TAU);
+        ctx.fillStyle = C.amarelo;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(-w / 2 + 35, 1);
+        ctx.lineTo(-w / 2 + 42, 9);
+        ctx.lineTo(-w / 2 + 55, -8);
+        ctx.lineWidth = 6;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.strokeStyle = C.tinta;
+        ctx.stroke();
+        ctx.fillStyle = C.branco;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(txt, -w / 2 + 78, 3);
       });
     }
 
@@ -405,7 +527,7 @@
     }
 
     /** Preco grande: "R$" pequeno no alto, inteiro enorme, centavos sobrescritos. */
-    function blocoPreco(ctx, valor, comCaixa) {
+    function blocoPreco(ctx, valor, comCaixa, aperto = 0) {
       const p = typeof valor === "number" ? partesPreco(valor) : valor;
       fonte(ctx, 800, 66, "Mono");
       const wRs = ctx.measureText("R$").width;
@@ -415,7 +537,8 @@
       const wCent = p.centavos ? ctx.measureText(`,${p.centavos}`).width : 0;
       const gap = 18;
       const total = wRs + gap + wInt + (p.centavos ? gap / 2 + wCent : 0);
-      if (comCaixa) caixa(ctx, -total / 2 - 46, -112, total + 92, 214, 28, C.amarelo, 14, 6);
+      if (aperto) ctx.translate(0, 10 * aperto);
+      if (comCaixa) caixa(ctx, -total / 2 - 46, -112, total + 92, 214, 28, C.amarelo, 14 - 10 * aperto, 6);
       let x = -total / 2;
       ctx.fillStyle = C.tinta;
       ctx.textBaseline = "alphabetic";
@@ -438,6 +561,7 @@
 
     /** Gancho (0 a 2s) e o fecho do loop. `parado` = desenhado ja assentado (fecho). */
     function cenaGancho(ctx, u, parado) {
+      brilhosNoAr(ctx, parado ? 0 : u, C.amarelo);
       marca(ctx, false);
       linhaMascara(ctx, R.gancho[0], W / 2, 428, 96, 800, "Display", C.tinta, 1);
       // tudo ja montado no quadro 0 (o loop fecha igual); o movimento vem da batida
@@ -473,7 +597,7 @@
       // depois da revelacao: desconto bate com amasso, loja e selo entram em seguida
       const kSlam = mola(uu, 2, MOLA.pulo);
       const amasso = 0.16 * balanco(uu - 2, 2.2, 5);
-      pilulaDesconto(ctx, 240, 690, kSlam * (1 + amasso), kSlam * (1 - amasso), -0.08);
+      pilulaDesconto(ctx, 240, 690, kSlam * (1 + amasso), kSlam * (1 - amasso), -0.08, prog(uu, 2.4, 2.95));
       const kLoja = mola(uu, 2.5, MOLA.pulo);
       pilulaLoja(ctx, 300, 1440 + (1 - kLoja) * 50, kLoja);
       const kSelo = mola(uu, 2.9, MOLA.geleia);
@@ -481,6 +605,7 @@
     }
 
     function cenaPreco(ctx, u) {
+      brilhosNoAr(ctx, u, C.amarelo);
       marca(ctx, false);
       // empurrao do texto: gancho sobe e o nome entra por baixo (u 3.7 a 4.25), na mesma mascara
       const kPush = E.inOutExpo(prog(u, 3.45, 4));
@@ -536,7 +661,7 @@
         const kSaiDe = E.inCubic(prog(u, 14, 14.45));
         if (kSaiDe < 1) {
           ctx.save();
-          ctx.translate(-kSaiDe * 700, 0);
+          ctx.translate(-kSaiDe * 700 + 12 * Math.max(0, balanco(u - 10.15, 5, 7)), 0);
           linhaMascara(ctx, `de ${precoDe}`, W / 2, yDe, 64, 500, "Mono", C.cinza, kDe);
           const kRisco = E.outExpo(prog(u, 10, 10.45));
           if (kRisco > 0) {
@@ -587,8 +712,8 @@
           ctx.restore();
         }
         // rabisco de caneta em volta do preco (u 16): o "olha isso" de quem marcou a oferta
-        if (u >= 16) {
-          const k = E.outCubic(prog(u, 16, 16.9));
+        if (u >= 17) {
+          const k = E.outCubic(prog(u, 17, 17.9));
           ctx.save();
           ctx.translate(W / 2, yP + 4);
           ctx.rotate(-0.06);
@@ -643,36 +768,44 @@
       if (u >= 14) {
         const x = W / 2 + (1 - kTroca) * W;
         if (R.prova.tipo === "cupom") {
-          em(ctx, x, 1468, 1, 1, -0.015, 1, () => {
+          const ap = apertoEm(u, U_TOQUE);
+          em(ctx, x, 1468 + 8 * ap, 1, 1, -0.015, 1, () => {
             fonte(ctx, 800, 76, "Mono");
             const txt = R.prova.codigo;
             const w = Math.max(540, ctx.measureText(txt).width + 130);
-            caixa(ctx, -w / 2, -92, w, 184, 24, C.branco, 11, 6);
+            caixa(ctx, -w / 2, -92, w, 184, 24, u >= U_TOQUE && u < U_TOQUE + 0.5 ? "#fff7d6" : C.branco, 11 - 8 * ap, 6);
             ctx.setLineDash([18, 13]);
             ctx.lineWidth = 5;
             ctx.strokeStyle = C.laranja;
             rr(ctx, -w / 2 + 17, -75, w - 34, 150, 15);
             ctx.stroke();
             ctx.setLineDash([]);
-            fonte(ctx, 500, 34, "Mono");
-            ctx.fillStyle = C.cinza;
-            ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
-            ctx.fillText("use o cupom", 0, -38);
+            // depois do toque o rotulo troca: "use o cupom" -> check + "copiado!"
+            trocaRotulo(ctx, u, 0, -38, 40, () => {
+              fonte(ctx, 500, 34, "Mono");
+              ctx.fillStyle = C.cinza;
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.fillText("use o cupom", 0, 0);
+            }, () => rotuloComCheck(ctx, "copiado!", 34, "Mono", C.laranja, C.branco));
             fonte(ctx, 800, 76, "Mono");
             ctx.fillStyle = C.tinta;
             ctx.fillText(txt, 0, 26);
           });
         } else {
-          em(ctx, x, 1468, 1, 1, 0, 1, () => {
+          const ap = apertoEm(u, U_TOQUE);
+          em(ctx, x, 1468 + 6 * ap, 1 - 0.03 * ap, 1 - 0.03 * ap, 0, 1, () => {
             fonte(ctx, 800, 52, "Display");
             const txt = R.prova.linha;
             const w = ctx.measureText(txt).width + 88;
             caixa(ctx, -w / 2, -50, w, 100, 50, C.tinta, 0, 0);
-            ctx.fillStyle = C.amarelo;
-            ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
-            ctx.fillText(txt, 0, 4);
+            trocaRotulo(ctx, u, 0, 4, 100, () => {
+              fonte(ctx, 800, 52, "Display");
+              ctx.fillStyle = C.amarelo;
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.fillText(txt, 0, 0);
+            }, () => rotuloComCheck(ctx, "preço conferido", 52, "Display", C.amarelo, C.tinta));
           });
         }
         const kSt = mola(u, 14.3, MOLA.geleia);
@@ -680,11 +813,86 @@
       }
     }
 
+    const U_TOQUE = 15.5;
+    function apertoEm(u, u0) {
+      return u >= u0 ? Math.max(0, 1 - (u - u0) / 0.35) : prog(u, u0 - 0.15, u0);
+    }
+    /** Interacao na cena do preco: o dedo toca o cupom (copiado!) ou o selo do preco (conferido hoje). */
+    function interacaoPreco(ctx, u) {
+      toque(ctx, u, U_TOQUE, W / 2 + 170, R.prova.tipo === "cupom" ? 1500 : 1482);
+    }
+    /** Troca de rotulo com mascara: o antigo sobe e sai, o novo sobe e entra. */
+    function trocaRotulo(ctx, u, x, y, alto, antigo, novo) {
+      const k = E.inOutCubic(prog(u, U_TOQUE + 0.05, U_TOQUE + 0.45));
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x - 600, y - alto / 2, 1200, alto);
+      ctx.clip();
+      if (k < 1) {
+        ctx.save();
+        ctx.translate(x, y - k * alto);
+        antigo();
+        ctx.restore();
+      }
+      if (k > 0) {
+        ctx.save();
+        ctx.translate(x, y + (1 - k) * alto);
+        novo();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    /** Rotulo com o check desenhado na frente (sem depender de glifo da fonte). */
+    function rotuloComCheck(ctx, txt, tam, familia, cor, corCheck) {
+      fonte(ctx, 800, tam, familia);
+      const w = ctx.measureText(txt).width;
+      const r = tam * 0.48;
+      const total = w + r * 2 + 14;
+      const cx = -total / 2 + r;
+      ctx.beginPath();
+      ctx.arc(cx, 0, r, 0, TAU);
+      ctx.fillStyle = cor;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(cx - r * 0.45, r * 0.02);
+      ctx.lineTo(cx - r * 0.1, r * 0.38);
+      ctx.lineTo(cx + r * 0.5, -r * 0.35);
+      ctx.lineWidth = Math.max(4, tam * 0.11);
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = corCheck;
+      ctx.stroke();
+      ctx.fillStyle = cor;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(txt, cx + r + 14, tam * 0.04);
+    }
+
     function cenaCta(ctx, u) {
+      brilhosNoAr(ctx, u, C.amarelo);
       marca(ctx, true);
       const kM = mola(u, 18.6, MOLA.pulo);
       const pulo = u > 19.8 ? -Math.abs(Math.sin((u - 19.8) * Math.PI)) * 16 : 0;
       const amasso = 0.1 * balanco(u - 19.15, 2, 4);
+      // sombra no chao: o mascote pisa em algum lugar
+      if (kM > 0.05) {
+        const esc = 1 + pulo / 80;
+        ctx.beginPath();
+        ctx.ellipse(W / 2, 1052, 150 * esc, 22 * esc, 0, 0, TAU);
+        ctx.fillStyle = `rgba(10,20,80,${0.35 * clamp(kM)})`;
+        ctx.fill();
+      }
+      // brilhos em volta do mascote, piscando na batida
+      [
+        [-250, -170, 34, 19.4],
+        [240, -210, 26, 19.6],
+        [270, 80, 30, 19.9],
+        [-230, 110, 22, 20.1],
+      ].forEach(([dx, dy, r, u0], i) => {
+        const k = mola(u, u0, MOLA.geleia);
+        const pisca = 0.8 + 0.2 * Math.cos((u - u0) * Math.PI * 2);
+        brilho(ctx, W / 2 + dx, 800 + dy, r * k * pisca, u * 0.3 + i, i % 2 ? C.branco : C.amarelo);
+      });
       if (img.st_mascote)
         em(ctx, W / 2, lerp(1350, 800, kM) + pulo, 1 + amasso, 1 - amasso, -0.05 * balanco(u - 18.9, 1.2, 2.5), clamp(kM * 4), () =>
           imagemCentrada(ctx, img.st_mascote, 0, 0, 480)
@@ -694,17 +902,19 @@
       linhaMascara(ctx, R.cta.destaque, W / 2, 1264, 98, 800, "Display", C.tinta, mola(u, 19.7, MOLA.rapida), { marcaTexto: C.amarelo, kMarca });
       const k3 = mola(u, 20.3, MOLA.pulo);
       const flutua = u > 20.9 ? Math.sin((u - 20.9) * Math.PI) * 7 : 0;
-      em(ctx, W / 2, 1408 + flutua + (1 - k3) * 40, k3, k3, 0, 1, () => {
+      const apBio = apertoEm(u, 21.6);
+      em(ctx, W / 2, 1408 + flutua + (1 - k3) * 40 + 7 * apBio, k3, k3, 0, 1, () => {
         fonte(ctx, 800, 54, "Mono");
         const txt = `↑ ${R.cta.pilula}`;
         const w = ctx.measureText(txt).width + 84;
-        caixa(ctx, -w / 2, -52, w, 104, 52, C.branco, 9, 5);
+        caixa(ctx, -w / 2, -52, w, 104, 52, u >= 21.6 && u < 22.1 ? C.amarelo : C.branco, 9 - 7 * apBio, 5);
         ctx.fillStyle = C.tinta;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText(txt, 0, 4);
       });
       linhaMascara(ctx, R.cta.envio, W / 2, 1534, 48, 500, "Display", "rgba(255,255,255,0.94)", mola(u, 21.2, MOLA.rapida));
+      toque(ctx, u, 21.6, W / 2 + 120, 1418);
     }
 
     /** Mais amostras (desfoque de movimento) so onde a imagem anda rapido. */
@@ -746,6 +956,7 @@
         ctx.scale(z, z);
         ctx.translate(-W / 2, -980);
         cenaPreco(ctx, uu);
+        interacaoPreco(ctx, uu);
         ctx.restore();
       };
       if (u < 3.44) {
@@ -768,6 +979,18 @@
         fundo(ctx, u, true);
         cenaCta(ctx, u);
         ctx.restore();
+        // linhas de velocidade enquanto a tela sobe
+        const vel = kCta > 0 && kCta < 1 ? Math.sin(Math.PI * kCta) : 0;
+        if (vel > 0.05) {
+          for (let i = 0; i < 9; i++) {
+            const r = mulberry32(300 + i);
+            const x = r() * W;
+            const comp = 300 + r() * 500;
+            const y = ((r() * H - u * 900) % (H + comp)) + H * 0.1;
+            ctx.fillStyle = i % 3 === 0 ? `rgba(250,202,21,${0.8 * vel})` : `rgba(255,255,255,${0.55 * vel})`;
+            ctx.fillRect(x, y, 6 + r() * 6, comp * vel);
+          }
+        }
       } else {
         // empurrao lateral de volta ao gancho: fecha em loop
         ctx.save();

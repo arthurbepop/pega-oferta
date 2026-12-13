@@ -329,7 +329,7 @@ export function achadoDoDiaParaReel(usados: string[] = lerConfigPostsEspeciais()
   return melhor ? { ...melhor.o, imagem_url: melhor.foto } : null;
 }
 
-export const VERSAO_AMOSTRA_REEL = "motion-v5";
+export const VERSAO_AMOSTRA_REEL = "motion-v6";
 
 /** Gera um Reels com o achado de hoje em dados/backups/reel-amostra.mp4 (nao posta nada). */
 async function gerarAmostraReel(): Promise<string> {
