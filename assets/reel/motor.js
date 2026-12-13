@@ -213,6 +213,27 @@
       }
     }
 
+    // silhueta do produto (o que nao e fundo branco vira tinta): o "adivinha" do comeco
+    let silhueta = null;
+    if (img.foto) {
+      const c = new OffscreenCanvas(img.foto.width, img.foto.height);
+      const g = c.getContext("2d", { willReadFrequently: true });
+      g.drawImage(img.foto, 0, 0);
+      const dados = g.getImageData(0, 0, c.width, c.height);
+      const px = dados.data;
+      for (let i = 0; i < px.length; i += 4) {
+        const claro = Math.min(px[i], px[i + 1], px[i + 2]);
+        // borda suave: 235..250 vira transparencia parcial
+        const a = clamp((250 - claro) / 15);
+        px[i] = 17;
+        px[i + 1] = 24;
+        px[i + 2] = 39;
+        px[i + 3] = Math.round(255 * a);
+      }
+      g.putImageData(dados, 0, 0);
+      silhueta = c;
+    }
+
     function fundo(ctx, u, azul) {
       if (azul) {
         ctx.fillStyle = C.azul;
@@ -286,19 +307,43 @@
       ctx.restore();
     }
 
-    function cardProduto(ctx, r, u, esc = 1, rot = 0, kBrilho = -1) {
+    function cardProduto(ctx, r, u, esc = 1, rot = 0, kBrilho = -1, kRevela = 1) {
       em(ctx, r.x + r.w / 2, r.y + r.h / 2, esc, esc, rot, 1, () => {
         const x = -r.w / 2;
         const y = -r.h / 2;
-        caixa(ctx, x, y, r.w, r.h, 34, C.branco, 14, 6);
+        caixa(ctx, x, y, r.w, r.h, 34, kRevela >= 1 ? C.branco : C.amarelo, 14, 6);
         ctx.save();
         rr(ctx, x + 7, y + 7, r.w - 14, r.h - 14, 28);
         ctx.clip();
         const foto = img.foto;
-        if (foto) {
-          const z = zoomLog(1, 1.07, clamp(u / 24));
-          const k = Math.min((r.w - 90) / foto.width, (r.h - 90) / foto.height) * z;
-          ctx.drawImage(foto, (-foto.width * k) / 2, (-foto.height * k) / 2, foto.width * k, foto.height * k);
+        const z = zoomLog(1, 1.07, clamp(u / 24));
+        const k = foto ? Math.min((r.w - 90) / foto.width, (r.h - 90) / foto.height) * z : 1;
+        if (kRevela < 1 && silhueta) {
+          // misterio: silhueta balancando no tempo, em cima do amarelo
+          ctx.save();
+          ctx.rotate(0.035 * Math.sin(u * Math.PI));
+          ctx.drawImage(silhueta, (-silhueta.width * k) / 2, (-silhueta.height * k) / 2, silhueta.width * k, silhueta.height * k);
+          ctx.restore();
+        }
+        if (kRevela > 0) {
+          // revelacao em iris a partir do centro
+          ctx.save();
+          if (kRevela < 1) {
+            ctx.beginPath();
+            ctx.arc(0, 0, Math.hypot(r.w, r.h) * 0.55 * kRevela, 0, TAU);
+            ctx.clip();
+          }
+          ctx.fillStyle = C.branco;
+          ctx.fillRect(x, y, r.w, r.h);
+          if (foto) ctx.drawImage(foto, (-foto.width * k) / 2, (-foto.height * k) / 2, foto.width * k, foto.height * k);
+          ctx.restore();
+          if (kRevela < 1) {
+            ctx.beginPath();
+            ctx.arc(0, 0, Math.hypot(r.w, r.h) * 0.55 * kRevela, 0, TAU);
+            ctx.lineWidth = 14;
+            ctx.strokeStyle = C.tinta;
+            ctx.stroke();
+          }
         }
         if (kBrilho > 0 && kBrilho < 1) {
           const bx = lerp(-r.w * 0.9, r.w * 0.9, E.inOutCubic(kBrilho));
@@ -397,17 +442,42 @@
       linhaMascara(ctx, R.gancho[0], W / 2, 428, 96, 800, "Display", C.tinta, 1);
       // tudo ja montado no quadro 0 (o loop fecha igual); o movimento vem da batida
       linhaMascara(ctx, R.gancho[1], W / 2, 546, 96, 800, "Display", C.tinta, 1, { marcaTexto: C.amarelo });
-      const kCard = parado ? 1 : mola(u, -0.35, MOLA.pulo);
-      cardProduto(ctx, cardA, u, lerp(0.94, 1, kCard), parado ? 0 : -0.02 * balanco(u, 1.6, 3));
-      // desconto bate no tempo 0 com amasso
-      const kSlam = parado ? 1 : mola(u, 0, MOLA.pulo);
-      const amasso = parado ? 0 : 0.16 * balanco(u, 2.2, 5);
-      const esc = lerp(1.35, 1, kSlam);
-      pilulaDesconto(ctx, 240, 690, esc * (1 + amasso), esc * (1 - amasso), -0.08);
-      const pLoja = parado ? 0 : 0.09 * balanco(u - 1.5, 2, 4);
-      pilulaLoja(ctx, 300, 1440, 1 + pLoja);
-      const pSelo = parado ? 0 : 0.12 * balanco(u - 2, 1.8, 3.5);
-      sticker(ctx, R.seloGancho, 790, 1430, 320, 1 + pSelo, 1 - pSelo, 0.12 + (parado ? 0 : 0.1 * balanco(u - 2, 1.4, 3)));
+      // misterio ate a batida 2 (1s): silhueta + "?"; ai a iris revela o produto e o desconto bate
+      const uu = parado ? 0 : u;
+      const kRevela = E.inOutCubic(prog(uu, 1.8, 2.25));
+      const batida = Math.max(0, balanco(uu - Math.floor(Math.min(uu, 1.99)), 2, 6));
+      const pulsoRevela = 0.05 * Math.max(0, balanco(uu - 2, 1.8, 5));
+      cardProduto(ctx, cardA, uu, 1 + 0.015 * batida * (uu < 2 ? 1 : 0) + pulsoRevela, 0, -1, kRevela);
+      if (kRevela < 1) {
+        const kQ = 1 - E.inCubic(prog(uu, 1.75, 2.05));
+        const pulo = 0.12 * batida;
+        em(ctx, W / 2, cardA.y + cardA.h / 2, kQ * (1 + pulo), kQ * (1 - pulo * 0.6), 0.08 * Math.sin(uu * Math.PI), 1, () => {
+          ctx.beginPath();
+          ctx.arc(0, 8, 118, 0, TAU);
+          ctx.fillStyle = C.tinta;
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(0, 0, 118, 0, TAU);
+          ctx.fillStyle = C.branco;
+          ctx.fill();
+          ctx.lineWidth = 7;
+          ctx.strokeStyle = C.tinta;
+          ctx.stroke();
+          fonte(ctx, 800, 170, "Display");
+          ctx.fillStyle = C.tinta;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("?", 4, 8);
+        });
+      }
+      // depois da revelacao: desconto bate com amasso, loja e selo entram em seguida
+      const kSlam = mola(uu, 2, MOLA.pulo);
+      const amasso = 0.16 * balanco(uu - 2, 2.2, 5);
+      pilulaDesconto(ctx, 240, 690, kSlam * (1 + amasso), kSlam * (1 - amasso), -0.08);
+      const kLoja = mola(uu, 2.5, MOLA.pulo);
+      pilulaLoja(ctx, 300, 1440 + (1 - kLoja) * 50, kLoja);
+      const kSelo = mola(uu, 2.9, MOLA.geleia);
+      sticker(ctx, R.seloGancho, 790, 1430, 320, kSelo, kSelo, 0.12 + 0.08 * balanco(uu - 2.9, 1.4, 3));
     }
 
     function cenaPreco(ctx, u) {
@@ -648,7 +718,7 @@
       ];
       if (empurrao.some(([a, b]) => u >= a && u <= b)) return 12;
       const rapido = [
-        [0, 0.4],
+        [1.8, 2.3],
         [9.9, 11.95],
         [13.9, 14.7],
       ];
@@ -663,7 +733,7 @@
         const a = amp * Math.exp(-(u - u0) / 0.35);
         if (a > 0.1) ctx.translate(a * ruido1(u * 24, 3), a * ruido1(u * 24, 12));
       };
-      tremer(0, 12);
+      tremer(2, 12);
       tremer(12, 14);
 
       const kCta = E.inOutExpo(prog(u, 18.45, 19));

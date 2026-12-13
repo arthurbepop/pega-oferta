@@ -70,7 +70,8 @@ test("roteiro: gancho verdadeiro, selo pelo desconto, prova com cupom ou urgenci
   assert.deepEqual(c.prova, { tipo: "cupom", codigo: "PILA10", selo: "cupom" });
   const semPreco = montarRoteiro({ ...base, preco_antigo: null }, 0);
   assert.equal(semPreco.pct, 0);
-  assert.deepEqual(semPreco.gancho, ["achado do dia", "preço conferido"]);
+  assert.deepEqual(semPreco.gancho, ["adivinha o", "achado de hoje"]);
+  assert.match(r.gancho[1], /44%/, "a pergunta ja traz o desconto real");
 });
 
 test("mp4 com audio AAC: duas faixas, esds com o ASC, stco do audio depois do video", () => {

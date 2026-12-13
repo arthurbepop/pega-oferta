@@ -1,7 +1,7 @@
 /**
  * Roteiro do Reels do achado do dia (puro, sem banco nem navegador).
  * Um modelo que serve para qualquer oferta, em 12s a 120 BPM (6 compassos), cada virada no tempo forte:
- *   0s   gancho: produto + "-43%" batendo na tela + frase curta (funciona no mudo)
+ *   0s   gancho: silhueta do produto + pergunta ("adivinha o que caiu 43% hoje"); 1s revela
  *   2s   o que e: nome do produto e a loja
  *   4s   o preco: "de R$ 349" riscado, contador descendo, R$ 199 bate no tempo forte (6s)
  *   7s   prova/urgencia: cupom (se tiver) ou "piscou, subiu!"
@@ -104,15 +104,14 @@ export function descontoReal(o: Pick<OfertaRoteiro, "preco" | "preco_antigo" | "
   return pct > 0 && pct < 100 ? pct : 0;
 }
 
+/** Gancho em pergunta: o produto comeca escondido (silhueta) e a resposta vem na revelacao (1s). */
 function gancho(pct: number, cupom: boolean, semente: number): [string, string] {
-  if (cupom) return ["com cupom", "fica ainda menor"];
-  if (pct <= 0) return ["achado do dia", "preço conferido"];
+  if (cupom) return ["adivinha o que", "tem cupom hoje"];
+  if (pct <= 0) return ["adivinha o", "achado de hoje"];
   const opcoes: Array<[string, string]> = [
-    ["caiu o preço", `${pct}% mais barato`],
-    ["achado do dia:", `-${pct}% de verdade`],
-    ["olha o preço", "que isso chegou"],
+    ["adivinha o que", `caiu ${pct}% hoje`],
+    ["o que será que", `caiu ${pct}% hoje?`],
   ];
-  if (pct >= 50) opcoes.push(["metade do preço", "ou quase isso"]);
   return opcoes[Math.abs(semente) % opcoes.length];
 }
 
