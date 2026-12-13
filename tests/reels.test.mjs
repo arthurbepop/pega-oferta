@@ -103,3 +103,15 @@ test("navegador: no Windows procura Chrome, Edge e Brave tambem sem as variaveis
   assert.ok(brave.includes("C:\\Users\\A\\AppData\\Local\\BraveSoftware\\Brave-Browser\\Application\\brave.exe"));
   assert.deepEqual(caminhosDoNavegador("firefox", "win32", {}), []);
 });
+
+test("nome do produto na tela: curto, sem reticencias e sem palavra de enfeite", async () => {
+  const { nomeCurto } = await import("../src/lib/reel-roteiro.ts");
+  assert.equal(nomeCurto("Carolina Herrera Bad Boy Extreme EDP Masculino 50ml"), "carolina herrera bad boy extreme edp 50ml");
+  assert.equal(nomeCurto("Fone de Ouvido Bluetooth JBL Tune 520BT, Azul, Sem Fio - Original com Garantia"), "fone de ouvido bluetooth jbl tune 520bt");
+  assert.equal(nomeCurto("Air Fryer Mondial 4L Preta 1500W 127V | Promoção"), "air fryer mondial 4l preta 1500w 127v");
+  for (const t of ["Smartphone Samsung Galaxy A55 5G 256GB 8GB RAM Câmera Tripla de 50MP Tela 6.6 Azul Escuro", "Kit 3 Camisetas Básicas Masculinas Algodão Premium (P ao GG) Envio Imediato"]) {
+    const n = nomeCurto(t);
+    assert.ok(n.length <= 42, n);
+    assert.doesNotMatch(n, /…|\.\.\.|\s(de|com|e)$/);
+  }
+});

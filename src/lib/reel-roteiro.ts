@@ -55,12 +55,46 @@ export function nomeLoja(loja: string): string {
   return LOJAS[loja] || (loja || "").toLowerCase();
 }
 
-/** Titulo curto em minusculas, cortado numa palavra inteira. */
+/** Titulo curto em minusculas, cortado numa palavra inteira (usado na legenda). */
 export function tituloCurto(t: string, max = 60): string {
   const limpo = t.replace(/\s*[—–]\s*/g, " - ").replace(/\s+/g, " ").replace(/[|•]+/g, " ").trim().toLowerCase();
   if (limpo.length <= max) return limpo;
   const corte = limpo.slice(0, max);
   return corte.slice(0, Math.max(24, corte.lastIndexOf(" "))).replace(/[\s,.;:-]+$/, "");
+}
+
+/** Palavras que so ocupam espaco no titulo do marketplace. */
+const RUIDO = new RegExp(
+  "\\b(" +
+    [
+      "original", "originais", "lacrad[oa]s?", "nov[oa]s?", "promo[cç][aã]o", "oferta", "envio imediato", "pronta entrega",
+      "frete gr[aá]tis", "oficial", "nf", "nota fiscal", "com garantia", "garantia", "lan[cç]amento", "masculino", "feminino",
+      "unissex", "importad[oa]", "nacional", "kit presente", "presente", "top", "premium", "lojas?", "brasil", "bivolt",
+    ].join("|") +
+    ")\\b",
+  "gi"
+);
+const PALAVRA_SOLTA = /\s+(de|da|do|das|dos|com|e|para|pra|em|no|na|\+|-|\/)$/i;
+
+/**
+ * Nome do produto para a tela do Reels: sem "..." e sem o que nao ajuda a reconhecer o produto
+ * (marca + modelo + tamanho). Fica com ate `max` caracteres, cortado em palavra inteira.
+ */
+export function nomeCurto(t: string, max = 42): string {
+  let s = t.toLowerCase().replace(/[([{][^)\]}]*[)\]}]/g, " ").replace(/\s*[—–]\s*/g, " - ");
+  // "nome - detalhes, mais detalhes": fica o nome, se ele tiver pelo menos 2 palavras
+  const primeiro = s.split(/\s+-\s+|\s*[|,;•]\s*/)[0].trim();
+  if (primeiro.split(/\s+/).length >= 2) s = primeiro;
+  s = s.replace(RUIDO, " ").replace(/\s+/g, " ").trim();
+  const palavras = s.split(" ");
+  let saida = "";
+  for (const p of palavras) {
+    const teste = saida ? `${saida} ${p}` : p;
+    if (teste.length > max && saida) break;
+    saida = teste;
+  }
+  while (PALAVRA_SOLTA.test(saida)) saida = saida.replace(PALAVRA_SOLTA, "");
+  return saida.replace(/[\s,.;:-]+$/, "") || tituloCurto(t, max);
 }
 
 export function descontoReal(o: Pick<OfertaRoteiro, "preco" | "preco_antigo" | "desconto_pct">): number {
@@ -91,7 +125,7 @@ export function montarRoteiro(o: OfertaRoteiro, semente: number): RoteiroReel {
     segundos: SEGUNDOS,
     bpm: BPM,
     gancho: gancho(pct, Boolean(cupom), semente),
-    titulo: tituloCurto(o.titulo),
+    titulo: nomeCurto(o.titulo),
     loja: nomeLoja(o.loja),
     precoAntigo: antigo,
     preco: o.preco,

@@ -90,10 +90,9 @@
     }
     if (atual) linhas.push(atual);
     if (linhas.length > maxLinhas) {
+      // sem reticencias: corta na ultima palavra inteira que cabe e tira conectivo solto no fim
       const cortadas = linhas.slice(0, maxLinhas);
-      let ultima = cortadas[maxLinhas - 1];
-      while (ctx.measureText(`${ultima}…`).width > largura && ultima.includes(" ")) ultima = ultima.slice(0, ultima.lastIndexOf(" "));
-      cortadas[maxLinhas - 1] = `${ultima}…`;
+      cortadas[maxLinhas - 1] = cortadas[maxLinhas - 1].replace(/\s+(de|da|do|das|dos|com|e|para|pra|em|no|na|\+|-)$/i, "");
       return cortadas;
     }
     return linhas;
@@ -353,16 +352,24 @@
         linhaDestaque(R.gancho[1], W / 2, 545, 92, 1);
         ctx.restore();
       }
+      // nome inteiro em ate 2 linhas: diminui a letra antes de cortar palavra
       ctx.save();
-      ctx.font = "800 70px Display";
-      const linhasTit = quebrarLinhas(ctx, R.titulo, 900, 2);
+      let tamTit = 76;
+      let linhasTit = [];
+      for (tamTit of [76, 68, 60]) {
+        ctx.font = `800 ${tamTit}px Display`;
+        linhasTit = quebrarLinhas(ctx, R.titulo, 900, 99);
+        if (linhasTit.length <= 2) break;
+      }
+      if (linhasTit.length > 2) linhasTit = quebrarLinhas(ctx, R.titulo, 900, 2);
       ctx.restore();
-      const tituloY = linhasTit.length > 1 ? 440 : 485;
+      const passoTit = Math.round(tamTit * 1.16);
+      const tituloY = linhasTit.length > 1 ? 492 - passoTit / 2 : 492;
       linhasTit.forEach((l, i) => {
         const ki = easeOut(prog(t, 2.12 + i * 0.08, 2.5 + i * 0.08));
         ctx.save();
         ctx.translate((1 - ki) * 80, 0);
-        linhaSimples(l, W / 2, tituloY + i * 84, "800 70px Display", C.tinta, ki);
+        linhaSimples(l, W / 2, tituloY + i * passoTit, `800 ${tamTit}px Display`, C.tinta, ki);
         ctx.restore();
       });
 
