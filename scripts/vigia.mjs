@@ -279,6 +279,12 @@ export async function executarVigia({
   const estadoPath = path.join(dadosDir, "vigia-estado.json");
   const segredo = lerSegredoInterno(dadosDir);
 
+  // Reinicio/deploy em andamento: o bot fica fora por ~1 min de proposito, nao e queda
+  if (fs.existsSync(path.join(dadosDir, "backups", ".reinicio-agendado.lock"))) {
+    console.log(`[${agora.toISOString()}] [vigia] reinicio em andamento, checagem pulada`);
+    return { avaliacao: null, decisao: { acao: "nada" }, telegramOk: true };
+  }
+
   const [painel, whatsapp] = await Promise.all([checarPainel(segredo), checarWhatsapp(segredo)]);
   const { ultimaColetaIso, ultimoEnvioIso, telegram } = lerDadosSqlite(dbPath);
 
@@ -306,8 +312,18 @@ export async function executarVigia({
 
 const ehPrincipal = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 if (ehPrincipal) {
-  executarVigia().catch((err) => {
-    console.error("[vigia] ERRO:", err instanceof Error ? err.message : String(err));
-    process.exit(1);
-  });
+  executarVigia()
+    .catch((err) => {
+      console.error("[vigia] ERRO:", err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+    })
+    .finally(async () => {
+      // Deploy automatico: commit novo na main do GitHub vai para producao sozinho
+      try {
+        const { verificarDeploy } = await import("./deploy-auto.mjs");
+        verificarDeploy();
+      } catch (err) {
+        console.error("[vigia] deploy-auto:", err instanceof Error ? err.message : String(err));
+      }
+    });
 }

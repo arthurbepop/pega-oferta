@@ -1,0 +1,101 @@
+/**
+ * Deploy automatico: chamado pelo vigia (a cada 5 min, na pasta de producao).
+ * Se a main do GitHub tem commit novo, dispara o reinicio-agendado.mjs (backup, build em staging,
+ * reinicio, validacao e rollback) como processo independente e sai na hora.
+ *
+ * Travas:
+ * - so avanca em fast-forward (nunca descarta commit local);
+ * - nao dispara com reinicio em andamento (.reinicio-agendado.lock) nem com arvore rastreada suja;
+ * - o mesmo commit so e tentado uma vez: se o reinicio falhar e voltar atras, espera um commit novo.
+ *
+ * Uso manual: node scripts/deploy-auto.mjs [--dry-run]
+ */
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+export const ARQUIVO_ESTADO = "deploy-auto-estado.json";
+
+/** Decisao pura (testavel): o que fazer com o estado atual do repositorio. */
+export function decidirDeploy({ head, remoto, ehAvanco, lockExiste, arvoreSuja, ultimoTentado }) {
+  if (!head || !remoto) return { acao: "nada", motivo: "git sem resposta" };
+  if (head === remoto) return { acao: "nada", motivo: "em dia" };
+  if (lockExiste) return { acao: "nada", motivo: "reinicio em andamento" };
+  if (arvoreSuja) return { acao: "nada", motivo: "arquivos rastreados alterados na producao" };
+  if (!ehAvanco) return { acao: "nada", motivo: "main local divergiu da remota (sem fast-forward)" };
+  if (ultimoTentado === remoto) return { acao: "nada", motivo: `commit ${remoto.slice(0, 7)} ja foi tentado e nao ficou` };
+  return { acao: "deploy", motivo: `${head.slice(0, 7)} -> ${remoto.slice(0, 7)}` };
+}
+
+function git(raiz, args, timeoutMs = 60_000) {
+  const r = spawnSync("git", args, { cwd: raiz, encoding: "utf8", timeout: timeoutMs, windowsHide: true });
+  return { ok: r.status === 0, saida: (r.stdout || "").trim() };
+}
+
+function lerEstado(caminho) {
+  try {
+    return JSON.parse(fs.readFileSync(caminho, "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+function gravarEstado(caminho, estado) {
+  const tmp = `${caminho}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(estado, null, 2), "utf8");
+  fs.renameSync(tmp, caminho);
+}
+
+export function verificarDeploy({
+  raiz = process.cwd(),
+  dadosDir = process.env.PEGA_DADOS_DIR?.trim() || path.join(raiz, "dados"),
+  dryRun = process.argv.includes("--dry-run"),
+  log = (m) => console.log(`[${new Date().toISOString()}] [deploy-auto] ${m}`),
+} = {}) {
+  const backupsDir = path.join(dadosDir, "backups");
+  const estadoPath = path.join(dadosDir, ARQUIVO_ESTADO);
+  const lockExiste = fs.existsSync(path.join(backupsDir, ".reinicio-agendado.lock"));
+
+  if (!git(raiz, ["fetch", "--quiet", "origin", "main"]).ok) {
+    log("git fetch falhou (sem internet?); tenta de novo no proximo ciclo.");
+    return { acao: "nada", motivo: "fetch falhou" };
+  }
+  const head = git(raiz, ["rev-parse", "HEAD"]).saida;
+  const remoto = git(raiz, ["rev-parse", "origin/main"]).saida;
+  const ehAvanco = git(raiz, ["merge-base", "--is-ancestor", "HEAD", "origin/main"]).ok;
+  const arvoreSuja = git(raiz, ["status", "--porcelain", "--untracked-files=no"]).saida.length > 0;
+  const estado = lerEstado(estadoPath);
+
+  const decisao = decidirDeploy({ head, remoto, ehAvanco, lockExiste, arvoreSuja, ultimoTentado: estado.ultimoTentado });
+  if (decisao.acao !== "deploy") {
+    if (decisao.motivo !== "em dia") log(`sem deploy: ${decisao.motivo}`);
+    return decisao;
+  }
+  if (dryRun) {
+    log(`[dry-run] faria deploy ${decisao.motivo}`);
+    return decisao;
+  }
+
+  gravarEstado(estadoPath, { ultimoTentado: remoto, em: new Date().toISOString(), de: head });
+  fs.mkdirSync(backupsDir, { recursive: true });
+  const fd = fs.openSync(path.join(backupsDir, "deploy-auto.log"), "a");
+  try {
+    // Processo independente: o vigia termina em segundos e o reinicio continua sozinho
+    const filho = spawn(process.execPath, [path.join(raiz, "scripts", "reinicio-agendado.mjs"), "--esperado-commit", remoto.slice(0, 7)], {
+      cwd: raiz,
+      env: process.env,
+      detached: true,
+      stdio: ["ignore", fd, fd],
+      windowsHide: true,
+    });
+    filho.unref();
+    log(`deploy disparado ${decisao.motivo} (pid ${filho.pid})`);
+  } finally {
+    fs.closeSync(fd);
+  }
+  return decisao;
+}
+
+const ehPrincipal = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+if (ehPrincipal) verificarDeploy();
