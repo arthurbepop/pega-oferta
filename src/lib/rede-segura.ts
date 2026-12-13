@@ -2,7 +2,7 @@ import { lookup } from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
 import { BlockList, isIP } from "node:net";
-import { Readable } from "node:stream";
+import { Readable, pipeline } from "node:stream";
 import zlib from "node:zlib";
 
 /**
@@ -216,10 +216,16 @@ async function requisicaoNoSocket(
   // Lookup customizado chamado pelo proprio net.Socket no instante da conexao (1 resolucao por salto)
   const lookupPinado: http.RequestOptions["lookup"] = (hostname, opts, cb) => {
     const entregar = (lista: EnderecoResolvido[]) => {
-      const escolhido = lista[0];
+      const familiaPedida = opts && typeof opts === "object" ? opts.family : undefined;
+      const filtrados =
+        familiaPedida === 4 || familiaPedida === 6
+          ? lista.filter((r) => r.family === familiaPedida)
+          : lista;
+      const candidatos = filtrados.length > 0 ? filtrados : lista;
       if (opts && typeof opts === "object" && opts.all) {
-        (cb as (err: NodeJS.ErrnoException | null, addresses: EnderecoResolvido[]) => void)(null, [escolhido]);
+        (cb as (err: NodeJS.ErrnoException | null, addresses: EnderecoResolvido[]) => void)(null, candidatos);
       } else {
+        const escolhido = candidatos[0];
         (cb as (err: NodeJS.ErrnoException | null, address: string, family: number) => void)(
           null,
           escolhido.address,
@@ -252,7 +258,7 @@ async function requisicaoNoSocket(
 
   return new Promise<Response>((resolve, reject) => {
     const cliente = u.protocol === "https:" ? https : http;
-    const reqOpts: https.RequestOptions = {
+    const reqOpts: https.RequestOptions & { autoSelectFamily?: boolean } = {
       protocol: u.protocol,
       hostname: hostLimpo,
       port: u.port || (u.protocol === "https:" ? 443 : 80),
@@ -260,10 +266,27 @@ async function requisicaoNoSocket(
       method: (init.method || "GET").toUpperCase(),
       headers: cabecalhosNode,
       lookup: lookupPinado,
+      autoSelectFamily: true,
       ...(u.protocol === "https:" && !ipLiteral ? { servername: hostLimpo } : {}),
     };
 
+    let respostaRecebida = false;
+    let respostaAtiva: http.IncomingMessage | null = null;
+    let streamCorpoAtivo: Readable | null = null;
+
+    const onAbort = () => {
+      const motivo = init.signal?.reason instanceof Error ? init.signal.reason : new DOMException("Aborted", "AbortError");
+      req.destroy(motivo);
+      respostaAtiva?.destroy(motivo);
+      if (streamCorpoAtivo && streamCorpoAtivo !== respostaAtiva) {
+        streamCorpoAtivo.destroy(motivo);
+      }
+    };
+    const limparAbort = () => init.signal?.removeEventListener("abort", onAbort);
+
     const req = cliente.request(reqOpts, (res) => {
+      respostaRecebida = true;
+      respostaAtiva = res;
       const status = res.statusCode || 500;
       const respHeaders = new Headers();
       for (const [k, v] of Object.entries(res.headers)) {
@@ -277,6 +300,7 @@ async function requisicaoNoSocket(
 
       const semCorpo = status === 101 || status === 204 || status === 205 || status === 304 || reqOpts.method === "HEAD";
       if (semCorpo) {
+        limparAbort();
         res.resume();
         const r = new Response(null, { status, statusText: res.statusMessage || "", headers: respHeaders });
         Object.defineProperty(r, "url", { value: url, enumerable: true });
@@ -287,18 +311,22 @@ async function requisicaoNoSocket(
       const enc = (res.headers["content-encoding"] || "").toLowerCase().trim();
       let streamCorpo: Readable = res;
       if (enc === "gzip" || enc === "x-gzip") {
-        streamCorpo = res.pipe(zlib.createGunzip());
+        streamCorpo = pipeline(res, zlib.createGunzip(), () => {});
         respHeaders.delete("content-encoding");
         respHeaders.delete("content-length");
       } else if (enc === "deflate") {
-        streamCorpo = res.pipe(zlib.createInflate());
+        streamCorpo = pipeline(res, zlib.createInflate(), () => {});
         respHeaders.delete("content-encoding");
         respHeaders.delete("content-length");
       } else if (enc === "br") {
-        streamCorpo = res.pipe(zlib.createBrotliDecompress());
+        streamCorpo = pipeline(res, zlib.createBrotliDecompress(), () => {});
         respHeaders.delete("content-encoding");
         respHeaders.delete("content-length");
       }
+
+      streamCorpoAtivo = streamCorpo;
+      streamCorpo.once("close", limparAbort);
+      if (init.signal?.aborted) onAbort();
 
       const webStream = Readable.toWeb(streamCorpo) as ReadableStream<Uint8Array>;
       const r = new Response(webStream, { status, statusText: res.statusMessage || "", headers: respHeaders });
@@ -306,17 +334,15 @@ async function requisicaoNoSocket(
       resolve(r);
     });
 
-    const onAbort = () => {
-      const motivo = init.signal?.reason instanceof Error ? init.signal.reason : new DOMException("Aborted", "AbortError");
-      req.destroy(motivo);
-    };
     if (init.signal) {
       if (init.signal.aborted) {
         onAbort();
         return;
       }
       init.signal.addEventListener("abort", onAbort, { once: true });
-      req.once("close", () => init.signal?.removeEventListener("abort", onAbort));
+      req.once("close", () => {
+        if (!respostaRecebida) limparAbort();
+      });
     }
 
     req.once("error", reject);
@@ -375,7 +401,12 @@ export async function fetchSeguroComLookup(
  * quem roda a Evolution na propria rede libera com PEGA_PERMITIR_ENDPOINT_LOCAL=1 no .env.
  * Em qualquer modo, redirects cross-origin nunca encaminham credenciais.
  */
-export function fetchConexao(url: string, init: RequestInit = {}, maxPulos = 5): Promise<Response> {
+export function fetchConexao(
+  url: string,
+  init: RequestInit = {},
+  maxPulos = 5,
+  resolver: ResolvedorDns = resolverSistema
+): Promise<Response> {
   const exigirPublica = process.env.PEGA_PERMITIR_ENDPOINT_LOCAL !== "1";
-  return fetchComRedirecionamentos(url, init, exigirPublica, maxPulos, resolverSistema);
+  return fetchComRedirecionamentos(url, init, exigirPublica, maxPulos, resolver);
 }

@@ -850,39 +850,51 @@ function baixarSaltoNoSocket(u: URL, maxBytes: number, timeoutMs: number): Promi
     const hostLimpo = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
     const ipLiteral = isIP(hostLimpo);
     const cliente = u.protocol === "https:" ? https : http;
-    const req = cliente.request(
-      {
-        protocol: u.protocol,
-        hostname: hostLimpo,
-        port: u.port || (u.protocol === "https:" ? 443 : 80),
-        path: `${u.pathname}${u.search}`,
-        method: "GET",
-        timeout: timeoutMs,
-        ...(u.protocol === "https:" && !ipLiteral ? { servername: hostLimpo } : {}),
-        lookup: (hostname, opts, cb) => {
-          const entregar = (address: string, family: number) => {
-            if (opts && typeof opts === "object" && opts.all) {
-              (cb as (err: NodeJS.ErrnoException | null, addrs: Array<{ address: string; family: number }>) => void)(null, [{ address, family }]);
-            } else {
-              (cb as (err: NodeJS.ErrnoException | null, addr: string, fam: number) => void)(null, address, family);
-            }
-          };
-          const h = hostname.replace(/^\[|\]$/g, "").toLowerCase();
-          const tipo = isIP(h);
-          if (tipo) {
-            if (ipPrivado(h)) return cb(new Error("IP bloqueado") as NodeJS.ErrnoException, "", 0);
-            return entregar(h, tipo);
+    const reqOpts: https.RequestOptions & { autoSelectFamily?: boolean } = {
+      protocol: u.protocol,
+      hostname: hostLimpo,
+      port: u.port || (u.protocol === "https:" ? 443 : 80),
+      path: `${u.pathname}${u.search}`,
+      method: "GET",
+      timeout: timeoutMs,
+      autoSelectFamily: true,
+      ...(u.protocol === "https:" && !ipLiteral ? { servername: hostLimpo } : {}),
+      lookup: (hostname, opts, cb) => {
+        const entregar = (lista: Array<{ address: string; family: number }>) => {
+          const familiaPedida = opts && typeof opts === "object" ? opts.family : undefined;
+          const filtrados =
+            familiaPedida === 4 || familiaPedida === 6
+              ? lista.filter((r) => r.family === familiaPedida)
+              : lista;
+          const candidatos = filtrados.length > 0 ? filtrados : lista;
+          if (opts && typeof opts === "object" && opts.all) {
+            (cb as (err: NodeJS.ErrnoException | null, addrs: Array<{ address: string; family: number }>) => void)(null, candidatos);
+          } else {
+            (cb as (err: NodeJS.ErrnoException | null, addr: string, fam: number) => void)(
+              null,
+              candidatos[0].address,
+              candidatos[0].family
+            );
           }
-          lookup(h, { all: true, verbatim: true })
-            .then((ips) => {
-              if (!ips.length || !ips.every((r) => !ipPrivado(r.address))) {
-                return cb(new Error("IP bloqueado") as NodeJS.ErrnoException, "", 0);
-              }
-              entregar(ips[0].address, ips[0].family);
-            })
-            .catch((err) => cb(err as NodeJS.ErrnoException, "", 0));
-        },
+        };
+        const h = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+        const tipo = isIP(h);
+        if (tipo) {
+          if (ipPrivado(h)) return cb(new Error("IP bloqueado") as NodeJS.ErrnoException, "", 0);
+          return entregar([{ address: h, family: tipo }]);
+        }
+        lookup(h, { all: true, verbatim: true })
+          .then((ips) => {
+            if (!ips.length || !ips.every((r) => !ipPrivado(r.address))) {
+              return cb(new Error("IP bloqueado") as NodeJS.ErrnoException, "", 0);
+            }
+            entregar(ips);
+          })
+          .catch((err) => cb(err as NodeJS.ErrnoException, "", 0));
       },
+    };
+    const req = cliente.request(
+      reqOpts,
       (res) => {
         const status = res.statusCode || 500;
         const location = typeof res.headers.location === "string" ? res.headers.location : undefined;
