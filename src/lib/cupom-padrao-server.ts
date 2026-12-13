@@ -45,7 +45,7 @@ export const PADRAO_CUPOM_DEFAULT: PadraoCupom = {
 };
 
 export function caminhoPadraoCupom(): string {
-  const dir = path.join(process.cwd(), "dados");
+  const dir = (process.env.PEGA_DADOS_DIR || "").trim() || path.join(process.cwd(), "dados");
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   return path.join(dir, "padrao-cupom.json");
 }
