@@ -1,4 +1,4 @@
-import { gerarId } from "./db";
+import { gerarId, withTransaction } from "./db";
 
 function lerCfg(chave: string, padrao: string): string {
   const db = getDbV3();
@@ -123,44 +123,48 @@ export function getConfigAutomacao(): ConfigAutomacao {
 }
 
 export function salvarConfigAutomacao(parcial: Partial<ConfigAutomacao>): ConfigAutomacao {
-  getDbV4();
-  if (parcial.ativo !== undefined) gravarCfg("auto_ativo", String(Boolean(parcial.ativo)));
-  if (parcial.intervalo_minutos !== undefined) {
-    gravarCfg("auto_intervalo_min", String(Math.max(1, Math.min(240, Number(parcial.intervalo_minutos) || 5))));
-  }
-  if (parcial.disparar_aprovadas !== undefined) {
-    gravarCfg("auto_disparar_aprovadas", String(Boolean(parcial.disparar_aprovadas)));
-  }
-  if (parcial.coletar_rss !== undefined) gravarCfg("auto_coletar_rss", String(Boolean(parcial.coletar_rss)));
-  if (parcial.checar_monitores !== undefined) {
-    gravarCfg("auto_checar_monitores", String(Boolean(parcial.checar_monitores)));
-  }
-  if (parcial.destinos !== undefined) {
-    const lista = Array.isArray(parcial.destinos)
-      ? Array.from(new Set(parcial.destinos.map((d) => String(d).trim()).filter(Boolean))).slice(0, 50)
-      : [];
-    gravarCfg("auto_destinos", JSON.stringify(lista));
-  }
-  if (parcial.instancia !== undefined) gravarCfg("auto_instancia", String(parcial.instancia).slice(0, 80));
-  if (parcial.ultimo_ciclo !== undefined) gravarCfg("auto_ultimo_ciclo", parcial.ultimo_ciclo);
+  const db = getDbV4();
+  withTransaction(db, () => {
+    if (parcial.ativo !== undefined) gravarCfg("auto_ativo", String(Boolean(parcial.ativo)));
+    if (parcial.intervalo_minutos !== undefined) {
+      gravarCfg("auto_intervalo_min", String(Math.max(1, Math.min(240, Number(parcial.intervalo_minutos) || 5))));
+    }
+    if (parcial.disparar_aprovadas !== undefined) {
+      gravarCfg("auto_disparar_aprovadas", String(Boolean(parcial.disparar_aprovadas)));
+    }
+    if (parcial.coletar_rss !== undefined) gravarCfg("auto_coletar_rss", String(Boolean(parcial.coletar_rss)));
+    if (parcial.checar_monitores !== undefined) {
+      gravarCfg("auto_checar_monitores", String(Boolean(parcial.checar_monitores)));
+    }
+    if (parcial.destinos !== undefined) {
+      const lista = Array.isArray(parcial.destinos)
+        ? Array.from(new Set(parcial.destinos.map((d) => String(d).trim()).filter(Boolean))).slice(0, 50)
+        : [];
+      gravarCfg("auto_destinos", JSON.stringify(lista));
+    }
+    if (parcial.instancia !== undefined) gravarCfg("auto_instancia", String(parcial.instancia).slice(0, 80));
+    if (parcial.ultimo_ciclo !== undefined) gravarCfg("auto_ultimo_ciclo", parcial.ultimo_ciclo);
+  });
   return getConfigAutomacao();
 }
 
 export function registrarLogAutomacao(dados: Omit<AutomacaoLog, "id" | "criado_em">) {
   const db = getDbV4();
   const agora = new Date().toISOString();
-  db.prepare(`
-    INSERT INTO automacao_log
-      (id, ofertas_coletadas, monitores_checados, alertas_disparados, envios_feitos, detalhe, criado_em)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    gerarId("aut"),
-    dados.ofertas_coletadas,
-    dados.monitores_checados,
-    dados.alertas_disparados,
-    dados.envios_feitos,
-    dados.detalhe,
-    agora
-  );
-  gravarCfg("auto_ultimo_ciclo", agora);
+  withTransaction(db, () => {
+    db.prepare(`
+      INSERT INTO automacao_log
+        (id, ofertas_coletadas, monitores_checados, alertas_disparados, envios_feitos, detalhe, criado_em)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      gerarId("aut"),
+      dados.ofertas_coletadas,
+      dados.monitores_checados,
+      dados.alertas_disparados,
+      dados.envios_feitos,
+      dados.detalhe,
+      agora
+    );
+    gravarCfg("auto_ultimo_ciclo", agora);
+  });
 }

@@ -257,6 +257,54 @@ export function getDb(): DatabaseSync {
   return db;
 }
 
+const profundidadeTransacao = new WeakMap<DatabaseSync, number>();
+
+/**
+ * Executa um bloco sincrono dentro de uma transacao SQLite explicita.
+ * - Nivel externo: BEGIN IMMEDIATE ... COMMIT / ROLLBACK (evita deadlocks de upgrade read->write).
+ * - Chamadas aninhadas: SAVEPOINT ... RELEASE / ROLLBACK TO (seguro para composicao de funcoes).
+ */
+export function withTransaction<T>(db: DatabaseSync, fn: () => T): T {
+  const nivel = profundidadeTransacao.get(db) || 0;
+  if (nivel === 0) {
+    db.exec("BEGIN IMMEDIATE;");
+    profundidadeTransacao.set(db, 1);
+    try {
+      const res = fn();
+      db.exec("COMMIT;");
+      return res;
+    } catch (err) {
+      try {
+        db.exec("ROLLBACK;");
+      } catch {
+        /* rollback ja concluido pelo SQLite */
+      }
+      throw err;
+    } finally {
+      profundidadeTransacao.delete(db);
+    }
+  }
+
+  const sp = `sp_${nivel}`;
+  db.exec(`SAVEPOINT ${sp};`);
+  profundidadeTransacao.set(db, nivel + 1);
+  try {
+    const res = fn();
+    db.exec(`RELEASE SAVEPOINT ${sp};`);
+    return res;
+  } catch (err) {
+    try {
+      db.exec(`ROLLBACK TO SAVEPOINT ${sp};`);
+      db.exec(`RELEASE SAVEPOINT ${sp};`);
+    } catch {
+      /* erro ao desfazer savepoint */
+    }
+    throw err;
+  } finally {
+    profundidadeTransacao.set(db, nivel);
+  }
+}
+
 export function gerarId(prefixo: string): string {
   return `${prefixo}_${crypto.randomBytes(5).toString("hex")}`;
 }
@@ -330,9 +378,11 @@ export function salvarConfigOperacao(parcial: Partial<ConfigOperacao>): ConfigOp
   const stmt = db.prepare(
     "INSERT INTO configuracoes (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor"
   );
-  for (const [k, v] of Object.entries(proximo)) {
-    stmt.run(k, String(v));
-  }
+  withTransaction(db, () => {
+    for (const [k, v] of Object.entries(proximo)) {
+      stmt.run(k, String(v));
+    }
+  });
   return proximo;
 }
 

@@ -4,7 +4,7 @@
  * Na hora do envio o link sai com ela; as vendas da Shopee e da Awin voltam pelas APIs
  * e sao ligadas ao canal pelo sub-ID.
  */
-import { getConfigOperacao, getDb, type Marca, type Oferta } from "./db";
+import { getConfigOperacao, getDb, withTransaction, type Marca, type Oferta } from "./db";
 import { consultaShopee, credenciaisShopee, gerarLinkCurtoShopee } from "./shopee-api";
 import { encurtarSeLigado } from "./link-proprio";
 import { fetchSeguro } from "./rede-segura";
@@ -180,18 +180,20 @@ async function sincronizarAwin(): Promise<ResultadoSync> {
       saleAmount?: { amount?: number };
       clickRefs?: { clickRef?: string };
     }>;
-    for (const t of lista) {
-      gravarVenda({
-        id: `awin:${t.id}`,
-        loja: "awin",
-        subid: limparSubId(t.clickRefs?.clickRef || ""),
-        produto: t.advertiserId ? `Anunciante ${t.advertiserId}` : "Awin",
-        valor: Number(t.saleAmount?.amount) || 0,
-        comissao: Number(t.commissionAmount?.amount) || 0,
-        status: t.commissionStatus || "",
-        comprado_em: new Date(t.transactionDate).toISOString(),
-      });
-    }
+    withTransaction(db(), () => {
+      for (const t of lista) {
+        gravarVenda({
+          id: `awin:${t.id}`,
+          loja: "awin",
+          subid: limparSubId(t.clickRefs?.clickRef || ""),
+          produto: t.advertiserId ? `Anunciante ${t.advertiserId}` : "Awin",
+          valor: Number(t.saleAmount?.amount) || 0,
+          comissao: Number(t.commissionAmount?.amount) || 0,
+          status: t.commissionStatus || "",
+          comprado_em: new Date(t.transactionDate).toISOString(),
+        });
+      }
+    });
     return { ok: true, vendas: lista.length };
   } catch (e) {
     return { ok: false, vendas: 0, erro: e instanceof Error ? e.message : "Falha ao falar com a Awin." };
@@ -219,23 +221,25 @@ async function sincronizarShopee(subidsConhecidos: Set<string>): Promise<Resulta
     );
     if (!r.ok) return { ok: false, vendas: total, erro: `Relatório da Shopee: ${r.erro}` };
     const { nodes, pageInfo } = r.data.conversionReport;
-    for (const n of nodes) {
-      // utmContent traz os sub-IDs juntos (ex.: "pegaoferta-igappkorely---"): fica o que for de um canal
-      const partes = String(n.utmContent || "").split(/[-,|]/).map(limparSubId).filter(Boolean);
-      const subid = partes.find((p) => subidsConhecidos.has(p)) || partes.find((p) => p !== "pegaoferta") || "";
-      const itens = (n.orders || []).flatMap((o) => o.items || []);
-      gravarVenda({
-        id: `shopee:${n.conversionId}`,
-        loja: "shopee",
-        subid,
-        produto: itens[0]?.itemName || "Pedido Shopee",
-        valor: itens.reduce((t, i) => t + (Number(i.itemPrice) || 0) * (Number(i.qty) || 1), 0),
-        comissao: Number(n.totalCommission) || 0,
-        status: n.orders?.[0]?.orderStatus || "",
-        comprado_em: new Date((Number(n.purchaseTime) || fim) * 1000).toISOString(),
-      });
-      total++;
-    }
+    withTransaction(db(), () => {
+      for (const n of nodes) {
+        // utmContent traz os sub-IDs juntos (ex.: "pegaoferta-igappkorely---"): fica o que for de um canal
+        const partes = String(n.utmContent || "").split(/[-,|]/).map(limparSubId).filter(Boolean);
+        const subid = partes.find((p) => subidsConhecidos.has(p)) || partes.find((p) => p !== "pegaoferta") || "";
+        const itens = (n.orders || []).flatMap((o) => o.items || []);
+        gravarVenda({
+          id: `shopee:${n.conversionId}`,
+          loja: "shopee",
+          subid,
+          produto: itens[0]?.itemName || "Pedido Shopee",
+          valor: itens.reduce((t, i) => t + (Number(i.itemPrice) || 0) * (Number(i.qty) || 1), 0),
+          comissao: Number(n.totalCommission) || 0,
+          status: n.orders?.[0]?.orderStatus || "",
+          comprado_em: new Date((Number(n.purchaseTime) || fim) * 1000).toISOString(),
+        });
+        total++;
+      }
+    });
     if (!pageInfo?.hasNextPage || !pageInfo.scrollId) break;
     scroll = pageInfo.scrollId;
   }

@@ -1,5 +1,5 @@
 import { sqlAguardandoPrecoDaLoja } from "./enriquecer-preco";
-import { gerarId, getConfigOperacao, expirarOfertasAntigas } from "./db";
+import { gerarId, getConfigOperacao, expirarOfertasAntigas, withTransaction } from "./db";
 import { getDbV4, salvarConfigAutomacao } from "./db-v4";
 import { FONTES_GERAIS, NICHOS, NICHOS_POR_ID, classificarNichos, lerListaNichos } from "./nichos";
 import { PREFIXO_TELEGRAM, dentroDaJanela, dispararOfertaEmGrupos, inicioDoDiaISO } from "./disparador";
@@ -349,41 +349,45 @@ export function atualizarGrupo(
         ? Array.from(new Set(parcial.espelhos.map(String))).filter((j) => j && j !== jid && grupoPorJid(j))
         : atual.espelhos,
   };
-  db.prepare(
-    `UPDATE grupos_auto SET nome = ?, instancia = ?, nichos = ?, modo = ?, desconto_min = ?, por_ciclo = ?,
-       intervalo_envio_min = ?, lojas = ?, preco_min = ?, preco_max = ?, ativo = ?, espelhos = ? WHERE jid = ?`
-  ).run(
-    novo.nome,
-    novo.instancia,
-    novo.nichos.join(","),
-    novo.modo,
-    novo.desconto_min,
-    novo.por_ciclo,
-    novo.intervalo_envio_min,
-    novo.lojas.join(","),
-    novo.preco_min,
-    novo.preco_max,
-    Number(novo.ativo),
-    novo.espelhos.join(","),
-    jid
-  );
-  if (parcial.nichos !== undefined) ligarFontesDosNichos(novo.nichos);
-  // Mudou o filtro: a esteira do grupo e refeita na hora (o que voce mexeu na mao fica)
-  const mudouFiltro = ["nichos", "desconto_min", "lojas", "preco_min", "preco_max"].some(
-    (k) => (parcial as Record<string, unknown>)[k] !== undefined
-  );
-  if (mudouFiltro) {
-    db.prepare("DELETE FROM grupo_esteira WHERE jid = ? AND status IN ('fila', 'descartada') AND manual = 0").run(jid);
-  }
-  if (novo.modo === "auto") salvarConfigAutomacao({ ativo: true, coletar_rss: true });
-  triarGrupo(jid);
+  withTransaction(db, () => {
+    db.prepare(
+      `UPDATE grupos_auto SET nome = ?, instancia = ?, nichos = ?, modo = ?, desconto_min = ?, por_ciclo = ?,
+         intervalo_envio_min = ?, lojas = ?, preco_min = ?, preco_max = ?, ativo = ?, espelhos = ? WHERE jid = ?`
+    ).run(
+      novo.nome,
+      novo.instancia,
+      novo.nichos.join(","),
+      novo.modo,
+      novo.desconto_min,
+      novo.por_ciclo,
+      novo.intervalo_envio_min,
+      novo.lojas.join(","),
+      novo.preco_min,
+      novo.preco_max,
+      Number(novo.ativo),
+      novo.espelhos.join(","),
+      jid
+    );
+    if (parcial.nichos !== undefined) ligarFontesDosNichos(novo.nichos);
+    // Mudou o filtro: a esteira do grupo e refeita na hora (o que voce mexeu na mao fica)
+    const mudouFiltro = ["nichos", "desconto_min", "lojas", "preco_min", "preco_max"].some(
+      (k) => (parcial as Record<string, unknown>)[k] !== undefined
+    );
+    if (mudouFiltro) {
+      db.prepare("DELETE FROM grupo_esteira WHERE jid = ? AND status IN ('fila', 'descartada') AND manual = 0").run(jid);
+    }
+    if (novo.modo === "auto") salvarConfigAutomacao({ ativo: true, coletar_rss: true });
+    triarGrupo(jid);
+  });
   return grupoPorJid(jid);
 }
 
 export function removerGrupo(jid: string) {
   const db = getDbGrupos();
-  db.prepare("DELETE FROM grupos_auto WHERE jid = ?").run(jid);
-  db.prepare("DELETE FROM grupo_esteira WHERE jid = ?").run(jid);
+  withTransaction(db, () => {
+    db.prepare("DELETE FROM grupos_auto WHERE jid = ?").run(jid);
+    db.prepare("DELETE FROM grupo_esteira WHERE jid = ?").run(jid);
+  });
 }
 
 /** Escolheu o nicho, as fontes dele ja passam a garimpar. */
@@ -427,12 +431,15 @@ export function classificarOfertasPendentes(): number {
        WHERE o.nichos IS NULL LIMIT 2000`
     )
     .all() as Array<{ id: string; titulo: string; nicho_fonte: string }>;
+  if (!pendentes.length) return 0;
   const upd = db.prepare("UPDATE ofertas SET nichos = ? WHERE id = ?");
-  for (const p of pendentes) {
-    const nichos = new Set(classificarNichos(p.titulo));
-    if (p.nicho_fonte) nichos.add(p.nicho_fonte);
-    upd.run(Array.from(nichos).join(","), p.id);
-  }
+  withTransaction(db, () => {
+    for (const p of pendentes) {
+      const nichos = new Set(classificarNichos(p.titulo));
+      if (p.nicho_fonte) nichos.add(p.nicho_fonte);
+      upd.run(Array.from(nichos).join(","), p.id);
+    }
+  });
   return pendentes.length;
 }
 
@@ -544,21 +551,24 @@ export function triarGrupo(jid: string): { fila: number; descartadas: number } {
   const desdeRepetir = regras?.nao_repetir_dias ? new Date(Date.now() - regras.nao_repetir_dias * 86_400_000).toISOString() : "";
   let fila = 0;
   let descartadas = 0;
-  for (const o of novas) {
-    if (jaEnviada.get(o.id, jid)) {
-      ins.run(jid, o.id, "enviada", "", agora, agora);
-      continue;
+  if (!novas.length) return { fila, descartadas };
+  withTransaction(db, () => {
+    for (const o of novas) {
+      if (jaEnviada.get(o.id, jid)) {
+        ins.run(jid, o.id, "enviada", "", agora, agora);
+        continue;
+      }
+      // Fork (09/12/2026): oferta que chegou ha mais de 3h nem entra (ex.: o que a fonte postou
+      // enquanto o bot estava desligado); o preco provavelmente ja mudou
+      let motivo = ofertaVencida(o.criado_em) ? MOTIVO_VENCIDA : motivoDescarte(g, o, regras);
+      if (!motivo && desdeRepetir && repetido.get(jid, desdeRepetir, o.titulo, o.id)) {
+        motivo = `Já saiu neste canal nos últimos ${regras!.nao_repetir_dias} dias`;
+      }
+      ins.run(jid, o.id, motivo ? "descartada" : "fila", motivo || "", agora, agora);
+      if (motivo) descartadas++;
+      else fila++;
     }
-    // Fork (09/12/2026): oferta que chegou ha mais de 3h nem entra (ex.: o que a fonte postou
-    // enquanto o bot estava desligado); o preco provavelmente ja mudou
-    let motivo = ofertaVencida(o.criado_em) ? MOTIVO_VENCIDA : motivoDescarte(g, o, regras);
-    if (!motivo && desdeRepetir && repetido.get(jid, desdeRepetir, o.titulo, o.id)) {
-      motivo = `Já saiu neste canal nos últimos ${regras!.nao_repetir_dias} dias`;
-    }
-    ins.run(jid, o.id, motivo ? "descartada" : "fila", motivo || "", agora, agora);
-    if (motivo) descartadas++;
-    else fila++;
-  }
+  });
   return { fila, descartadas };
 }
 
