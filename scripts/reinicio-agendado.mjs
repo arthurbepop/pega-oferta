@@ -363,23 +363,42 @@ async function pararServicosGraciosamente(timeoutGraciosoMs, log) {
   throw new Error("Portas :3000 ou :4320 permaneceram ocupadas mesmo apos fallback de parada.");
 }
 
-function subirServicosDetached(raiz, caminhoLogRuntime, log) {
+export function montarEnvComNode(envBase = process.env, nodeDir = path.dirname(process.execPath)) {
+  const envAtual = { ...envBase };
+  const pathKey = Object.keys(envAtual).find((k) => k.toLowerCase() === "path") || "Path";
+  const pathAtual = String(envAtual[pathKey] || "");
+  const partes = pathAtual.split(path.delimiter).map((p) => p.trim().toLowerCase());
+  envAtual[pathKey] = partes.includes(nodeDir.toLowerCase())
+    ? pathAtual
+    : pathAtual
+      ? `${nodeDir}${path.delimiter}${pathAtual}`
+      : nodeDir;
+  return envAtual;
+}
+
+export async function subirServicosDetached(raiz, caminhoLogRuntime, log, comando = "npm run tudo") {
   fs.mkdirSync(path.dirname(caminhoLogRuntime), { recursive: true });
   const fd = fs.openSync(caminhoLogRuntime, "a");
   try {
-    const nodeDir = path.dirname(process.execPath);
-    const envAtual = { ...process.env };
-    envAtual.PATH = `${nodeDir}${path.delimiter}${envAtual.PATH || ""}`;
+    const envAtual = montarEnvComNode(process.env, path.dirname(process.execPath));
+    const comspec = process.env.ComSpec || "C:\\Windows\\system32\\cmd.exe";
     // Mesmo comando usado hoje no reiniciar-bot.cmd: `npm run tudo`
-    const child = spawn("cmd.exe", ["/d", "/s", "/c", "npm run tudo"], {
+    const child = spawn(comspec, ["/d", "/s", "/c", comando], {
       cwd: raiz,
       env: envAtual,
       detached: true,
       stdio: ["ignore", fd, fd],
       windowsHide: true,
     });
+    await new Promise((resolve, reject) => {
+      child.once("error", reject);
+      child.once("spawn", () => resolve(undefined));
+    });
+    if (!child.pid) {
+      throw new Error(`Falha ao iniciar '${comando}': PID indefinido.`);
+    }
     child.unref();
-    log(`[subida] Iniciado 'npm run tudo' em segundo plano (PID=${child.pid}, log=${path.basename(caminhoLogRuntime)}).`);
+    log(`[subida] Iniciado '${comando}' em segundo plano (PID=${child.pid}, log=${path.basename(caminhoLogRuntime)}).`);
     return child.pid;
   } finally {
     fs.closeSync(fd);
@@ -596,7 +615,7 @@ async function main() {
       servicosTocados = true;
       await pararServicosGraciosamente(opts.timeoutGraciosoMs, log);
       caminhoLogRuntime = path.join(backupsDir, `bot-runtime-${carimbo}.log`);
-      subirServicosDetached(raiz, caminhoLogRuntime, log);
+      await subirServicosDetached(raiz, caminhoLogRuntime, log);
     }
 
     // ---------- ETAPA 4: VALIDACAO ----------
@@ -666,7 +685,7 @@ async function main() {
         log(`[rollback] Git checkout concluido: HEAD=${headRollback}`);
 
         const logRollback = path.join(backupsDir, `bot-rollback-${carimbo}.log`);
-        subirServicosDetached(raiz, logRollback, log);
+        await subirServicosDetached(raiz, logRollback, log);
 
         const limiteRetorno = Date.now() + opts.timeoutBootMs;
         while (Date.now() < limiteRetorno) {

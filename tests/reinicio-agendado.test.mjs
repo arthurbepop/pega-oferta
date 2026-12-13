@@ -9,8 +9,10 @@ import {
   criarSanitizador,
   detectarErrosCriticosNoLog,
   inspecionarSqlite,
+  montarEnvComNode,
   parseArgs,
   restaurarBancoDeBackup,
+  subirServicosDetached,
 } from "../scripts/reinicio-agendado.mjs";
 
 test("reinicio-agendado: sanitizador remove segredos literais, tokens Telegram, Bearer e po_live_", () => {
@@ -104,4 +106,41 @@ test("reinicio-agendado: parseArgs respeita padroes de seguranca e flags CLI", (
   assert.equal(custom.dryRun, true);
   assert.equal(custom.esperadoCommit, "abc1234");
   assert.equal(custom.timeoutGraciosoMs, 15000);
+});
+
+test("reinicio-agendado: montarEnvComNode preserva chave Path do Windows sem duplicar PATH e mantem system32", () => {
+  const baseWin = { Path: "C:\\Windows\\system32;C:\\Windows", SystemRoot: "C:\\Windows" };
+  const env1 = montarEnvComNode(baseWin, "C:\\Program Files\\nodejs");
+  const chavesPath = Object.keys(env1).filter((k) => k.toLowerCase() === "path");
+  assert.deepEqual(chavesPath, ["Path"], "nao deve criar chave PATH duplicada quando Path ja existe");
+  assert.ok(env1.Path.includes("C:\\Windows\\system32"), "deve preservar C:\\Windows\\system32");
+  assert.ok(env1.Path.startsWith("C:\\Program Files\\nodejs" + path.delimiter), "deve incluir pasta do node");
+
+  // Nao duplica se nodeDir ja estiver presente (case-insensitive)
+  const env2 = montarEnvComNode({ Path: "c:\\program files\\nodejs;C:\\Windows\\system32" }, "C:\\Program Files\\nodejs");
+  assert.equal(env2.Path, "c:\\program files\\nodejs;C:\\Windows\\system32");
+
+  // Em ambiente com PATH maiusculo (Linux/CI), mantem PATH
+  const envUnix = montarEnvComNode({ PATH: "/usr/bin:/bin" }, "/usr/local/bin");
+  assert.deepEqual(Object.keys(envUnix).filter((k) => k.toLowerCase() === "path"), ["PATH"]);
+  assert.ok(envUnix.PATH.includes("/usr/bin"));
+});
+
+test("reinicio-agendado: subirServicosDetached aguarda evento spawn, retorna PID valido e grava log", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pega-spawn-test-"));
+  const logArq = path.join(tmp, "out.log");
+  const logs = [];
+  try {
+    const pid = await subirServicosDetached(tmp, logArq, (m) => logs.push(m), "echo spawn-ok-teste");
+    assert.ok(Number.isInteger(pid) && pid > 0, "deve retornar PID inteiro valido");
+    assert.ok(logs.some((l) => l.includes(`PID=${pid}`)));
+    // Aguarda breve escrita do echo
+    for (let i = 0; i < 20; i++) {
+      if (fs.existsSync(logArq) && fs.readFileSync(logArq, "utf8").includes("spawn-ok-teste")) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.match(fs.readFileSync(logArq, "utf8"), /spawn-ok-teste/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
