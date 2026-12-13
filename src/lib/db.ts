@@ -118,11 +118,23 @@ const DEFAULT_CONFIG: ConfigOperacao = {
   awin_api_token: "",
 };
 
-let dbInstance: DatabaseSync | null = null;
+const globalDb = globalThis as typeof globalThis & {
+  __pegaDb?: DatabaseSync;
+  __pegaDbPath?: string;
+};
+
+function aplicarPermissoesArquivoBanco(dbPath: string) {
+  if (process.platform === "win32") return;
+  for (const f of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
+    try {
+      if (fs.existsSync(f)) fs.chmodSync(f, 0o600);
+    } catch {
+      /* sem permissao para mudar: segue */
+    }
+  }
+}
 
 export function getDb(): DatabaseSync {
-  if (dbInstance) return dbInstance;
-
   // Mesma pasta que o segredo interno e o servico do WhatsApp usam (systemd/pm2 rodam com outro cwd)
   const dadosDir = process.env.PEGA_DADOS_DIR?.trim() || path.join(process.cwd(), "dados");
   if (!fs.existsSync(dadosDir)) {
@@ -130,17 +142,21 @@ export function getDb(): DatabaseSync {
   }
 
   const dbPath = path.join(dadosDir, "pega-oferta.db");
-  const db = new DatabaseSync(dbPath);
-  // O banco guarda o segredo do login e as chaves das lojas: so o dono do sistema le
-  for (const f of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
-    try {
-      if (process.platform !== "win32" && fs.existsSync(f)) fs.chmodSync(f, 0o600);
-    } catch {
-      /* sem permissao para mudar: segue */
-    }
+  if (globalDb.__pegaDb && globalDb.__pegaDbPath === dbPath) {
+    return globalDb.__pegaDb;
   }
+
+  const db = new DatabaseSync(dbPath);
+  // 1) busy_timeout vem ANTES de qualquer outro PRAGMA/DDL para evitar SQLITE_BUSY imediato em concorrencia.
+  db.exec("PRAGMA busy_timeout = 5000;");
   db.exec("PRAGMA journal_mode = WAL;");
+  // 2) synchronous=NORMAL e o padrao recomendado pelo SQLite em WAL: seguro contra crash do processo
+  //    e mantem o banco integro; o unico trade-off de durabilidade e a possivel perda dos ultimos
+  //    commits ainda nao checkpointados em caso de queda subita de energia ou kernel panic do SO.
+  db.exec("PRAGMA synchronous = NORMAL;");
   db.exec("PRAGMA foreign_keys = ON;");
+  db.exec("PRAGMA temp_store = MEMORY;");
+  db.exec("PRAGMA cache_size = -16000;");
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS marcas (
@@ -234,7 +250,10 @@ export function getDb(): DatabaseSync {
 
   seedInitialData(db);
   limparDemosEDuplicadas(db);
-  dbInstance = db;
+  // Aplica permissoes 0600 apos WAL/DDL para cobrir tambem -wal e -shm em Linux/macOS
+  aplicarPermissoesArquivoBanco(dbPath);
+  globalDb.__pegaDb = db;
+  globalDb.__pegaDbPath = dbPath;
   return db;
 }
 
