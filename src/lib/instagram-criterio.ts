@@ -36,7 +36,14 @@ export function validarRegrasInstagram(bruto: unknown): RegrasInstagram {
  * Limite do dia de um canal das redes. Com o story ligado, o Instagram segue o limite geral (como
  * o X). Sem story, so sai feed, entao vale o limite do feed.
  */
+/**
+ * Threads: teto proprio de ofertas por dia. Em 13/12/2026 o Threads removeu 6 posts em 24h por
+ * "acoes em volume elevado" (spam) com ~24 ofertas por dia, cada uma com resposta de link.
+ */
+export const LIMITE_THREADS_DIA = 6;
+
 export function limiteDoDiaDaRede(instancia: string, limiteGeral: number, ig: RegrasInstagram): number {
+  if (instancia === "threads") return limiteGeral > 0 ? Math.min(limiteGeral, LIMITE_THREADS_DIA) : LIMITE_THREADS_DIA;
   if (instancia !== "instagram" || ig.story) return limiteGeral;
   return limiteGeral > 0 ? Math.min(limiteGeral, ig.limite_dia) : ig.limite_dia;
 }

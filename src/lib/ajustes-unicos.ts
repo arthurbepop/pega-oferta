@@ -146,6 +146,14 @@ const AJUSTES: Array<{ chave: string; aplicar: () => void }> = [
       }
     },
   },
+  {
+    // 13/12/2026: o Threads removeu posts por spam (volume alto). Ofertas no Threads com
+    // espaco de 2h30 entre elas (o teto de 6 por dia fica em lib/instagram-criterio)
+    chave: "threads_150min_2026_12_13",
+    aplicar: () => {
+      getDb().prepare("UPDATE grupos_auto SET intervalo_envio_min = 150 WHERE instancia = 'threads' AND intervalo_envio_min < 150").run();
+    },
+  },
 ];
 
 export function aplicarAjustesUnicos(): string[] {

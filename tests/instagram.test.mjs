@@ -15,6 +15,9 @@ test("instagram: com story, segue o limite geral como o X", () => {
   const ig = { ...INSTAGRAM_PADRAO };
   assert.equal(limiteDoDiaDaRede("instagram", 30, ig), 30);
   assert.equal(limiteDoDiaDaRede("twitter", 30, ig), 30, "as outras redes nao mudam");
+  assert.equal(limiteDoDiaDaRede("threads", 30, ig), 6, "threads tem teto proprio (spam)");
+  assert.equal(limiteDoDiaDaRede("threads", 0, ig), 6);
+  assert.equal(limiteDoDiaDaRede("threads", 4, ig), 4);
   const semStory = { ...ig, story: false };
   assert.equal(limiteDoDiaDaRede("instagram", 30, semStory), 4, "sem story, so o feed: vale o limite do feed");
   assert.equal(limiteDoDiaDaRede("instagram", 0, semStory), 4);
