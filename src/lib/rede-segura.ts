@@ -456,10 +456,45 @@ export async function lerBufferComLimite(msg: Pick<Response, "headers" | "body">
   return Buffer.concat(chunks, total);
 }
 
-/** Le texto UTF-8 em streaming com teto rigido de bytes. */
+/** Le texto UTF-8 em streaming com teto rigido de bytes (lanca PayloadMuitoGrande ao exceder). */
 export async function lerTextoComLimite(msg: Pick<Response, "headers" | "body">, maxBytes: number): Promise<string> {
   const buf = await lerBufferComLimite(msg, maxBytes);
   return buf.toString("utf8");
+}
+
+/**
+ * Le HTML/texto em streaming ate `maxBytes`, retornando o conteudo truncado e cancelando o restante
+ * sem lancar erro (evita rejeitar paginas de produto pesadas da Amazon/ML que passam de 2 MB).
+ */
+export async function lerTextoTruncadoComLimite(msg: Pick<Response, "headers" | "body">, maxBytes: number): Promise<string> {
+  if (!msg.body || maxBytes <= 0) {
+    await msg.body?.cancel().catch(() => {});
+    return "";
+  }
+  const reader = msg.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      if (total + value.byteLength >= maxBytes) {
+        const restante = maxBytes - total;
+        if (restante > 0) {
+          chunks.push(value.subarray(0, restante));
+          total += restante;
+        }
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return new TextDecoder("utf-8", { fatal: false }).decode(Buffer.concat(chunks, total));
 }
 
 /** Le JSON de um Request Next.js em streaming com teto rigido de bytes (padrao 2 MB). */

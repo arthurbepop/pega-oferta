@@ -20,7 +20,7 @@ import {
 import { extrairCupom, extrairPrecos, limparTituloOferta, parsearTextoOferta } from "./parser";
 import { extrairMetadadosUrl, registrarCupomAutomatico } from "./scraper-og";
 import { registrarPrecoHistorico } from "./db-v3";
-import { fetchSeguro, lerTextoComLimite } from "./rede-segura";
+import { fetchSeguro, lerTextoTruncadoComLimite } from "./rede-segura";
 import { ConjuntoLimitado } from "./cache-limitado";
 import { finalizarLinkAfiliado } from "./shopee-api";
 import { ehFonteDeTerceiro, fontesTerceirosLiberadas } from "./termos";
@@ -242,7 +242,7 @@ async function destinoDaOfertaPromobit(offerId: number): Promise<string | null |
         await res.body?.cancel().catch(() => {});
         return null;
       }
-      const html = await lerTextoComLimite(res, 1024 * 1024);
+      const html = await lerTextoTruncadoComLimite(res, 1024 * 1024);
       const destino =
         html.match(/\bl\s*=\s*'(https?:\/\/[^']+)'/)?.[1] ||
         html.match(/<a href="(https?:\/\/[^"]+)"[^>]*>\s*clique aqui/i)?.[1] ||
@@ -317,7 +317,7 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
       return res;
     }
 
-    const html = await lerTextoComLimite(response, 4 * 1024 * 1024);
+    const html = await lerTextoTruncadoComLimite(response, 4 * 1024 * 1024);
     const match = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
     if (!match?.[1]) {
       res.erro = "Estrutura de dados do Promobit nao encontrada.";
@@ -598,7 +598,7 @@ async function coletarPechinchou(fonte: Fonte, marca: Marca): Promise<ResultadoC
       return res;
     }
 
-    const html = await lerTextoComLimite(response, 4 * 1024 * 1024);
+    const html = await lerTextoTruncadoComLimite(response, 4 * 1024 * 1024);
     const match = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
     if (!match?.[1]) {
       res.erro = "Estrutura de dados do Pechinchou nao encontrada.";
@@ -732,10 +732,11 @@ async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string)
       headers: { "User-Agent": "Mozilla/5.0 (compatible; pega-oferta)", Accept: "text/html" },
     });
     if (!resposta.ok) {
+      await resposta.body?.cancel().catch(() => {});
       res.erro = `HTTP ${resposta.status} ao ler o canal do Telegram.`;
       return res;
     }
-    const posts = lerPostsDaPrevia(await resposta.text());
+    const posts = lerPostsDaPrevia(await lerTextoTruncadoComLimite(resposta, 4 * 1024 * 1024));
     if (posts.length === 0) {
       res.erro = "Canal sem prévia pública. Use o link de um canal público (t.me/nome); grupo e canal privado não funcionam.";
       return res;
@@ -958,7 +959,7 @@ export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
       return res;
     }
 
-    const xml = await lerTextoComLimite(response, 4 * 1024 * 1024);
+    const xml = await lerTextoTruncadoComLimite(response, 4 * 1024 * 1024);
     const itens = xml.match(/<(?:item|entry)[\s\S]*?<\/(?:item|entry)>/gi) || [];
     const limiteItens = itens.slice(0, 15);
     res.lidas = limiteItens.length;

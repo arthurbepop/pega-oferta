@@ -51,6 +51,44 @@ test("AUD-09: lerBufferComLimite e lerTextoComLimite abortam stream acima do tet
   assert.equal(await redeSegura.lerTextoComLimite(okRes, 1024), "oferta valida R$ 99");
 });
 
+test("AUD-09: lerTextoTruncadoComLimite le pagina HTML de 5 MB ate o limite, corta sem erro e cancela o restante", async () => {
+  assert.equal(
+    typeof redeSegura.lerTextoTruncadoComLimite,
+    "function",
+    "rede-segura.ts deve expor lerTextoTruncadoComLimite para HTML"
+  );
+
+  const TOTAL_5MB = 5 * 1024 * 1024;
+  const CHUNK_SIZE = 256 * 1024;
+  const LIMITE_2MB = 2 * 1024 * 1024;
+
+  // 1. HTML de 5 MB com Content-Length declarado: NAO deve lancar PayloadMuitoGrande
+  let enviados1 = 0;
+  let cancelado1 = false;
+  const html5mb = new ReadableStream({
+    pull(controller) {
+      if (enviados1 >= TOTAL_5MB) {
+        controller.close();
+        return;
+      }
+      const bloco = new Uint8Array(CHUNK_SIZE).fill(enviados1 === 0 ? 60 /* '<' */ : 97 /* 'a' */);
+      enviados1 += bloco.byteLength;
+      controller.enqueue(bloco);
+    },
+    cancel() {
+      cancelado1 = true;
+    },
+  });
+  const res5mb = new Response(html5mb, {
+    headers: { "Content-Type": "text/html; charset=utf-8", "Content-Length": String(TOTAL_5MB) },
+  });
+  const truncado = await redeSegura.lerTextoTruncadoComLimite(res5mb, LIMITE_2MB);
+  assert.equal(Buffer.byteLength(truncado, "utf8"), LIMITE_2MB, "deve retornar exatamente 2 MB truncados");
+  assert.ok(truncado.startsWith("<"), "deve preservar o inicio do HTML");
+  assert.equal(cancelado1, true, "deve cancelar o restante do stream apos atingir o teto");
+  assert.ok(enviados1 < TOTAL_5MB, `nao deveria ler os 5 MB inteiros (leu ${enviados1} bytes)`);
+});
+
 test("AUD-09: lerJsonComLimite bloqueia JSON acima do limite e aceita JSON valido", async () => {
   const grande = new Request("http://127.0.0.1:3000/api/v1/ofertas", {
     method: "POST",
@@ -77,16 +115,16 @@ test("AUD-09: downloads no Next.js e lerJson no servico WhatsApp aplicam limites
   assert.doesNotMatch(storySrc, /await res\.arrayBuffer\(\)/, "arte-story.tsx nao deve usar res.arrayBuffer() sem limite");
 
   const scraperSrc = fs.readFileSync(path.join(process.cwd(), "src/lib/scraper-og.ts"), "utf8");
-  assert.match(scraperSrc, /lerTextoComLimite\(/, "scraper-og.ts deve usar lerTextoComLimite");
+  assert.match(scraperSrc, /lerTextoTruncadoComLimite\(/, "scraper-og.ts deve usar lerTextoTruncadoComLimite para HTML");
 
   const enriqSrc = fs.readFileSync(path.join(process.cwd(), "src/lib/enriquecer-preco.ts"), "utf8");
-  assert.match(enriqSrc, /lerTextoComLimite\(/, "enriquecer-preco.ts deve usar lerTextoComLimite");
+  assert.match(enriqSrc, /lerTextoTruncadoComLimite\(/, "enriquecer-preco.ts deve usar lerTextoTruncadoComLimite para HTML");
 
   const afiSrc = fs.readFileSync(path.join(process.cwd(), "src/lib/afiliado.ts"), "utf8");
-  assert.match(afiSrc, /lerTextoComLimite\(/, "afiliado.ts deve usar lerTextoComLimite");
+  assert.match(afiSrc, /lerTextoTruncadoComLimite\(/, "afiliado.ts deve usar lerTextoTruncadoComLimite para HTML");
 
   const coletorSrc = fs.readFileSync(path.join(process.cwd(), "src/lib/coletor.ts"), "utf8");
-  assert.match(coletorSrc, /lerTextoComLimite\(/, "coletor.ts deve usar lerTextoComLimite");
+  assert.match(coletorSrc, /lerTextoTruncadoComLimite\(/, "coletor.ts deve usar lerTextoTruncadoComLimite para HTML/XML");
 
   const mwSrc = fs.readFileSync(path.join(process.cwd(), "src/middleware.ts"), "utf8");
   assert.match(mwSrc, /413/, "middleware.ts deve rejeitar Content-Length excessivo com HTTP 413");

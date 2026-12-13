@@ -1,6 +1,6 @@
 import { encurtarLinkShopee } from "./link-shopee";
 import crypto from "node:crypto";
-import { EnderecoBloqueado, fetchSeguro, lerTextoComLimite } from "./rede-segura";
+import { EnderecoBloqueado, fetchSeguro, lerTextoTruncadoComLimite } from "./rede-segura";
 import type { Marca } from "./db";
 
 export type LojaDetectada =
@@ -202,7 +202,7 @@ async function abrir(url: string): Promise<{ status: number; local: string; html
       });
       let html = "";
       if (res.status < 300 && (res.headers.get("content-type") || "").includes("html")) {
-        html = (await lerTextoComLimite(res, 2 * 1024 * 1024)).slice(0, 1_500_000);
+        html = (await lerTextoTruncadoComLimite(res, 2 * 1024 * 1024)).slice(0, 1_500_000);
       } else {
         await res.body?.cancel().catch(() => {});
       }
