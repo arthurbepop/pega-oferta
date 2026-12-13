@@ -129,3 +129,41 @@ test("trilha pronta: as duas versoes (com e sem o 'de R$') viram quadros AAC-LC 
   }
   assert.throws(() => lerAdts(Buffer.from([1, 2, 3, 4, 5, 6, 7, 8])), /inválida/);
 });
+
+test("top 3: roteiro de 16s com os 3 lugares, legenda com a lista e trilha de 16s", async () => {
+  const { montarRoteiroTop3 } = await import("../src/lib/reel-roteiro.ts");
+  const { legendaTop3 } = await import("../src/lib/reel-texto.ts");
+  const { lerAdts } = await import("../src/lib/reel-video.ts");
+  const ofertas = [
+    { titulo: "Fone JBL Tune 520BT Bluetooth Sem Fio", loja: "amazon", preco: 189.9, preco_antigo: 349, desconto_pct: null, cupom: null },
+    { titulo: "Perfume Bad Boy Extreme EDP 50ml", loja: "mercadolivre", preco: 364.9, preco_antigo: 659, desconto_pct: null, cupom: null },
+    { titulo: "Mouse Gamer Logitech G203", loja: "shopee", preco: 99.9, preco_antigo: null, desconto_pct: 20, cupom: null },
+  ];
+  const r = montarRoteiroTop3(ofertas);
+  assert.equal(r.modelo, "top3");
+  assert.equal(r.segundos, 16);
+  assert.equal(r.itens.length, 3);
+  assert.equal(r.itens[0].pct, 46);
+  assert.equal(r.itens[2].precoAntigo, null);
+  assert.ok(r.capaMs > 12_000 && r.capaMs < 16_000);
+  assert.throws(() => montarRoteiroTop3(ofertas.slice(0, 2)));
+  const l = legendaTop3(ofertas, 1);
+  assert.match(l.split("\n")[0], /top 3 promoções de hoje/);
+  assert.match(l, /1º fone jbl/);
+  assert.match(l, /3º mouse gamer/);
+  assert.doesNotMatch(l, /[—–]/);
+  const tags = l.match(/#\S+/g) || [];
+  assert.ok(tags.length >= 3 && tags.length <= 5);
+  const a = lerAdts(fs.readFileSync(new URL("../assets/reel/trilha-top3.aac", import.meta.url)));
+  const s = (a.quadros.length * 1024) / a.taxa;
+  assert.ok(s > 15.9 && s < 16.8, `duracao ${s}`);
+});
+
+test("modelo do dia: top 3 na quarta e no domingo so com 3 ofertas", async () => {
+  const { modeloDoReel, ofertasDoDiaParaReel } = await import("../src/lib/posts-especiais.ts");
+  assert.equal(modeloDoReel(3, 3), "top3");
+  assert.equal(modeloDoReel(0, 5), "top3");
+  assert.equal(modeloDoReel(3, 2), "adivinha");
+  assert.equal(modeloDoReel(1, 3), "adivinha");
+  assert.deepEqual(ofertasDoDiaParaReel([], 3), []);
+});

@@ -6,8 +6,8 @@
  */
 import { getConfigOperacao, getDb, type Conexao } from "./db";
 import { enviarParaConexao, fotoConfiavel, inicioDoDiaISO, PREFIXO_TELEGRAM, whatsComCodigo } from "./disparador";
-import { PREFIXO_BUFFER, publicarChamadaGrupo, publicarReel, publicarSequenciaX } from "./buffer";
-import { gerarReel } from "./reel-video";
+import { PREFIXO_BUFFER, publicarChamadaGrupo, publicarReel, publicarReelTop3, publicarSequenciaX } from "./buffer";
+import { gerarReel, gerarReelTop3 } from "./reel-video";
 import { cabecalhosWhatsapp } from "./segredo-interno";
 import { notaOferta, type DadosNota } from "./nota-oferta";
 import { contextoDaNota } from "./contexto-nota";
@@ -313,6 +313,14 @@ export function destinosDaChamada(): Destino[] {
  * com foto confiavel e que ainda nao virou Reels.
  */
 export function achadoDoDiaParaReel(usados: string[] = lerConfigPostsEspeciais().reels_usados) {
+  return ofertasDoDiaParaReel(usados, 1)[0] || null;
+}
+
+/**
+ * As melhores ofertas de hoje para Reels, por nota, sem repetir produto (titulo parecido conta como
+ * o mesmo) e sem as que ja viraram Reels.
+ */
+export function ofertasDoDiaParaReel(usados: string[] = lerConfigPostsEspeciais().reels_usados, quantas = 3) {
   const linhas = getDbGrupos()
     .prepare(
       `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.desconto_pct, o.cupom, o.imagem_url, o.nichos, o.hash_dedup, o.criado_em
@@ -321,15 +329,29 @@ export function achadoDoDiaParaReel(usados: string[] = lerConfigPostsEspeciais()
        GROUP BY o.id`
     )
     .all(inicioDoDiaISO()) as unknown as Array<DadosNota & { id: string; titulo: string; loja: string; preco: number; preco_antigo: number | null; desconto_pct: number | null; cupom: string | null; imagem_url: string; hash_dedup: string; criado_em: string }>;
-  const melhor = linhas
+  const ordenadas = linhas
     .filter((o) => !usados.includes(o.hash_dedup || o.id))
     .map((o) => ({ o, foto: fotoConfiavel(o), nota: notaOferta(o, contextoDaNota(o)).nota }))
     .filter((x) => x.foto)
-    .sort((a, b) => b.nota - a.nota)[0];
-  return melhor ? { ...melhor.o, imagem_url: melhor.foto } : null;
+    .sort((a, b) => b.nota - a.nota);
+  const vistos = new Set<string>();
+  const saida: Array<(typeof linhas)[number] & { imagem_url: string }> = [];
+  for (const x of ordenadas) {
+    const chave = x.o.titulo.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(/\s+/).slice(0, 4).join(" ");
+    if (vistos.has(chave)) continue;
+    vistos.add(chave);
+    saida.push({ ...x.o, imagem_url: x.foto as string });
+    if (saida.length >= quantas) break;
+  }
+  return saida;
 }
 
-export const VERSAO_AMOSTRA_REEL = "motion-v7";
+/** Modelo do Reels do dia: "top 3" na quarta e no domingo (se houver 3 ofertas), senao o "adivinha". */
+export function modeloDoReel(semana: number, ofertasDisponiveis: number): "top3" | "adivinha" {
+  return (semana === 3 || semana === 0) && ofertasDisponiveis >= 3 ? "top3" : "adivinha";
+}
+
+export const VERSAO_AMOSTRA_REEL = "motion-v8-top3";
 
 /** Gera um Reels com o achado de hoje em dados/backups/reel-amostra.mp4 (nao posta nada). */
 async function gerarAmostraReel(): Promise<string> {
@@ -346,8 +368,21 @@ async function gerarAmostraReel(): Promise<string> {
     const r = await gerarReel(achado, relogioNoFuso().diaDoAno);
     fs.mkdirSync(pasta, { recursive: true });
     fs.writeFileSync(path.join(pasta, "reel-amostra.mp4"), r.mp4);
-    marcar({ ok: true, audio: r.audio, bytes: r.mp4.length, ms: Date.now() - inicio, titulo: achado.titulo });
-    return `ok (${r.audio})`;
+    // o top 3 tambem, quando ja tem 3 ofertas hoje
+    const tres = ofertasDoDiaParaReel([], 3);
+    let top3 = "sem 3 ofertas";
+    if (tres.length === 3) {
+      const i3 = Date.now();
+      try {
+        const t = await gerarReelTop3(tres);
+        fs.writeFileSync(path.join(pasta, "reel-amostra-top3.mp4"), t.mp4);
+        top3 = `ok (${t.audio}, ${t.mp4.length} bytes, ${Date.now() - i3} ms)`;
+      } catch (e) {
+        top3 = `erro: ${e instanceof Error ? e.message : String(e)}`;
+      }
+    }
+    marcar({ ok: true, audio: r.audio, bytes: r.mp4.length, ms: Date.now() - inicio, titulo: achado.titulo, top3 });
+    return `ok (${r.audio}); top3 ${top3}`;
   } catch (e) {
     const erro = e instanceof Error ? e.message : String(e);
     marcar({ ok: false, erro, ms: Date.now() - inicio, titulo: achado.titulo });
@@ -493,24 +528,27 @@ export async function tickPostsEspeciais(): Promise<string[]> {
     if (cfg.reels_ligado) {
       const desde = minuto - minutoDe(cfg.reels_hora);
       if (desde >= 0 && desde <= TOLERANCIA_MIN) {
-        const { diaDoAno } = agoraNoFuso();
+        const { diaDoAno, semana } = agoraNoFuso();
         for (const d of destinosDaChamada().filter((x) => x.instancia === "instagram")) {
           const chave = `reels:${cfg.reels_hora}:${d.jid}`;
           if (lerConfigPostsEspeciais().feitos[chave] === dia) continue;
-          const achado = achadoDoDiaParaReel();
-          if (!achado) {
+          const ofertas = ofertasDoDiaParaReel();
+          if (!ofertas.length) {
             marcarFeito(chave, dia);
             notas.push(`reels ${d.nome}: pulado (nenhuma oferta com foto hoje)`);
             continue;
           }
-          const r = await publicarReel(d.jid.slice(PREFIXO_BUFFER.length), achado, diaDoAno);
+          const modelo = modeloDoReel(semana, ofertas.length);
+          const usadas = modelo === "top3" ? ofertas : ofertas.slice(0, 1);
+          const canal = d.jid.slice(PREFIXO_BUFFER.length);
+          const r = modelo === "top3" ? await publicarReelTop3(canal, usadas, diaDoAno) : await publicarReel(canal, usadas[0], diaDoAno);
           if (r.ok) {
             const atual = lerConfigPostsEspeciais();
-            gravar({ ...atual, reels_usados: [achado.hash_dedup || achado.id, ...atual.reels_usados].slice(0, 30) });
+            gravar({ ...atual, reels_usados: [...usadas.map((o) => o.hash_dedup || o.id), ...atual.reels_usados].slice(0, 30) });
           }
           const semCota = !r.ok && /sem cota/.test(r.detalhe);
           if (r.ok || semCota || desistir(chave, dia)) marcarFeito(chave, dia);
-          notas.push(`reels ${d.nome}: ${r.ok ? "ok" : r.detalhe}`);
+          notas.push(`reels ${d.nome} (${modelo}): ${r.ok ? "ok" : r.detalhe}`);
         }
       }
     }

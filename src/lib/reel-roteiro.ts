@@ -138,3 +138,43 @@ export function montarRoteiro(o: OfertaRoteiro, semente: number): RoteiroReel {
     capaMs: 6_900,
   };
 }
+
+// ---------- modelo "top 3 do dia" ----------
+
+export interface ItemTop3 {
+  titulo: string;
+  loja: string;
+  preco: number;
+  precoAntigo: number | null;
+  pct: number;
+}
+
+export interface RoteiroTop3 {
+  modelo: "top3";
+  segundos: number;
+  bpm: number;
+  /** Do 1o ao 3o lugar. */
+  itens: ItemTop3[];
+  capaMs: number;
+}
+
+export const SEGUNDOS_TOP3 = 16;
+
+/** As 3 ofertas ja vem ordenadas pela nota (1o lugar primeiro). */
+export function montarRoteiroTop3(ofertas: OfertaRoteiro[]): RoteiroTop3 {
+  if (ofertas.length < 3) throw new Error("Top 3 precisa de 3 ofertas.");
+  return {
+    modelo: "top3",
+    segundos: SEGUNDOS_TOP3,
+    bpm: BPM,
+    itens: ofertas.slice(0, 3).map((o) => ({
+      titulo: nomeCurto(o.titulo),
+      loja: nomeLoja(o.loja),
+      preco: o.preco,
+      precoAntigo: o.preco_antigo && o.preco_antigo > o.preco ? o.preco_antigo : null,
+      pct: descontoReal(o),
+    })),
+    // capa: o resumo com os 3 produtos e precos (salvavel)
+    capaMs: 13_600,
+  };
+}

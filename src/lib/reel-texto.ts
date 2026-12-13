@@ -69,3 +69,27 @@ export function legendaReel(o: OfertaReel, semente: number): string {
     .replace(/—/g, ",")
     .slice(0, 2200);
 }
+
+/** Legenda do Reels "top 3 do dia" (ofertas do 1o ao 3o lugar). */
+export function legendaTop3(ofertas: OfertaReel[], semente: number): string {
+  const linha = (o: OfertaReel, i: number) => {
+    const antigo = o.preco_antigo && o.preco_antigo > o.preco ? o.preco_antigo : null;
+    const pct = antigo ? Math.round((1 - o.preco / antigo) * 100) : o.desconto_pct || 0;
+    const loja = LOJAS[o.loja] || o.loja;
+    return `${i + 1}º ${tituloCurto(o.titulo, 70)}${loja ? ` (${loja})` : ""}: ${reais(o.preco)}${pct > 0 ? `, ${pct}% off` : ""}`;
+  };
+  const lojas = [...new Set(ofertas.map((o) => hashtagDaLoja(o.loja)).filter(Boolean))].slice(0, 2);
+  const linhas = [
+    "top 3 promoções de hoje: os achadinhos que mais valeram a pena no dois pila.",
+    "",
+    ...ofertas.slice(0, 3).map(linha),
+    "",
+    FECHOS[Math.abs(semente) % FECHOS.length],
+    "os links estão no grupo do whats do dois pila, que você acha no link da bio 📲",
+    "",
+    "salva pra não perder e manda pra quem ia gostar 👀",
+    "",
+    ["#achadinhos", "#promoção", "#ofertasdodia", ...lojas].slice(0, 5).join(" "),
+  ];
+  return linhas.join("\n").replace(/[—–]/g, ",").slice(0, 2200);
+}

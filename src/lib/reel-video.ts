@@ -12,7 +12,7 @@ import { chromium } from "playwright-core";
 import { localizarNavegador } from "./navegador-local";
 import { montarMp4, type AudioAac, type QuadroH264 } from "./mp4-simples";
 import { baixarFotoAlta } from "./marca-dagua";
-import { montarRoteiro, type OfertaRoteiro, type RoteiroReel } from "./reel-roteiro";
+import { montarRoteiro, montarRoteiroTop3, type OfertaRoteiro, type RoteiroReel, type RoteiroTop3 } from "./reel-roteiro";
 
 export const LARGURA_REEL = 1080;
 export const ALTURA_REEL = 1920;
@@ -145,8 +145,9 @@ export function lerAdts(adts: Buffer): AudioAac {
 }
 
 /** Trilha original (musica + efeitos no tempo do motor, -14 LUFS): com ou sem a parte do "de R$". */
-function trilha(r: RoteiroReel): AudioAac | null {
-  const b = lerSeExiste(arquivo("assets", "reel", r.precoAntigo ? "trilha-com-de.aac" : "trilha-sem-de.aac"));
+function trilha(r: RoteiroReel | RoteiroTop3): AudioAac | null {
+  const nome = "modelo" in r && r.modelo === "top3" ? "trilha-top3.aac" : (r as RoteiroReel).precoAntigo ? "trilha-com-de.aac" : "trilha-sem-de.aac";
+  const b = lerSeExiste(arquivo("assets", "reel", nome));
   if (!b) return null;
   try {
     return lerAdts(b);
@@ -171,7 +172,7 @@ async function rodarMotor(dados: Record<string, unknown>, executavel?: string): 
 
 export interface VideoReel {
   mp4: Buffer;
-  roteiro: RoteiroReel;
+  roteiro: RoteiroReel | RoteiroTop3;
   /** "aac" ou o motivo de ter saido sem som. */
   audio: string;
 }
@@ -202,4 +203,33 @@ export async function quadrosDoReel(
   const imagens = await imagensDoReel(roteiro, oferta.loja, oferta.imagem_url, opcoes.fotoPronta);
   const r = await rodarMotor({ roteiro, imagens, fontes: fontes(), soQuadros: quadros }, opcoes.executavel);
   return Object.fromEntries(Object.entries(r.quadrosJpeg || {}).map(([k, v]) => [Number(k), Buffer.from(v, "base64")]));
+}
+
+async function imagensDoTop3(ofertas: Array<OfertaRoteiro & { imagem_url: string }>, fotosProntas?: Buffer[]): Promise<Record<string, string>> {
+  const fotos = await Promise.all(ofertas.map((o, i) => fotoDoProduto(o.imagem_url, fotosProntas?.[i])));
+  if (fotos.some((f) => !f)) throw new Error("Top 3 sem a foto de algum produto.");
+  const logos = await Promise.all(ofertas.map((o) => (LOGOS[o.loja] ? pngDe(lerSeExiste(arquivo("public", "logos", LOGOS[o.loja])), 88) : Promise.resolve(""))));
+  const imagens: Record<string, string> = { avatar: await pngDe(lerSeExiste(arquivo("public", "marca-dagua", "avatar.png"))) };
+  fotos.forEach((f, i) => (imagens[`foto${i}`] = f));
+  logos.forEach((l, i) => (imagens[`logo${i}`] = l));
+  return imagens;
+}
+
+/** Reels "top 3 do dia": as ofertas vem do 1o ao 3o lugar. */
+export async function gerarReelTop3(
+  ofertas: Array<OfertaRoteiro & { imagem_url: string }>,
+  opcoes: { executavel?: string; fotosProntas?: Buffer[]; soQuadros?: number[] } = {}
+): Promise<VideoReel & { quadrosJpeg?: Record<number, Buffer> }> {
+  const roteiro = montarRoteiroTop3(ofertas);
+  const imagens = await imagensDoTop3(ofertas.slice(0, 3), opcoes.fotosProntas);
+  const r = await rodarMotor({ roteiro, imagens, fontes: fontes(), ...(opcoes.soQuadros ? { soQuadros: opcoes.soQuadros } : {}) }, opcoes.executavel);
+  if (opcoes.soQuadros) {
+    const quadrosJpeg = Object.fromEntries(Object.entries(r.quadrosJpeg || {}).map(([k, v]) => [Number(k), Buffer.from(v, "base64")]));
+    return { mp4: Buffer.alloc(0), roteiro, audio: "", quadrosJpeg };
+  }
+  if (r.erro || !r.avcC || !r.quadros?.length) throw new Error(`Vídeo do Top 3 falhou: ${r.erro || "sem quadros"}`);
+  const quadros: QuadroH264[] = r.quadros.map((q) => ({ dados: Buffer.from(q.b64, "base64"), chave: q.chave }));
+  const audio = trilha(roteiro);
+  const mp4 = montarMp4({ avcC: Buffer.from(r.avcC, "base64"), quadros, largura: LARGURA_REEL, altura: ALTURA_REEL, fps: FPS_REEL, audio });
+  return { mp4, roteiro, audio: audio ? "aac" : "sem trilha" };
 }

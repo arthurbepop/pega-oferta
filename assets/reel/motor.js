@@ -1014,6 +1014,338 @@
       ctx.restore();
     }
 
+    return {
+      desenhar,
+      amostras,
+      kit: { fundo, marca, linhaMascara, cardProduto, pilulaDesconto, pilulaLoja, blocoPreco, sticker, brilhosNoAr, toque, apertoEm },
+    };
+  }
+
+  // ---------- modelo "top 3 do dia" (16s, 32 batidas) ----------
+  // 0-2s podio com "?" | 2-5s 3o lugar | 5-8s 2o | 8-12s 1o (drop) | 12-16s resumo salvavel | volta ao podio
+  function criarCenaTop3(d, rec) {
+    const R = d.roteiro;
+    const img = rec.img;
+    const itens = R.itens;
+    // um "kit" por item: reaproveita card, pilulas e preco do modelo principal com a foto e a loja de cada um
+    const kits = itens.map((it, i) =>
+      criarCena(
+        { roteiro: { ...it, gancho: ["", ""], prova: { tipo: "urgencia", linha: "", selo: "corre" }, seloGancho: "achadao", cta: {} } },
+        { img: { ...img, foto: img[`foto${i}`], logo: img[`logo${i}`] } }
+      ).kit
+    );
+    const K = kits[0];
+    const MEDALHA = [
+      { cor: C.amarelo, texto: C.tinta },
+      { cor: "#d9dde3", texto: C.tinta },
+      { cor: C.laranja, texto: C.branco },
+    ];
+    // ordem de entrada: 3o, 2o, 1o
+    const ENTRADA = [
+      { i: 2, u0: 4, u1: 10 },
+      { i: 1, u0: 10, u1: 16 },
+      { i: 0, u0: 16, u1: 24 },
+    ];
+
+    function medalha(ctx, cx, cy, r, pos, esc, rot) {
+      em(ctx, cx, cy, esc, esc, rot, 1, () => {
+        ctx.beginPath();
+        ctx.arc(0, 8, r, 0, TAU);
+        ctx.fillStyle = C.tinta;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, TAU);
+        ctx.fillStyle = MEDALHA[pos].cor;
+        ctx.fill();
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = C.tinta;
+        ctx.stroke();
+        ctx.setLineDash([10, 8]);
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.8, 0, TAU);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        fonte(ctx, 800, r * 1.05, "Display");
+        ctx.fillStyle = MEDALHA[pos].texto;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(pos + 1), -r * 0.12, 6);
+        fonte(ctx, 800, r * 0.42, "Display");
+        ctx.fillText("º", r * 0.34, -r * 0.22);
+      });
+    }
+
+    function podio(ctx, u, k) {
+      // tres blocos: 2o (esq), 1o (centro, mais alto), 3o (dir)
+      const base = 1430;
+      const blocos = [
+        { pos: 1, x: 150, w: 260, h: 300 },
+        { pos: 0, x: 410, w: 260, h: 420 },
+        { pos: 2, x: 670, w: 260, h: 220 },
+      ];
+      blocos.forEach((b, j) => {
+        const kb = mola(u, -0.4 + j * 0.15, MOLA.pulo) * k;
+        const h = b.h * kb;
+        if (h < 2) return;
+        caixa(ctx, b.x, base - h, b.w, h, 18, b.pos === 0 ? C.amarelo : b.pos === 1 ? C.branco : C.laranja, 10, 6);
+        fonte(ctx, 800, 110, "Mono");
+        ctx.fillStyle = b.pos === 2 ? C.branco : C.tinta;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(b.pos + 1), b.x + b.w / 2, base - h + 90);
+        // cartinha com "?" pulando em cima de cada bloco
+        const pulo = Math.abs(Math.sin((u + j * 0.33) * Math.PI)) * -22;
+        em(ctx, b.x + b.w / 2, base - h - 110 + pulo, kb, kb, (j - 1) * 0.06, 1, () => {
+          caixa(ctx, -85, -95, 170, 190, 22, C.branco, 9, 5);
+          fonte(ctx, 800, 120, "Display");
+          ctx.fillStyle = C.azul;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("?", 0, 8);
+        });
+      });
+    }
+
+    function cenaAbertura(ctx, u, parado) {
+      const uu = parado ? 6 : u;
+      K.brilhosNoAr(ctx, uu, C.amarelo);
+      K.marca(ctx, false);
+      K.linhaMascara(ctx, "as 3 melhores", W / 2, 440, 104, 800, "Display", C.tinta, 1);
+      K.linhaMascara(ctx, "ofertas de hoje", W / 2, 560, 104, 800, "Display", C.tinta, 1, { marcaTexto: C.amarelo });
+      podio(ctx, uu, 1);
+    }
+
+    function cenaItem(ctx, u, e) {
+      const it = itens[e.i];
+      const kit = kits[e.i];
+      kit.brilhosNoAr(ctx, u, C.amarelo);
+      kit.marca(ctx, false);
+      const ouro = e.i === 0;
+      const rotulo = ouro ? "1º lugar de hoje" : `${e.i + 1}º lugar`;
+      kit.linhaMascara(ctx, rotulo, W / 2, 438, 96, 800, "Display", C.tinta, mola(u, e.u0 + 0.1, MOLA.rapida), {
+        marcaTexto: ouro ? C.amarelo : "",
+      });
+      const card = { x: 150, y: 520, w: 780, h: 540 };
+      const bump = 0.04 * Math.max(0, balanco(u - e.u0, 1.8, 5)) + (ouro ? 0.05 * Math.max(0, balanco(u - 16, 2, 4)) : 0);
+      kit.cardProduto(ctx, card, u - e.u0 + 4, 1 + bump, 0, prog(u, e.u0 + 0.8, e.u0 + 2));
+      if (it.pct) kit.pilulaDesconto(ctx, 285, 540, 0.85, 0.85, -0.08);
+      const kMed = mola(u, e.u0 + 0.35, MOLA.geleia);
+      medalha(ctx, 850, 565, 92, e.i, kMed, 0.12 + 0.08 * balanco(u - e.u0 - 0.35, 1.4, 3));
+      kit.pilulaLoja(ctx, W / 2, card.y + card.h + 4, 0.92);
+      // nome
+      fonte(ctx, 800, 66, "Display");
+      let linhas = quebrarLinhas(ctx, it.titulo, 900, 99);
+      let tam = 66;
+      if (linhas.length > 2) {
+        tam = 58;
+        fonte(ctx, 800, tam, "Display");
+        linhas = quebrarLinhas(ctx, it.titulo, 900, 2);
+      }
+      const yNome = linhas.length > 1 ? 1156 : 1186;
+      linhas.forEach((l, j) => kit.linhaMascara(ctx, l, W / 2, yNome + j * tam * 1.1, tam, 800, "Display", C.tinta, mola(u, e.u0 + 0.5 + j * 0.1, MOLA.rapida)));
+      // preco: "de" pequeno + valor na caixa amarela
+      const kP = mola(u, e.u0 + 1, MOLA.pulo);
+      const amasso = 0.12 * balanco(u - e.u0 - 1, 2.2, 5);
+      em(ctx, W / 2, 1440, lerp(0.6, 1, kP) * (1 + amasso) * 0.82, lerp(0.6, 1, kP) * (1 - amasso) * 0.82, -0.02, clamp(kP * 3), () =>
+        kit.blocoPreco(ctx, it.preco, true)
+      );
+      if (it.precoAntigo) {
+        fonte(ctx, 500, 44, "Mono");
+        const txt = `de ${reais(it.precoAntigo)}`;
+        const k = mola(u, e.u0 + 0.8, MOLA.rapida);
+        ctx.save();
+        ctx.globalAlpha = clamp(k * 2);
+        ctx.fillStyle = C.cinza;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(txt, W / 2, 1306);
+        const lw = ctx.measureText(txt).width + 20;
+        const kr = E.outExpo(prog(u, e.u0 + 1.3, e.u0 + 1.7));
+        ctx.strokeStyle = C.laranja;
+        ctx.lineWidth = 7;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(W / 2 - lw / 2, 1312);
+        ctx.lineTo(W / 2 - lw / 2 + lw * kr, 1306);
+        ctx.stroke();
+        ctx.restore();
+      }
+      // economia em reais, um tempo depois do preco
+      if (it.precoAntigo && it.precoAntigo > it.preco) {
+        const kE = mola(u, e.u0 + (ouro ? 3 : 2.5), MOLA.pulo);
+        em(ctx, W / 2, 1640, kE, kE, 0.03, clamp(kE * 3), () => {
+          fonte(ctx, 800, 46, "Mono");
+          const txt = `economiza ${reais(it.precoAntigo - it.preco)}`;
+          const w = ctx.measureText(txt).width + 64;
+          caixa(ctx, -w / 2, -42, w, 84, 42, C.laranja, 7, 4);
+          ctx.fillStyle = C.branco;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(txt, 0, 3);
+        });
+      }
+      // primeiro lugar: linhas de impacto e brilhos
+      if (ouro && u >= 16 && u < 17.4) {
+        const k = prog(u, 16, 17.2);
+        ctx.save();
+        ctx.translate(W / 2, 790);
+        ctx.strokeStyle = C.tinta;
+        ctx.lineCap = "round";
+        ctx.lineWidth = 10 * (1 - k);
+        for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * TAU + 0.1;
+          const r1 = lerp(470, 640, E.outCubic(k));
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1 * 1.05);
+          ctx.lineTo(Math.cos(a) * (r1 + lerp(90, 10, k)), Math.sin(a) * (r1 + lerp(90, 10, k)) * 1.05);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      if (ouro && u >= 16.2) {
+        [
+          [-430, -250, 44],
+          [420, -180, 34],
+          [-420, 240, 30],
+          [430, 300, 40],
+        ].forEach(([dx, dy, r], i) => {
+          const k = mola(u, 16.2 + i * 0.12, MOLA.geleia);
+          brilho(ctx, W / 2 + dx, 790 + dy, r * k, (u - 16) * 0.4 + i);
+        });
+      }
+    }
+
+    function cenaResumo(ctx, u) {
+      K.brilhosNoAr(ctx, u, C.amarelo);
+      K.marca(ctx, true);
+      K.linhaMascara(ctx, "o top 3 de hoje", W / 2, 430, 92, 800, "Display", C.branco, mola(u, 24.1, MOLA.rapida));
+      [0, 1, 2].forEach((i) => {
+        const it = itens[i];
+        const k = mola(u, 24.4 + i * 0.25, MOLA.pulo);
+        const y = 600 + i * 230;
+        em(ctx, W / 2 + (1 - k) * 700, y, 1, 1, 0, 1, () => {
+          caixa(ctx, -470, -95, 940, 190, 26, C.branco, 10, 6);
+          const foto = img[`foto${i}`];
+          if (foto) {
+            ctx.save();
+            rr(ctx, -330, -78, 156, 156, 16);
+            ctx.clip();
+            ctx.fillStyle = C.branco;
+            ctx.fillRect(-330, -78, 156, 156);
+            const kk = Math.min(140 / foto.width, 140 / foto.height);
+            ctx.drawImage(foto, -252 - (foto.width * kk) / 2, -(foto.height * kk) / 2, foto.width * kk, foto.height * kk);
+            ctx.restore();
+          }
+          fonte(ctx, 800, 40, "Display");
+          let nome = it.titulo;
+          while (ctx.measureText(nome).width > 430 && nome.includes(" ")) nome = nome.slice(0, nome.lastIndexOf(" "));
+          ctx.fillStyle = C.tinta;
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillText(nome, -150, -30);
+          fonte(ctx, 800, 56, "Mono");
+          ctx.fillText(reais(it.preco), -150, 36);
+          if (it.pct) {
+            fonte(ctx, 800, 40, "Mono");
+            const t = `-${it.pct}%`;
+            const w = ctx.measureText(t).width + 36;
+            const x0 = -150 + ctx.measureText(reais(it.preco)).width;
+            fonte(ctx, 800, 56, "Mono");
+            const xp = -150 + ctx.measureText(reais(it.preco)).width + 24;
+            void x0;
+            rr(ctx, xp, 12, w, 50, 25);
+            ctx.fillStyle = C.laranja;
+            ctx.fill();
+            fonte(ctx, 800, 40, "Mono");
+            ctx.fillStyle = C.branco;
+            ctx.fillText(t, xp + 18, 38);
+          }
+        });
+        medalha(ctx, W / 2 - 440, y - 60, 52, i, k, -0.1);
+      });
+      const k3 = mola(u, 25.6, MOLA.pulo);
+      em(ctx, W / 2, 1335, k3, k3, 0, 1, () => {
+        fonte(ctx, 800, 54, "Mono");
+        const txt = "↑ link na bio";
+        const w = ctx.measureText(txt).width + 84;
+        caixa(ctx, -w / 2, -52, w, 104, 52, u >= 27 && u < 27.5 ? C.amarelo : C.branco, 9 - 7 * K.apertoEm(u, 27), 5);
+        ctx.fillStyle = C.tinta;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(txt, 0, 4);
+      });
+      K.linhaMascara(ctx, "salva pra não perder", W / 2, 1470, 52, 800, "Display", C.amarelo, mola(u, 26.2, MOLA.rapida));
+      K.toque(ctx, u, 27, W / 2 + 175, 1350);
+    }
+
+    function amostras(t) {
+      const u = t / BEAT;
+      const empurrao = [
+        [3.5, 4.1],
+        [9.5, 10.1],
+        [15.5, 16.1],
+        [23.5, 24.1],
+        [31.1, 32],
+      ];
+      return empurrao.some(([a, b]) => u >= a && u <= b) ? 12 : 1;
+    }
+
+    function desenhar(ctx, t) {
+      const u = t / BEAT;
+      ctx.save();
+      const tremer = (u0, amp) => {
+        if (u < u0) return;
+        const a = amp * Math.exp(-(u - u0) / 0.35);
+        if (a > 0.1) ctx.translate(a * ruido1(u * 24, 3), a * ruido1(u * 24, 12));
+      };
+      tremer(16, 18);
+      // empurrao lateral entre as cenas (as duas na tela), sempre pousando na batida
+      const empurra = (a, b, desenhaA, desenhaB, azulB = false, azulA = false) => {
+        const k = E.inOutExpo(prog(u, a, b));
+        ctx.save();
+        ctx.translate(-k * W, 0);
+        K.fundo(ctx, u, azulA);
+        desenhaA();
+        ctx.restore();
+        ctx.save();
+        ctx.translate((1 - k) * W, 0);
+        K.fundo(ctx, u, azulB);
+        desenhaB();
+        ctx.restore();
+      };
+      if (u < 3.5) {
+        K.fundo(ctx, u, false);
+        cenaAbertura(ctx, u, false);
+      } else if (u < 4) {
+        empurra(3.5, 4, () => cenaAbertura(ctx, u, false), () => cenaItem(ctx, u, ENTRADA[0]));
+      } else if (u < 9.5) {
+        K.fundo(ctx, u, false);
+        cenaItem(ctx, u, ENTRADA[0]);
+      } else if (u < 10) {
+        empurra(9.5, 10, () => cenaItem(ctx, u, ENTRADA[0]), () => cenaItem(ctx, u, ENTRADA[1]));
+      } else if (u < 15.5) {
+        K.fundo(ctx, u, false);
+        cenaItem(ctx, u, ENTRADA[1]);
+      } else if (u < 16) {
+        empurra(15.5, 16, () => cenaItem(ctx, u, ENTRADA[1]), () => cenaItem(ctx, u, ENTRADA[2]));
+      } else if (u < 23.5) {
+        K.fundo(ctx, u, false);
+        cenaItem(ctx, u, ENTRADA[2]);
+      } else if (u < 24) {
+        empurra(23.5, 24, () => cenaItem(ctx, u, ENTRADA[2]), () => cenaResumo(ctx, u), true);
+      } else if (u < 31.2) {
+        K.fundo(ctx, u, true);
+        cenaResumo(ctx, u);
+      } else {
+        empurra(31.2, 32, () => cenaResumo(ctx, u), () => cenaAbertura(ctx, u, true), false, true);
+      }
+      if (u >= 16 && u < 16.25) {
+        ctx.fillStyle = `rgba(255,255,255,${0.25 * (1 - prog(u, 16, 16.25))})`;
+        ctx.fillRect(-100, -100, W + 200, H + 200);
+      }
+      ctx.restore();
+    }
     return { desenhar, amostras };
   }
 
@@ -1051,7 +1383,7 @@
     const bctx = buf.getContext("2d", { alpha: false });
     ctx.imageSmoothingQuality = "high";
     bctx.imageSmoothingQuality = "high";
-    const cena = criarCena(d, { img });
+    const cena = d.roteiro.modelo === "top3" ? criarCenaTop3(d, { img }) : criarCena(d, { img });
     const total = Math.round(d.roteiro.segundos * FPS);
 
     // desfoque de movimento por acumulacao de sub-quadros onde ha pressa

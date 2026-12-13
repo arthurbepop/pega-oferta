@@ -5,8 +5,8 @@
  */
 import { getDb, type Oferta } from "./db";
 import { gerarArteStory } from "./arte-story";
-import { gerarReel } from "./reel-video";
-import { legendaReel, type OfertaReel } from "./reel-texto";
+import { gerarReel, gerarReelTop3, type VideoReel } from "./reel-video";
+import { legendaReel, legendaTop3, type OfertaReel } from "./reel-texto";
 import { legendaInstagram, textoParaRede, threadThreads, threadX, TOPICO_THREADS, type OfertaTexto } from "./texto-redes";
 import { gerarArteApresentacao, gerarArteFeedInstagram } from "./arte-achado";
 import { APRESENTACAO_THREADS, LEGENDA_APRESENTACAO_INSTAGRAM, LIMITE_TEXTO, precisaApresentacao, validarTextoApresentacao } from "./apresentacao-redes";
@@ -814,18 +814,38 @@ export async function publicarReel(
   semente: number,
   esperar: (ms: number) => Promise<void> = (ms) => new Promise((ok) => setTimeout(ok, ms))
 ): Promise<{ ok: boolean; detalhe: string }> {
+  return publicarVideoReel(canalId, () => gerarReel(oferta, semente), legendaReel(oferta, semente), "achado-do-dia.mp4", esperar);
+}
+
+/** Reels "top 3 do dia" (as ofertas vem do 1o ao 3o lugar). */
+export async function publicarReelTop3(
+  canalId: string,
+  ofertas: Array<OfertaReel & { imagem_url: string }>,
+  semente: number,
+  esperar: (ms: number) => Promise<void> = (ms) => new Promise((ok) => setTimeout(ok, ms))
+): Promise<{ ok: boolean; detalhe: string }> {
+  return publicarVideoReel(canalId, () => gerarReelTop3(ofertas), legendaTop3(ofertas, semente), "top-3-do-dia.mp4", esperar);
+}
+
+async function publicarVideoReel(
+  canalId: string,
+  gerar: () => Promise<VideoReel>,
+  legenda: string,
+  nomeArquivo: string,
+  esperar: (ms: number) => Promise<void>
+): Promise<{ ok: boolean; detalhe: string }> {
   try {
     const cota = cotaLiberaCanal(canalId, "instagram");
     if (!cota.ok) return { ok: false, detalhe: `sem cota no Buffer hoje (${cota.motivo})` };
     const conta = await contaDoCanal(canalId);
-    const reel = await gerarReel(oferta, semente);
-    const id = await subirArquivo(conta, reel.mp4, "achado-do-dia.mp4");
+    const reel = await gerar();
+    const id = await subirArquivo(conta, reel.mp4, nomeArquivo);
     const input = {
       channelId: canalId,
       schedulingType: "automatic",
       mode: "shareNow",
-      text: legendaReel(oferta, semente),
-      // capa: o quadro do preco revelado (produto + desconto + preco no centro da grade)
+      text: legenda,
+      // capa: o quadro escolhido pelo roteiro (preco revelado, ou o resumo do top 3)
       assets: [{ video: { id, metadata: { thumbnailOffset: reel.roteiro.capaMs } } }],
       metadata: { instagram: { type: "reel", shouldShareToFeed: true } },
     };
