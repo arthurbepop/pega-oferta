@@ -180,7 +180,7 @@ async function corpoComFoto(base: Record<string, unknown>, imagemUrl: string): P
 const TEMPO_TELEGRAM_MS = 60_000;
 
 /** Fork: WhatsApp usa 3 crases (```codigo```) para fonte monoespacada; 1 crase aparece literal. */
-function whatsComCodigo(msg: string): string {
+export function whatsComCodigo(msg: string): string {
   return msg
     .split(/(https?:\/\/\S+)/g)
     .map((parte, i) => (i % 2 === 1 ? parte : parte.replace(/(?<!`)`([^`\n]+)`(?!`)/g, "```$1```")))
@@ -251,7 +251,11 @@ export async function enviarParaConexao(
           "Content-Type": "application/json",
           apikey: conexao.token,
         },
-        body: JSON.stringify(imagemUrl ? { number: conexao.destino, mediatype: "image", media: imagemUrl, caption: mensagem } : { number: conexao.destino, text: mensagem }),
+        body: JSON.stringify(
+          imagemUrl
+            ? { number: conexao.destino, mediatype: "image", media: imagemUrl, caption: whatsComCodigo(mensagem) }
+            : { number: conexao.destino, text: whatsComCodigo(mensagem) }
+        ),
       });
       if (!res.ok) {
         return { ok: false, detalhe: `Evolution API retornou HTTP ${res.status}.` };
@@ -471,7 +475,12 @@ export async function dispararOferta(
 }
 
 /** Trava anti-ban (limite diario + janela de horario + intervalo entre envios). Devolve o bloqueio ou null. */
-export function checarTravas(ofertaId: string, mensagem: string, destinos?: string[]): ResultadoDisparo | null {
+export function checarTravas(
+  ofertaId: string,
+  mensagem: string,
+  destinos?: string[],
+  opcoes: { prioritaria?: boolean } = {}
+): ResultadoDisparo | null {
   const db = getDb();
   const cfg = getConfigOperacao();
   const bloquear = (destino: string, detalhe: string): ResultadoDisparo => {
@@ -486,13 +495,18 @@ export function checarTravas(ofertaId: string, mensagem: string, destinos?: stri
     const limite = canais.includes("telegram") && !canais.includes("whatsapp_baileys") ? cfg.limite_telegram : cfg.limite_diario;
     return bloquear("limite", `Limite diario de ${limite} envios atingido.`);
   }
-  if (!dentroDaJanela(cfg.horario_inicio, cfg.horario_fim)) {
+  const soBuffer = canais.length === 1 && canais[0] === "buffer";
+  if (!soBuffer && !dentroDaJanela(cfg.horario_inicio, cfg.horario_fim)) {
     // Fork: nao grava no historico (o relogio tenta a cada 20s e enchia o log: 47 linhas por noite)
     return { ok: false, status: "bloqueado", detalhe: `Fora da janela de envio (${cfg.horario_inicio}–${cfg.horario_fim}).`, mensagem, enviosCriados: 0 };
   }
-  // O canal mais restrito manda: um disparo Telegram + espelho no WhatsApp espera o intervalo
-  // do WhatsApp (com o minimo, o espelho podia sair segundos depois de outro grupo de WhatsApp)
-  if (canais.length === 1 && canais[0] === "whatsapp_baileys" && foraDoRitmoWhatsapp(cfg, contarEnviosHoje("whatsapp_baileys"), minutoNoFuso())) {
+  // O canal mais restrito manda: ofertas prioritarias (hardware/iPhone/consoles) furam o ritmo do dia
+  if (
+    !opcoes.prioritaria &&
+    canais.length === 1 &&
+    canais[0] === "whatsapp_baileys" &&
+    foraDoRitmoWhatsapp(cfg, contarEnviosHoje("whatsapp_baileys"), minutoNoFuso())
+  ) {
     return { ok: false, status: "bloqueado", detalhe: "Ritmo do dia: guardando vaga do WhatsApp para a noite.", mensagem, enviosCriados: 0 };
   }
   const falta = Math.max(...canais.map((c) => segundosParaProximoEnvio(cfg.intervalo_segundos, c)));
@@ -652,8 +666,13 @@ export async function dispararOfertaEmGrupos(
     return { ...base, ok: false, status: "erro", detalhe: bloqueioLink, enviados: 0, resultados: [] };
   }
 
+  const prioritaria = ehPrioritario({
+    titulo: oferta.titulo,
+    nichos: (oferta as Oferta & { nichos?: string | null }).nichos,
+  });
+
   if (!opcoes.ignorarTravas) {
-    const bloqueio = checarTravas(oferta.id, mensagem, destinos);
+    const bloqueio = checarTravas(oferta.id, mensagem, destinos, { prioritaria });
     if (bloqueio) return { ...base, ok: false, status: "bloqueado", detalhe: bloqueio.detalhe, enviados: 0, resultados: [] };
   }
   registrarGanchoDaOferta(oferta);
@@ -666,10 +685,6 @@ export async function dispararOfertaEmGrupos(
   const usadosNoCanal = new Map<CanalDoLimite, number>();
   let usados = 0;
   const modoTeste = cfgTravas.modo_teste;
-  const prioritaria = ehPrioritario({
-    titulo: oferta.titulo,
-    nichos: (oferta as Oferta & { nichos?: string | null }).nichos,
-  });
   for (const destino of destinos) {
     const canal = canalDoDestino(destino);
     const contar = () => {
@@ -800,12 +815,16 @@ export async function dispararOfertaEmGrupos(
           headers: { "Content-Type": "application/json", ...cabecalhosWhatsapp() },
           body: JSON.stringify({
             destino,
-            texto: mensagemWa,
-            // Postar junto: cada grupo/canal do WhatsApp sai pelo numero dele
-            ...(opcoes.juntos && infoDestino?.instancia
-              ? { instancia: infoDestino.instancia }
-              : opcoes.instancia
-                ? { instancia: opcoes.instancia }
+            texto: whatsComCodigo(mensagemWa),
+            // Cada grupo/canal do WhatsApp sai pelo numero dele (ou o informado em opcoes.instancia)
+            ...(opcoes.juntos
+              ? infoDestino?.instancia
+                ? { instancia: infoDestino.instancia }
+                : opcoes.instancia
+                  ? { instancia: opcoes.instancia }
+                  : {}
+              : opcoes.instancia || infoDestino?.instancia
+                ? { instancia: opcoes.instancia || infoDestino?.instancia }
                 : {}),
             ...(achadoWa ? { imagem_base64: achadoWa.arte.toString("base64") } : await fotoParaWhatsapp(oferta.imagem_url || "")),
           }),

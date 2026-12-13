@@ -5,7 +5,7 @@
  * Config em `configuracoes` (chave posts_especiais). Roda pelo relogio do servidor (instrumentation-node).
  */
 import { getConfigOperacao, getDb, type Conexao } from "./db";
-import { enviarParaConexao, fotoConfiavel, inicioDoDiaISO, PREFIXO_TELEGRAM } from "./disparador";
+import { enviarParaConexao, fotoConfiavel, inicioDoDiaISO, PREFIXO_TELEGRAM, whatsComCodigo } from "./disparador";
 import { PREFIXO_BUFFER, publicarSequenciaX } from "./buffer";
 import { cabecalhosWhatsapp } from "./segredo-interno";
 import { notaOferta, type DadosNota } from "./nota-oferta";
@@ -210,7 +210,7 @@ export async function enviarTexto(d: Destino, texto: string, imagem?: Buffer): P
       headers: { "Content-Type": "application/json", ...cabecalhosWhatsapp() },
       body: JSON.stringify({
         destino: d.jid,
-        texto,
+        texto: whatsComCodigo(texto),
         ...(d.instancia ? { instancia: d.instancia } : {}),
         ...(imagem ? { imagem_base64: imagem.toString("base64") } : {}),
       }),

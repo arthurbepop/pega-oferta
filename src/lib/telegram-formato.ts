@@ -11,6 +11,7 @@ export function whatsParaHtmlTelegram(msg: string): string {
       if (i % 2 === 1) return esc(parte);
       return esc(parte)
         .replace(/\*([^*\n]+)\*/g, "<b>$1</b>")
+        .replace(/(?<![\w])_([^_\n]+)_(?![\w])/g, "<i>$1</i>")
         .replace(/~([^~\n]+)~/g, "<s>$1</s>")
         .replace(/`([^`\n]+)`/g, "<code>$1</code>");
     })
@@ -21,7 +22,15 @@ export function whatsParaHtmlTelegram(msg: string): string {
 export function whatsSemMarcacao(msg: string): string {
   return msg
     .split(/(https?:\/\/\S+)/g)
-    .map((parte, i) => (i % 2 === 1 ? parte : parte.replace(/\*([^*\n]+)\*/g, "$1").replace(/~([^~\n]+)~/g, "$1").replace(/`([^`\n]+)`/g, "$1")))
+    .map((parte, i) =>
+      i % 2 === 1
+        ? parte
+        : parte
+            .replace(/\*([^*\n]+)\*/g, "$1")
+            .replace(/(?<![\w])_([^_\n]+)_(?![\w])/g, "$1")
+            .replace(/~([^~\n]+)~/g, "$1")
+            .replace(/`([^`\n]+)`/g, "$1")
+    )
     .join("");
 }
 

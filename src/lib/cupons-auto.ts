@@ -145,7 +145,9 @@ function postsDeCupomHoje(jid: string): number {
 
 function ultimoPostDeCupom(jid: string): number {
   const row = banco()
-    .prepare("SELECT MAX(postado_em) AS ultimo FROM cupons_auto WHERE postado_em IS NOT NULL AND detalhe LIKE ?")
+    .prepare(
+      "SELECT MAX(postado_em) AS ultimo FROM cupons_auto WHERE postado_em IS NOT NULL AND detalhe NOT LIKE 'aviso:%' AND detalhe LIKE ?"
+    )
     .get(`%${jid}%`) as { ultimo: string | null } | undefined;
   return row?.ultimo ? Date.parse(row.ultimo) || 0 : 0;
 }
@@ -242,7 +244,11 @@ export async function receberPostDeCupom(texto: string, fonte: string): Promise<
       // Aviso antecipado: so se for para hoje (ate 12h antes) e der para postar agora
       if (cfg.aviso_ligado && Date.parse(liberaEm!) - Date.now() < 12 * 3600_000 && podePostarCupomAgora()) {
         const enviados = await postarEmTodos(textoAvisoCupom(c, c.hora || horaDe(liberaEm!)), c.loja);
-        db.prepare("UPDATE cupons_auto SET detalhe = ?, postado_em = ? WHERE id = ?").run(`aviso: ${enviados.join(",")}`, agoraIso, id);
+        if (enviados.length > 0) {
+          db.prepare("UPDATE cupons_auto SET detalhe = ?, postado_em = ? WHERE id = ?").run(`aviso: ${enviados.join(",")}`, agoraIso, id);
+        } else {
+          db.prepare("UPDATE cupons_auto SET detalhe = 'aviso: nao enviado' WHERE id = ?").run(id);
+        }
       }
       return true;
     }
