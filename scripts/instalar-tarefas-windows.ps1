@@ -52,14 +52,13 @@ $cfgBkp = New-ScheduledTaskSettingsSet `
   -DontStopIfGoingOnBatteries
 Register-ScheduledTask -TaskName "PegaOferta-BackupDiario" -Action $acaoBkp -Trigger $gatilhoBkp -Principal $principal -Settings $cfgBkp -Force | Out-Null
 
-# 3. PegaOferta-Vigia (a cada 5 minutos, independente do bot)
+# 3. PegaOferta-Vigia (a cada 5 minutos, independente do bot, duracao indefinida)
 $acaoVigia = New-ScheduledTaskAction `
   -Execute "cmd.exe" `
   -Argument '/d /s /c "node scripts/vigia.mjs >> dados\backups\vigia.log 2>&1"' `
   -WorkingDirectory $PastaProjeto
 $gatilhoVigia = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) `
-  -RepetitionInterval (New-TimeSpan -Minutes 5) `
-  -RepetitionDuration ([TimeSpan]::MaxValue)
+  -RepetitionInterval (New-TimeSpan -Minutes 5)
 $cfgVigia = New-ScheduledTaskSettingsSet `
   -ExecutionTimeLimit (New-TimeSpan -Minutes 4) `
   -MultipleInstances IgnoreNew `
