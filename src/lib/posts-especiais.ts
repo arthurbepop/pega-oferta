@@ -328,7 +328,7 @@ export function ofertasDoDiaParaReel(usados: string[] = lerConfigPostsEspeciais(
        WHERE e.status = 'enviado' AND e.criado_em >= ? AND o.status != 'descartada'
        GROUP BY o.id`
     )
-    .all(inicioDoDiaISO()) as unknown as Array<DadosNota & { id: string; titulo: string; loja: string; preco: number; preco_antigo: number | null; desconto_pct: number | null; cupom: string | null; imagem_url: string; hash_dedup: string; criado_em: string }>;
+    .all(inicioDoDiaISO()) as unknown as Array<DadosNota & { id: string; titulo: string; loja: string; preco: number; preco_antigo: number | null; desconto_pct: number | null; cupom: string | null; imagem_url: string; hash_dedup: string; criado_em: string; nichos: string | null }>;
   const ordenadas = linhas
     .filter((o) => !usados.includes(o.hash_dedup || o.id))
     .map((o) => ({ o, foto: fotoConfiavel(o), nota: notaOferta(o, contextoDaNota(o)).nota }))
