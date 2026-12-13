@@ -45,12 +45,20 @@ test("integracao com git real: detecta commit novo na origin/main (dry-run)", ()
 
   const dados = path.join(prod, "dados");
   const silencio = () => {};
-  assert.equal(verificarDeploy({ raiz: prod, dadosDir: dados, dryRun: true, log: silencio }).motivo, "em dia");
+  assert.equal(verificarDeploy({ raiz: prod, dadosDir: dados, dryRun: true, esperaMin: 0, log: silencio }).motivo, "em dia");
 
   fs.writeFileSync(path.join(dev, "a.txt"), "2");
   g(dev, "commit", "-qam", "c2");
   g(dev, "push", "-q", "origin", "HEAD:main");
-  const d = verificarDeploy({ raiz: prod, dadosDir: dados, dryRun: true, log: silencio });
+  const d = verificarDeploy({ raiz: prod, dadosDir: dados, dryRun: true, esperaMin: 0, log: silencio });
   assert.equal(d.acao, "deploy");
   assert.equal(fs.existsSync(path.join(dados, ARQUIVO_ESTADO)), false, "dry-run nao grava estado");
+});
+
+test("espera a main ficar parada antes do deploy (pushes seguidos viram um reinicio so)", async () => {
+  const { decidirDeploy, ESPERA_MIN } = await import("../scripts/deploy-auto.mjs");
+  const base = { head: "a".repeat(40), remoto: "b".repeat(40), ehAvanco: true, lockExiste: false, arvoreSuja: false, ultimoTentado: "" };
+  assert.equal(decidirDeploy({ ...base, idadeRemotoMin: 2 }).acao, "nada");
+  assert.match(decidirDeploy({ ...base, idadeRemotoMin: 2 }).motivo, /aguardando/);
+  assert.equal(decidirDeploy({ ...base, idadeRemotoMin: ESPERA_MIN + 1 }).acao, "deploy");
 });

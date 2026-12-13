@@ -5,6 +5,8 @@
  */
 import { getDb, type Oferta } from "./db";
 import { gerarArteStory } from "./arte-story";
+import { gerarVideoReel } from "./reel-video";
+import { legendaReel, type OfertaReel } from "./reel-texto";
 import { legendaInstagram, textoParaRede, threadThreads, threadX, TOPICO_THREADS, type OfertaTexto } from "./texto-redes";
 import { gerarArteApresentacao, gerarArteFeedInstagram } from "./arte-achado";
 import { APRESENTACAO_THREADS, LEGENDA_APRESENTACAO_INSTAGRAM, LIMITE_TEXTO, precisaApresentacao, validarTextoApresentacao } from "./apresentacao-redes";
@@ -412,6 +414,11 @@ export function nomeDestinoBuffer(c: Pick<CanalBuffer, "nome" | "rede">): string
 
 /** Sobe a arte para o Buffer (o upload nao conta no limite de pedidos) e devolve o id do arquivo. */
 async function subirImagem(conta: ContaBuffer, jpeg: Buffer): Promise<string> {
+  return subirArquivo(conta, jpeg, "oferta.jpg");
+}
+
+/** Upload de qualquer midia (o Buffer le o formato pela extensao do nome). */
+async function subirArquivo(conta: ContaBuffer, dados: Buffer, nome: string): Promise<string> {
   const b64 = (v: string) => Buffer.from(v).toString("base64");
   const res = await fetch(UPLOADS, {
     method: "POST",
@@ -419,11 +426,11 @@ async function subirImagem(conta: ContaBuffer, jpeg: Buffer): Promise<string> {
       Authorization: `Bearer ${conta.chave}`,
       "Tus-Resumable": "1.0.0",
       "Content-Type": "application/offset+octet-stream",
-      "Upload-Length": String(jpeg.length),
-      "Upload-Metadata": `filename ${b64("oferta.jpg")},organizationId ${b64(conta.org)}`,
+      "Upload-Length": String(dados.length),
+      "Upload-Metadata": `filename ${b64(nome)},organizationId ${b64(conta.org)}`,
     },
-    body: new Uint8Array(jpeg),
-    signal: AbortSignal.timeout(60_000),
+    body: new Uint8Array(dados),
+    signal: AbortSignal.timeout(120_000),
   });
   const d = (await res.json().catch(() => ({}))) as { id?: string; status?: string; message?: string };
   if (res.status === 403) throw new Error("A chave do Buffer não tem permissão de enviar imagem (assets:write).");
@@ -793,5 +800,43 @@ export async function publicarChamadaGrupo(canalId: string, rede: string, sement
     return { ok: false, detalhe: `rede sem chamada: ${rede}` };
   } catch (e) {
     return { ok: false, detalhe: e instanceof Error ? e.message : "Falha ao publicar a chamada." };
+  }
+}
+
+/**
+ * Reels do achado do dia: a arte do story vira um video de 7s (zoom lento) e sai como Reels
+ * (aparece no feed tambem). O Buffer processa o video depois do upload; se ainda nao estiver
+ * pronto, tenta criar o post de novo algumas vezes.
+ */
+export async function publicarReel(
+  canalId: string,
+  oferta: OfertaReel & { imagem_url: string },
+  semente: number,
+  esperar: (ms: number) => Promise<void> = (ms) => new Promise((ok) => setTimeout(ok, ms))
+): Promise<{ ok: boolean; detalhe: string }> {
+  try {
+    const cota = cotaLiberaCanal(canalId, "instagram");
+    if (!cota.ok) return { ok: false, detalhe: `sem cota no Buffer hoje (${cota.motivo})` };
+    const conta = await contaDoCanal(canalId);
+    const arte = await gerarArteStory(oferta as Parameters<typeof gerarArteStory>[0]);
+    const video = await gerarVideoReel(arte);
+    const id = await subirArquivo(conta, video, "achado-do-dia.mp4");
+    const input = {
+      channelId: canalId,
+      schedulingType: "automatic",
+      mode: "shareNow",
+      text: legendaReel(oferta, semente),
+      assets: [{ video: { id } }],
+      metadata: { instagram: { type: "reel", shouldShareToFeed: true } },
+    };
+    let r = { ok: false, detalhe: "" };
+    for (let tentativa = 0; tentativa < 8; tentativa++) {
+      await esperar(tentativa === 0 ? 10_000 : 20_000);
+      r = await criarPost(conta, input, "reels");
+      if (r.ok || !/process|ready|pront|upload|asset/i.test(r.detalhe)) break;
+    }
+    return r.ok ? { ok: true, detalhe: "Reels publicado pelo Buffer." } : r;
+  } catch (e) {
+    return { ok: false, detalhe: e instanceof Error ? e.message : "Falha ao publicar o Reels." };
   }
 }

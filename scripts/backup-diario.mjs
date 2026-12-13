@@ -93,7 +93,7 @@ export async function executarBackupDiario({
   const r = spawnSync(
     process.execPath,
     [path.join(raiz, "scripts", "backup.mjs"), "--destino", destinoDiario, "--testar-restauracao"],
-    { cwd: raiz, env: { ...process.env, PEGA_DADOS_DIR: dadosDir }, stdio: "inherit" }
+    { cwd: raiz, env: { ...process.env, PEGA_DADOS_DIR: dadosDir }, stdio: "inherit", windowsHide: true }
   );
   if (r.status !== 0) {
     throw new Error(`scripts/backup.mjs falhou com codigo ${r.status ?? 1}`);

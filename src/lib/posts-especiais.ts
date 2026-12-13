@@ -6,7 +6,7 @@
  */
 import { getConfigOperacao, getDb, type Conexao } from "./db";
 import { enviarParaConexao, fotoConfiavel, inicioDoDiaISO, PREFIXO_TELEGRAM, whatsComCodigo } from "./disparador";
-import { PREFIXO_BUFFER, publicarChamadaGrupo, publicarSequenciaX } from "./buffer";
+import { PREFIXO_BUFFER, publicarChamadaGrupo, publicarReel, publicarSequenciaX } from "./buffer";
 import { cabecalhosWhatsapp } from "./segredo-interno";
 import { notaOferta, type DadosNota } from "./nota-oferta";
 import { contextoDaNota } from "./contexto-nota";
@@ -43,6 +43,11 @@ export interface ConfigPostsEspeciais {
   /** Divulgacao cruzada: X, Threads e Instagram chamam para o grupo do WhatsApp, 1 vez por dia. */
   chamada_ligado: boolean;
   chamada_hora: string;
+  /** Reels do achado do dia no Instagram (video curto feito da arte), 1 por dia. */
+  reels_ligado: boolean;
+  reels_hora: string;
+  /** Controle interno: ofertas (hash) que ja viraram Reels, para nao repetir. */
+  reels_usados: string[];
   /** Controle interno: "<tipo>:<horario>:<jid>" -> dia (YYYY-MM-DD) em que ja saiu. */
   feitos: Record<string, string>;
 }
@@ -59,6 +64,9 @@ const PADRAO: ConfigPostsEspeciais = {
   corre_x_horario: "20:30",
   chamada_ligado: true,
   chamada_hora: "18:00",
+  reels_ligado: true,
+  reels_hora: "20:00",
+  reels_usados: [],
   feitos: {},
 };
 
@@ -92,6 +100,8 @@ export function salvarConfigPostsEspeciais(novo: Partial<ConfigPostsEspeciais>):
   if (novo.convite_hora && RE_HORA.test(novo.convite_hora)) cfg.convite_hora = novo.convite_hora;
   if (typeof novo.chamada_ligado === "boolean") cfg.chamada_ligado = novo.chamada_ligado;
   if (novo.chamada_hora && RE_HORA.test(novo.chamada_hora)) cfg.chamada_hora = novo.chamada_hora;
+  if (typeof novo.reels_ligado === "boolean") cfg.reels_ligado = novo.reels_ligado;
+  if (novo.reels_hora && RE_HORA.test(novo.reels_hora)) cfg.reels_hora = novo.reels_hora;
   if (novo.convites_manuais && typeof novo.convites_manuais === "object") {
     cfg.convites_manuais = Object.fromEntries(
       Object.entries(novo.convites_manuais)
@@ -294,6 +304,27 @@ export function destinosDaChamada(): Destino[] {
     .all() as unknown as Destino[];
 }
 
+/**
+ * O achado do dia para o Reels: a oferta de nota mais alta que saiu hoje em qualquer canal,
+ * com foto confiavel e que ainda nao virou Reels.
+ */
+export function achadoDoDiaParaReel(usados: string[] = lerConfigPostsEspeciais().reels_usados) {
+  const linhas = getDbGrupos()
+    .prepare(
+      `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.desconto_pct, o.cupom, o.imagem_url, o.nichos, o.hash_dedup, o.criado_em
+       FROM envios e JOIN ofertas o ON o.id = e.oferta_id
+       WHERE e.status = 'enviado' AND e.criado_em >= ? AND o.status != 'descartada'
+       GROUP BY o.id`
+    )
+    .all(inicioDoDiaISO()) as unknown as Array<DadosNota & { id: string; titulo: string; loja: string; preco: number; preco_antigo: number | null; desconto_pct: number | null; cupom: string | null; imagem_url: string; hash_dedup: string; criado_em: string }>;
+  const melhor = linhas
+    .filter((o) => !usados.includes(o.hash_dedup || o.id))
+    .map((o) => ({ o, foto: fotoConfiavel(o), nota: notaOferta(o, contextoDaNota(o)).nota }))
+    .filter((x) => x.foto)
+    .sort((a, b) => b.nota - a.nota)[0];
+  return melhor ? { ...melhor.o, imagem_url: melhor.foto } : null;
+}
+
 export function destinoDoX(): Destino | null {
   const d = getDb()
     .prepare("SELECT jid, nome, instancia FROM grupos_auto WHERE ativo = 1 AND jid LIKE 'buffer:%' AND instancia = 'twitter' LIMIT 1")
@@ -421,6 +452,31 @@ export async function tickPostsEspeciais(): Promise<string[]> {
           const semCota = !r.ok && /sem cota/.test(r.detalhe);
           if (r.ok || semCota || desistir(chave, dia)) marcarFeito(chave, dia);
           notas.push(`chamada ${d.nome}: ${r.ok ? "ok" : r.detalhe}`);
+        }
+      }
+    }
+    // Reels do achado do dia no Instagram, 1 vez por dia
+    if (cfg.reels_ligado) {
+      const desde = minuto - minutoDe(cfg.reels_hora);
+      if (desde >= 0 && desde <= TOLERANCIA_MIN) {
+        const { diaDoAno } = agoraNoFuso();
+        for (const d of destinosDaChamada().filter((x) => x.instancia === "instagram")) {
+          const chave = `reels:${cfg.reels_hora}:${d.jid}`;
+          if (lerConfigPostsEspeciais().feitos[chave] === dia) continue;
+          const achado = achadoDoDiaParaReel();
+          if (!achado) {
+            marcarFeito(chave, dia);
+            notas.push(`reels ${d.nome}: pulado (nenhuma oferta com foto hoje)`);
+            continue;
+          }
+          const r = await publicarReel(d.jid.slice(PREFIXO_BUFFER.length), achado, diaDoAno);
+          if (r.ok) {
+            const atual = lerConfigPostsEspeciais();
+            gravar({ ...atual, reels_usados: [achado.hash_dedup || achado.id, ...atual.reels_usados].slice(0, 30) });
+          }
+          const semCota = !r.ok && /sem cota/.test(r.detalhe);
+          if (r.ok || semCota || desistir(chave, dia)) marcarFeito(chave, dia);
+          notas.push(`reels ${d.nome}: ${r.ok ? "ok" : r.detalhe}`);
         }
       }
     }

@@ -68,6 +68,9 @@ export function gerarSnapshot(arquivoDb = dbPath) {
   }
 }
 
+/** Tabelas de passagem: as linhas somem sozinhas (ex.: trava de envio liberada), encolher e normal. */
+const TABELAS_TRANSITORIAS = new Set(["envios_claim"]);
+
 function compararSnapshots(base, atual) {
   const problemas = [];
   const mudancas = [];
@@ -75,6 +78,8 @@ function compararSnapshots(base, atual) {
   for (const t of Object.keys(base.tabelas)) {
     if (!(t in atual.tabelas)) {
       problemas.push(`Tabela ausente: ${t}`);
+    } else if (atual.tabelas[t] < base.tabelas[t] && TABELAS_TRANSITORIAS.has(t)) {
+      mudancas.push(`Tabela ${t} (transitoria): ${base.tabelas[t]} -> ${atual.tabelas[t]}`);
     } else if (atual.tabelas[t] < base.tabelas[t]) {
       problemas.push(`Tabela ${t} perdeu registros: ${base.tabelas[t]} -> ${atual.tabelas[t]}`);
     } else if (atual.tabelas[t] > base.tabelas[t]) {

@@ -185,7 +185,7 @@ export function montarComandoSchtasks(acao, nomeTarefa = TAREFA_BOT_PADRAO) {
 
 function executarSchtasks(acao, nomeTarefa) {
   const { cmd, args } = montarComandoSchtasks(acao, nomeTarefa);
-  return spawnSync(cmd, args, { encoding: "utf8" });
+  return spawnSync(cmd, args, { encoding: "utf8", windowsHide: true });
 }
 
 function tarefaBotExiste(nomeTarefa) {
@@ -282,7 +282,7 @@ async function enviarTelegramOperacional(tg, texto, log, desabilitado = false) {
 }
 
 function gitCmd(raiz, args) {
-  return execFileSync("git", args, { cwd: raiz, encoding: "utf8" }).trim();
+  return execFileSync("git", args, { cwd: raiz, encoding: "utf8", windowsHide: true }).trim();
 }
 
 async function checarPainel(segredo, timeoutMs = 15_000) {
@@ -326,7 +326,7 @@ function listarPidsBotWindows() {
     "$pids | Sort-Object pid -Unique | ConvertTo-Json -Compress",
   ].join("; ");
 
-  const r = spawnSync("powershell.exe", ["-NoProfile", "-Command", ps], { encoding: "utf8" });
+  const r = spawnSync("powershell.exe", ["-NoProfile", "-WindowStyle", "Hidden", "-Command", ps], { encoding: "utf8", windowsHide: true });
   const raw = (r.stdout || "").trim();
   if (!raw) return [];
   try {
@@ -341,7 +341,7 @@ function listarPidsBotWindows() {
 function taskkill(pid, forcado) {
   const args = ["/PID", String(pid), "/T"];
   if (forcado) args.push("/F");
-  return spawnSync("taskkill.exe", args, { encoding: "utf8" });
+  return spawnSync("taskkill.exe", args, { encoding: "utf8", windowsHide: true });
 }
 
 async function pararBotViaTarefa(nomeTarefa, timeoutGraciosoMs, log) {
@@ -405,6 +405,7 @@ function rodarNodeScript(raiz, scriptRelativo, args, sanitizar, log) {
   const res = spawnSync(process.execPath, [path.join(raiz, scriptRelativo), ...args], {
     cwd: raiz,
     encoding: "utf8",
+    windowsHide: true,
   });
   for (const linha of `${res.stdout || ""}\n${res.stderr || ""}`.split(/\r?\n/)) {
     if (linha.trim()) log(`  ${sanitizar(linha)}`);
@@ -455,8 +456,8 @@ export function executarBuildProducaoStaging(
   let r;
   try {
     r = isWin
-      ? executar("cmd.exe", ["/d", "/s", "/c", "npx next build"], { cwd: raiz, env, encoding: "utf8" })
-      : executar("npx", ["next", "build"], { cwd: raiz, env, encoding: "utf8" });
+      ? executar("cmd.exe", ["/d", "/s", "/c", "npx next build"], { cwd: raiz, env, encoding: "utf8", windowsHide: true })
+      : executar("npx", ["next", "build"], { cwd: raiz, env, encoding: "utf8", windowsHide: true });
   } finally {
     // O Next.js reescreve tsconfig.json e next-env.d.ts ao usar distDir customizado;
     // restaurar evita sujar a arvore git de producao.

@@ -361,6 +361,13 @@ if (ehPrincipal) {
       process.exitCode = 1;
     })
     .finally(async () => {
+      // Tarefas sem janela (uma vez so): nada de cmd piscando na tela a cada 5 min
+      try {
+        const { ocultarJanelas } = await import("./ocultar-janelas.mjs");
+        ocultarJanelas();
+      } catch (err) {
+        console.error("[vigia] janelas:", err instanceof Error ? err.message : String(err));
+      }
       // Deploy automatico: commit novo na main do GitHub vai para producao sozinho
       try {
         const { verificarDeploy } = await import("./deploy-auto.mjs");

@@ -57,7 +57,7 @@ export function lerSenhaBackup(
       const r = executar(
         "powershell.exe",
         ["-NoProfile", "-Command", "[System.Environment]::GetEnvironmentVariable('PEGA_BACKUP_SENHA','User')"],
-        { encoding: "utf8", timeout: 5_000 }
+        { encoding: "utf8", windowsHide: true, timeout: 5_000 }
       );
       if (r?.status === 0) return String(r.stdout || "").trim();
     } catch {
@@ -248,7 +248,7 @@ export function resolverRemoteRclone(env = process.env, { binario = resolverBina
   if (explicito) return explicito.replace(/\/+$/, "");
 
   try {
-    const r = executar(binario, ["listremotes"], { encoding: "utf8", timeout: 10_000 });
+    const r = executar(binario, ["listremotes"], { encoding: "utf8", windowsHide: true, timeout: 10_000 });
     if (r?.status === 0) {
       const lista = String(r.stdout || "")
         .split(/\r?\n/)
@@ -305,7 +305,7 @@ export function enviarBackupViaRclone(
   try {
     const info = criptografarPastaBackup(dirBackupOrigem, tmpEnc, senha);
 
-    const up = executar(binario, ["copyto", tmpEnc, destinoRemoto], { encoding: "utf8", timeout: 300_000 });
+    const up = executar(binario, ["copyto", tmpEnc, destinoRemoto], { encoding: "utf8", windowsHide: true, timeout: 300_000 });
     if (up.error || up.status !== 0) {
       const det = up.error?.message || (up.stderr || up.stdout || "").trim() || `codigo ${up.status ?? 1}`;
       throw new Error(`rclone copyto falhou: ${det.slice(0, 260)}`);
@@ -313,7 +313,7 @@ export function enviarBackupViaRclone(
 
     // Rotacao remota: lista apenas arquivos .enc gerenciados e remove excedentes alem dos N mais recentes
     const removidos = [];
-    const ls = executar(binario, ["lsf", remotoBase, "--files-only"], { encoding: "utf8", timeout: 60_000 });
+    const ls = executar(binario, ["lsf", remotoBase, "--files-only"], { encoding: "utf8", windowsHide: true, timeout: 60_000 });
     if (ls && ls.status === 0) {
       const encs = String(ls.stdout || "")
         .split(/\r?\n/)
@@ -323,7 +323,7 @@ export function enviarBackupViaRclone(
         .reverse();
       const antigos = encs.slice(Math.max(1, manter)).sort();
       for (const antigo of antigos) {
-        const del = executar(binario, ["deletefile", `${remotoBase}/${antigo}`], { encoding: "utf8", timeout: 60_000 });
+        const del = executar(binario, ["deletefile", `${remotoBase}/${antigo}`], { encoding: "utf8", windowsHide: true, timeout: 60_000 });
         if (del && del.status === 0) removidos.push(antigo);
       }
     }

@@ -6,7 +6,8 @@
  * Travas:
  * - so avanca em fast-forward (nunca descarta commit local);
  * - nao dispara com reinicio em andamento (.reinicio-agendado.lock) nem com arvore rastreada suja;
- * - o mesmo commit so e tentado uma vez: se o reinicio falhar e voltar atras, espera um commit novo.
+ * - o mesmo commit so e tentado uma vez: se o reinicio falhar e voltar atras, espera um commit novo;
+ * - espera a main ficar parada por ESPERA_MIN minutos: varios pushes seguidos viram um reinicio so.
  *
  * Uso manual: node scripts/deploy-auto.mjs [--dry-run]
  */
@@ -16,15 +17,18 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const ARQUIVO_ESTADO = "deploy-auto-estado.json";
+/** Minutos que o ultimo commit da main precisa ter antes do deploy (junta pushes em sequencia). */
+export const ESPERA_MIN = 15;
 
 /** Decisao pura (testavel): o que fazer com o estado atual do repositorio. */
-export function decidirDeploy({ head, remoto, ehAvanco, lockExiste, arvoreSuja, ultimoTentado }) {
+export function decidirDeploy({ head, remoto, ehAvanco, lockExiste, arvoreSuja, ultimoTentado, idadeRemotoMin = Infinity, esperaMin = ESPERA_MIN }) {
   if (!head || !remoto) return { acao: "nada", motivo: "git sem resposta" };
   if (head === remoto) return { acao: "nada", motivo: "em dia" };
   if (lockExiste) return { acao: "nada", motivo: "reinicio em andamento" };
   if (arvoreSuja) return { acao: "nada", motivo: "arquivos rastreados alterados na producao" };
   if (!ehAvanco) return { acao: "nada", motivo: "main local divergiu da remota (sem fast-forward)" };
   if (ultimoTentado === remoto) return { acao: "nada", motivo: `commit ${remoto.slice(0, 7)} ja foi tentado e nao ficou` };
+  if (idadeRemotoMin < esperaMin) return { acao: "nada", motivo: `aguardando a main ficar parada ${esperaMin} min (commit de ${Math.floor(idadeRemotoMin)} min)` };
   return { acao: "deploy", motivo: `${head.slice(0, 7)} -> ${remoto.slice(0, 7)}` };
 }
 
@@ -51,6 +55,7 @@ export function verificarDeploy({
   raiz = process.cwd(),
   dadosDir = process.env.PEGA_DADOS_DIR?.trim() || path.join(raiz, "dados"),
   dryRun = process.argv.includes("--dry-run"),
+  esperaMin = ESPERA_MIN,
   log = (m) => console.log(`[${new Date().toISOString()}] [deploy-auto] ${m}`),
 } = {}) {
   const backupsDir = path.join(dadosDir, "backups");
@@ -66,10 +71,12 @@ export function verificarDeploy({
   const ehAvanco = git(raiz, ["merge-base", "--is-ancestor", "HEAD", "origin/main"]).ok;
   const arvoreSuja = git(raiz, ["status", "--porcelain", "--untracked-files=no"]).saida.length > 0;
   const estado = lerEstado(estadoPath);
+  const quando = Number(git(raiz, ["log", "-1", "--format=%ct", "origin/main"]).saida) * 1000;
+  const idadeRemotoMin = Number.isFinite(quando) && quando > 0 ? (Date.now() - quando) / 60_000 : Infinity;
 
-  const decisao = decidirDeploy({ head, remoto, ehAvanco, lockExiste, arvoreSuja, ultimoTentado: estado.ultimoTentado });
+  const decisao = decidirDeploy({ head, remoto, ehAvanco, lockExiste, arvoreSuja, ultimoTentado: estado.ultimoTentado, idadeRemotoMin, esperaMin });
   if (decisao.acao !== "deploy") {
-    if (decisao.motivo !== "em dia") log(`sem deploy: ${decisao.motivo}`);
+    if (decisao.motivo !== "em dia" && !decisao.motivo.startsWith("commit ")) log(`sem deploy: ${decisao.motivo}`);
     return decisao;
   }
   if (dryRun) {
