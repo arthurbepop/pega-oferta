@@ -93,3 +93,13 @@ test("reels vem ligado as 20h e a busca do achado roda no banco vazio", () => {
   assert.equal(cfg.reels_amostra, "");
   assert.equal(achadoDoDiaParaReel([]), null);
 });
+
+test("navegador: no Windows procura Chrome, Edge e Brave tambem sem as variaveis de ambiente", async () => {
+  const { caminhosDoNavegador } = await import("../src/lib/navegador-local.ts");
+  const semEnv = caminhosDoNavegador("msedge", "win32", {});
+  assert.ok(semEnv.includes("C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"));
+  const brave = caminhosDoNavegador("brave", "win32", { LOCALAPPDATA: "C:\\Users\\A\\AppData\\Local" });
+  assert.ok(brave.includes("C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe"));
+  assert.ok(brave.includes("C:\\Users\\A\\AppData\\Local\\BraveSoftware\\Brave-Browser\\Application\\brave.exe"));
+  assert.deepEqual(caminhosDoNavegador("firefox", "win32", {}), []);
+});
