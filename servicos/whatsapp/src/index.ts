@@ -33,6 +33,7 @@ import makeWASocket, {
 } from "@whiskeysockets/baileys";
 import pino from "pino";
 import QRCode from "qrcode";
+import { criarFilaFifo, escreverJsonAtomico, validarIdInstancia } from "./helpers.js";
 
 const HOST = process.env.WHATSAPP_HOST || "127.0.0.1";
 const PORT = Number(process.env.WHATSAPP_PORT) || 4320;
@@ -131,6 +132,8 @@ interface InstanciaWa {
   saidas: number;
   /** Desde quando esta tentando reconectar (0 = conectado ou parado). */
   reconectandoDesde: number;
+  /** True quando desconectada manualmente ou durante encerramento do servico (impede ressurreicao). */
+  parada: boolean;
 }
 
 interface MsgCache {
@@ -160,9 +163,11 @@ function lembrarId(conjunto: Set<string>, id: string) {
 }
 
 function dirDaInstancia(id: string): string {
-  return id === "principal"
+  const valido = validarIdInstancia(id);
+  if (!valido) throw new Error(`ID de instancia invalido: ${id}`);
+  return valido === "principal"
     ? path.resolve(process.cwd(), ".sessao")
-    : path.resolve(process.cwd(), `.sessao-${id.replace(/[^a-zA-Z0-9_-]/g, "")}`);
+    : path.resolve(process.cwd(), `.sessao-${valido}`);
 }
 
 function criarRegistroInstancia(id: string, nome?: string): InstanciaWa {
@@ -190,6 +195,7 @@ function criarRegistroInstancia(id: string, nome?: string): InstanciaWa {
     ultimaQueda: "",
     saidas: 0,
     reconectandoDesde: 0,
+    parada: false,
   };
   instancias.set(id, inst);
   return inst;
@@ -216,7 +222,7 @@ function carregarInstanciasSalvas() {
 
 async function salvarInstancias() {
   const lista = Array.from(instancias.values()).map((i) => ({ id: i.id, nome: i.nome }));
-  await fs.writeFile(INSTANCIAS_FILE, JSON.stringify(lista, null, 2), "utf8");
+  await escreverJsonAtomico(INSTANCIAS_FILE, lista);
 }
 
 function guardarNoHistorico(item: MsgCache) {
@@ -270,10 +276,21 @@ function detectarLojaRapida(texto: string): string {
   return "";
 }
 
+const filaEspelho = criarFilaFifo<MsgCache>({
+  maxItens: 300,
+  concorrencia: 2,
+  chave: (item) => item.id,
+  processar: processarMensagemGrupoEspelhado,
+});
+
+function enfileirarMensagemEspelhada(item: MsgCache, ignorarAntigas = false) {
+  if (processadosIds.has(item.id)) return;
+  if (ignorarAntigas && Date.now() - item.timestampMs > 3 * 60 * 60_000) return;
+  filaEspelho.enfileirar(item);
+}
+
 async function processarMensagemGrupoEspelhado(item: MsgCache) {
   if (processadosIds.has(item.id)) return;
-  lembrarId(processadosIds, item.id);
-
   const nomeGrupo = nomesGrupos.get(item.jid) || item.jid;
   const origemLabel = `WhatsApp · ${nomeGrupo}`;
   const texto = item.texto;
@@ -282,7 +299,7 @@ async function processarMensagemGrupoEspelhado(item: MsgCache) {
   const pareceExpirado = /(?:esgotou|acabou|expirou|encerrad[oa]|j[aá]\s+era|sem\s+estoque|n[aã]o\s+funciona\s+mais)/i.test(texto);
   const pareceAcabando = /(?:acabando|[uú]ltimas?\s+unidades?|pouco\s+estoque|quase\s+acabando|corra\s+que\s+acaba)/i.test(texto);
   if (pareceExpirado || pareceAcabando) {
-    fetch(`${APP_URL}/api/cupons/status-auto`, {
+    await fetch(`${APP_URL}/api/cupons/status-auto`, {
       method: "POST",
       headers: CABECALHOS_PAINEL,
       signal: AbortSignal.timeout(20_000),
@@ -299,8 +316,9 @@ async function processarMensagemGrupoEspelhado(item: MsgCache) {
     /(?:cupom|cupons|c[oó]digo|desconto|off\b|meli|shopee|amazon|aliexpress)/i.test(texto) ||
     /\b[A-Z]{3,}[0-9]{1,}[A-Z0-9]*\b/.test(texto);
 
+  let okEnvio = true;
   if (temLink) {
-    await fetch(`${APP_URL}/api/v1/ofertas`, {
+    const r = await fetch(`${APP_URL}/api/v1/ofertas`, {
       method: "POST",
       headers: CABECALHOS_PAINEL,
       signal: AbortSignal.timeout(25_000),
@@ -310,11 +328,12 @@ async function processarMensagemGrupoEspelhado(item: MsgCache) {
         origem_label: origemLabel,
         criado_em: criadoEm,
       }),
-    }).catch(() => {});
+    }).catch(() => null);
+    if (!r || !r.ok) okEnvio = false;
   }
 
   if (temPistaCupom) {
-    await fetch(`${APP_URL}/api/cupons/capturar`, {
+    const r = await fetch(`${APP_URL}/api/cupons/capturar`, {
       method: "POST",
       headers: CABECALHOS_PAINEL,
       signal: AbortSignal.timeout(20_000),
@@ -322,8 +341,11 @@ async function processarMensagemGrupoEspelhado(item: MsgCache) {
         texto,
         origem_label: origemLabel,
       }),
-    }).catch(() => {});
+    }).catch(() => null);
+    if (!r || !r.ok) okEnvio = false;
   }
+
+  if (okEnvio) lembrarId(processadosIds, item.id);
 }
 
 async function importarHistoricoGrupo(jid: string): Promise<number> {
@@ -360,7 +382,7 @@ function carregarEspelho(): Set<string> {
 const gruposEspelhados = carregarEspelho();
 
 async function salvarEspelho() {
-  await fs.writeFile(ESPELHO_FILE, JSON.stringify([...gruposEspelhados], null, 2), "utf8");
+  await escreverJsonAtomico(ESPELHO_FILE, [...gruposEspelhados]);
 }
 
 function normalizarNumero(id?: string | null): string {
@@ -502,8 +524,38 @@ const MOTIVOS: Record<number, string> = {
   [DisconnectReason.unavailableService]: "servico do WhatsApp indisponivel",
 };
 
+let encerrandoServico = false;
+
+/** Para uma instancia limpando timers, listeners e socket para evitar vazamento ou ressurreicao. */
+async function pararInstancia(inst: InstanciaWa, fazerLogout = false) {
+  inst.parada = true;
+  if (inst.reconexao) {
+    clearTimeout(inst.reconexao);
+    inst.reconexao = null;
+  }
+  if (inst.vigia) {
+    clearInterval(inst.vigia);
+    inst.vigia = null;
+  }
+  const s = inst.sock;
+  inst.sock = null;
+  inst.iniciando = false;
+  inst.estado = "desconectado";
+  inst.qrDataUrl = null;
+  inst.reconectandoDesde = 0;
+  if (s) {
+    try {
+      if (fazerLogout) await comPrazo(s.logout(), 5_000, "logout timeout").catch(() => {});
+      else s.end(new Error("encerrado"));
+    } catch {
+      /* ignora erro ao fechar socket */
+    }
+  }
+}
+
 /** Espera da proxima tentativa: 2s, 4s, 8s... ate 1 minuto (5 min se a sessao abriu em outro lugar). */
 function agendarReconexao(inst: InstanciaWa, motivo: string, esperaMinMs = 0) {
+  if (encerrandoServico || inst.parada || !instancias.has(inst.id)) return;
   if (inst.reconexao) clearTimeout(inst.reconexao);
   inst.tentativas++;
   inst.reconectandoDesde ||= Date.now();
@@ -511,6 +563,7 @@ function agendarReconexao(inst: InstanciaWa, motivo: string, esperaMinMs = 0) {
   registrar(inst, `caiu: ${motivo}. Reconectando em ${Math.round(espera / 1000)}s (tentativa ${inst.tentativas}).`);
   inst.reconexao = setTimeout(() => {
     inst.reconexao = null;
+    if (encerrandoServico || inst.parada || !instancias.has(inst.id)) return;
     conectarInstancia(inst.id).catch((e) => {
       registrar(inst, `falha ao reconectar: ${e instanceof Error ? e.message : e}`);
       agendarReconexao(inst, "falha ao abrir a conexao");
@@ -584,6 +637,7 @@ function comPrazo<T>(p: Promise<T>, ms: number, msg: string): Promise<T> {
 
 async function conectarInstancia(id = "principal", nome?: string) {
   const inst = criarRegistroInstancia(id, nome);
+  inst.parada = false;
   await salvarInstancias();
   if (inst.iniciando || (inst.sock && inst.estado !== "desconectado")) return inst;
   inst.iniciando = true;
@@ -628,6 +682,7 @@ async function conectarInstancia(id = "principal", nome?: string) {
         atualizarCacheGrupos(inst, true).catch(() => {});
       }
       if (u.connection === "close") {
+        if (encerrandoServico || inst.parada || !instancias.has(inst.id)) return;
         const code = (u.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)
           ?.output?.statusCode;
         const erroMsg = (u.lastDisconnect?.error as Error | undefined)?.message || "";
@@ -661,7 +716,12 @@ async function conectarInstancia(id = "principal", nome?: string) {
           // Reiniciar pedido pelo WhatsApp e normal (logo depois do QR): volta na hora
           if (code === DisconnectReason.restartRequired) {
             inst.tentativas = 0;
-            setTimeout(() => conectarInstancia(inst.id).catch(() => agendarReconexao(inst, "falha ao reiniciar")), 500);
+            if (inst.reconexao) clearTimeout(inst.reconexao);
+            inst.reconexao = setTimeout(() => {
+              inst.reconexao = null;
+              if (encerrandoServico || inst.parada || !instancias.has(inst.id)) return;
+              conectarInstancia(inst.id).catch(() => agendarReconexao(inst, "falha ao reiniciar"));
+            }, 500);
           } else if (code === DisconnectReason.loggedOut) {
             agendarReconexao(inst, `${motivo} (conferindo antes de apagar a sessao)`, 10_000);
           } else {
@@ -689,7 +749,7 @@ async function conectarInstancia(id = "principal", nome?: string) {
         };
         guardarNoHistorico(item);
         if (gruposEspelhados.has(jid)) {
-          processarMensagemGrupoEspelhado(item).catch(() => {});
+          enfileirarMensagemEspelhada(item, true);
         }
       }
     });
@@ -730,7 +790,7 @@ async function conectarInstancia(id = "principal", nome?: string) {
         };
         guardarNoHistorico(item);
         if (gruposEspelhados.has(jid)) {
-          processarMensagemGrupoEspelhado(item).catch(() => {});
+          enfileirarMensagemEspelhada(item, false);
         }
       }
     });
@@ -1000,7 +1060,12 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  const urlObj = new URL(req.url || "/", `http://${HOST}:${PORT}`);
+  let urlObj: URL;
+  try {
+    urlObj = new URL(req.url || "/", `http://${HOST}:${PORT}`);
+  } catch {
+    return responder(res, 400, { erro: "URL invalida." });
+  }
   const rota = urlObj.pathname;
 
   try {
@@ -1023,7 +1088,9 @@ const server = http.createServer(async (req, res) => {
       if (body.nova === true || !id) {
         id = body.nova === true ? `wa_${Date.now().toString(36)}` : "principal";
       }
-      const inst = await conectarInstancia(id, nome || undefined);
+      const idValido = validarIdInstancia(id);
+      if (!idValido) return responder(res, 400, { erro: "ID de instancia invalido." });
+      const inst = await conectarInstancia(idValido, nome || undefined);
       return responder(res, 200, {
         ok: true,
         instancia: resumirInstancia(inst),
@@ -1034,25 +1101,24 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "POST" && rota === "/desconectar") {
       const body = await lerJson(req);
-      const id = String(body.instancia || "principal").trim() || "principal";
-      const inst = instancias.get(id);
+      const idValido = validarIdInstancia(String(body.instancia || "principal"));
+      if (!idValido) return responder(res, 400, { erro: "ID de instancia invalido." });
+      const inst = instancias.get(idValido);
       if (inst) {
-        if (inst.sock) {
-          await inst.sock.logout().catch(() => {});
-          inst.sock = null;
-        }
+        await pararInstancia(inst, true);
         await fs.rm(inst.sessaoDir, { recursive: true, force: true });
-        inst.estado = "desconectado";
-        inst.qrDataUrl = null;
         inst.numero = null;
         inst.gruposCache = [];
         inst.gruposCacheEm = 0;
-        if (id !== "principal") {
-          instancias.delete(id);
+        inst.tentativas = 0;
+        inst.sessaoRuim = 0;
+        inst.saidas = 0;
+        if (idValido !== "principal") {
+          instancias.delete(idValido);
           await salvarInstancias();
         }
       }
-      return responder(res, 200, { ok: true, instancia: id });
+      return responder(res, 200, { ok: true, instancia: idValido });
     }
 
     if (req.method === "GET" && rota === "/grupos") {
@@ -1060,7 +1126,9 @@ const server = http.createServer(async (req, res) => {
       const forcar = urlObj.searchParams.get("forcar") === "1";
 
       if (instParam && instParam !== "todas") {
-        const inst = instancias.get(instParam);
+        const idValido = validarIdInstancia(instParam);
+        if (!idValido) return responder(res, 400, { erro: "ID de instancia invalido." });
+        const inst = instancias.get(idValido);
         if (!inst || !inst.sock || inst.estado !== "conectado") {
           return responder(res, 200, { grupos: [] });
         }
@@ -1137,7 +1205,10 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "POST" && rota === "/espelho") {
       const body = await lerJson(req);
-      const lista = Array.isArray(body.grupos) ? (body.grupos as string[]) : [];
+      if (!Array.isArray(body.grupos)) {
+        return responder(res, 400, { erro: "Campo 'grupos' deve ser um array de JIDs." });
+      }
+      const lista = body.grupos as string[];
       const anteriores = new Set(gruposEspelhados);
       gruposEspelhados.clear();
       for (const jid of lista) if (typeof jid === "string" && jid.trim()) gruposEspelhados.add(jid.trim());
@@ -1242,9 +1313,10 @@ process.on("uncaughtException", (e) => {
  * Supervisor (a cada 1 min): nenhuma conexao com sessao salva fica parada. Pega o que a
  * reconexao normal nao pega: socket que fechou sem avisar e tentativa que travou no meio.
  */
-setInterval(() => {
+const supervisorTimer = setInterval(() => {
+  if (encerrandoServico) return;
   for (const inst of instancias.values()) {
-    if (inst.iniciando || inst.reconexao || inst.estado === "aguardando_qr") continue;
+    if (inst.parada || inst.iniciando || inst.reconexao || inst.estado === "aguardando_qr") continue;
     if (!fsSync.existsSync(path.join(inst.sessaoDir, "creds.json"))) continue;
     const s = inst.sock;
     const ws = (s as unknown as { ws?: { isClosed?: boolean } } | null)?.ws;
@@ -1269,6 +1341,25 @@ setInterval(() => {
     }
   }
 }, 60_000);
+
+async function encerrarServicoLimpo(sinal: string) {
+  if (encerrandoServico) return;
+  encerrandoServico = true;
+  console.log(`[pega-oferta/whatsapp] recebendo ${sinal}; encerrando conexoes e servidor...`);
+  clearInterval(supervisorTimer);
+  const forcaSaida = setTimeout(() => process.exit(0), 5_000);
+  forcaSaida.unref();
+  await Promise.allSettled(Array.from(instancias.values()).map((inst) => pararInstancia(inst, false)));
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  process.exit(0);
+}
+
+process.on("SIGINT", () => {
+  encerrarServicoLimpo("SIGINT").catch(() => process.exit(1));
+});
+process.on("SIGTERM", () => {
+  encerrarServicoLimpo("SIGTERM").catch(() => process.exit(1));
+});
 
 carregarInstanciasSalvas();
 
