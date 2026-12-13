@@ -1,0 +1,65 @@
+name: CI Pega-Oferta
+
+on:
+  push:
+    branches: [main, estabilizacao]
+  pull_request:
+    branches: [main, estabilizacao]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verificar:
+    name: Typecheck, Testes, Build e Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            servicos/whatsapp/package-lock.json
+
+      - name: Instalar dependencias (raiz)
+        run: npm ci
+
+      - name: Instalar dependencias (servicos/whatsapp)
+        working-directory: servicos/whatsapp
+        run: npm ci
+
+      - name: Preparar fixture SQLite v1 para ensaios de migracao/indices (AUD-05 e AUD-16)
+        run: |
+          node --experimental-strip-types -e '
+            import fs from "node:fs";
+            import path from "node:path";
+            import { DatabaseSync } from "node:sqlite";
+            import { MIGRACOES } from "./src/lib/migrations.ts";
+            const dir = path.resolve("dados/backups/ci-fixture/dados");
+            fs.mkdirSync(dir, { recursive: true });
+            const db = new DatabaseSync(path.join(dir, "pega-oferta.db"));
+            MIGRACOES[0].aplicar(db);
+            db.exec("PRAGMA user_version = 1;");
+            db.close();
+          '
+
+      - name: Verificar (typecheck raiz + WhatsApp, testes e next build)
+        run: npm run verificar
+
+      - name: Auditoria de dependencias de producao (raiz)
+        run: npm audit --omit=dev
+
+      - name: Auditoria de dependencias de producao (servicos/whatsapp)
+        working-directory: servicos/whatsapp
+        run: npm audit --omit=dev
