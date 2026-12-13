@@ -115,3 +115,16 @@ test("nome do produto na tela: curto, sem reticencias e sem palavra de enfeite",
     assert.doesNotMatch(n, /…|\.\.\.|\s(de|com|e)$/);
   }
 });
+
+test("trilha pronta: as duas versoes (com e sem o 'de R$') viram quadros AAC-LC 48 kHz estereo de 12s", async () => {
+  const { lerAdts } = await import("../src/lib/reel-video.ts");
+  for (const nome of ["trilha-com-de.aac", "trilha-sem-de.aac"]) {
+    const a = lerAdts(fs.readFileSync(path.join("assets", "reel", nome)));
+    assert.equal(a.taxa, 48000);
+    assert.equal(a.canais, 2);
+    assert.deepEqual([...a.asc], [0x11, 0x90]);
+    const segundos = (a.quadros.length * 1024) / a.taxa;
+    assert.ok(segundos > 11.9 && segundos < 12.2, `${nome}: ${segundos}s`);
+  }
+  assert.throws(() => lerAdts(Buffer.from([1, 2, 3, 4, 5, 6, 7, 8])), /inválida/);
+});

@@ -1,8 +1,9 @@
 /**
  * Reels do achado do dia: motion graphics de 12s com a identidade do dois pila e trilha original.
  * Sem ffmpeg e sem nada para instalar: o Chrome/Edge do PC (o mesmo que o pega ja usa) desenha
- * os quadros num canvas (assets/reel/motor.js), codifica H.264 + AAC pelo WebCodecs e o
- * mp4-simples monta o arquivo. Se o navegador nao tiver AAC, o video sai sem som.
+ * os quadros num canvas (assets/reel/motor.js) e codifica H.264 pelo WebCodecs; a trilha original
+ * (musica + efeitos no tempo das animacoes, masterizada a -14 LUFS) ja vem pronta em AAC em
+ * assets/reel, e o mp4-simples junta os dois.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -115,10 +116,44 @@ type Resultado = {
   codec?: string;
   avcC?: string;
   quadros?: Array<{ b64: string; chave: boolean }>;
-  audio?: { asc?: string; quadros?: string[]; taxa?: number; motivo?: string };
-  pcm?: string | null;
   quadrosJpeg?: Record<string, string>;
 };
+
+/** Separa os quadros AAC de um arquivo ADTS (a trilha pronta em assets/reel). */
+export function lerAdts(adts: Buffer): AudioAac {
+  const quadros: Buffer[] = [];
+  let taxa = 48000;
+  let canais = 2;
+  let objeto = 2;
+  let indiceTaxa = 3;
+  for (let i = 0; i + 7 <= adts.length; ) {
+    if (adts[i] !== 0xff || (adts[i + 1] & 0xf0) !== 0xf0) throw new Error("Trilha AAC inválida.");
+    const semCrc = adts[i + 1] & 0x01;
+    objeto = ((adts[i + 2] >> 6) & 0x03) + 1;
+    indiceTaxa = (adts[i + 2] >> 2) & 0x0f;
+    canais = ((adts[i + 2] & 0x01) << 2) | (adts[i + 3] >> 6);
+    const tam = ((adts[i + 3] & 0x03) << 11) | (adts[i + 4] << 3) | (adts[i + 5] >> 5);
+    const cab = semCrc ? 7 : 9;
+    if (tam <= cab || i + tam > adts.length) break;
+    quadros.push(adts.subarray(i + cab, i + tam));
+    i += tam;
+  }
+  taxa = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000][indiceTaxa] || 48000;
+  // AudioSpecificConfig: 5 bits objeto, 4 bits indice da taxa, 4 bits canais
+  const asc = Buffer.from([(objeto << 3) | (indiceTaxa >> 1), ((indiceTaxa & 1) << 7) | (canais << 3)]);
+  return { asc, quadros, taxa, canais };
+}
+
+/** Trilha original (musica + efeitos no tempo do motor, -14 LUFS): com ou sem a parte do "de R$". */
+function trilha(r: RoteiroReel): AudioAac | null {
+  const b = lerSeExiste(arquivo("assets", "reel", r.precoAntigo ? "trilha-com-de.aac" : "trilha-sem-de.aac"));
+  if (!b) return null;
+  try {
+    return lerAdts(b);
+  } catch {
+    return null;
+  }
+}
 
 async function rodarMotor(dados: Record<string, unknown>, executavel?: string): Promise<Resultado> {
   const navegador = await chromium.launch({ executablePath: executavel || localizarNavegador(), headless: true });
@@ -139,38 +174,21 @@ export interface VideoReel {
   roteiro: RoteiroReel;
   /** "aac" ou o motivo de ter saido sem som. */
   audio: string;
-  /** Trilha em PCM 16 bits estereo 48 kHz (so quando pedida, para conferencia). */
-  pcm?: Buffer;
 }
 
 export async function gerarReel(
   oferta: OfertaRoteiro & { imagem_url: string },
   semente: number,
-  opcoes: {
-    executavel?: string;
-    devolverPcm?: boolean;
-    fotoPronta?: Buffer;
-    /** So para previa/conferencia fora do Windows: codifica o PCM da trilha quando o navegador nao tem AAC. */
-    aacExterno?: (pcm: Buffer) => Promise<AudioAac | null>;
-  } = {}
+  opcoes: { executavel?: string; fotoPronta?: Buffer } = {}
 ): Promise<VideoReel> {
   const roteiro = montarRoteiro(oferta, semente);
   const imagens = await imagensDoReel(roteiro, oferta.loja, oferta.imagem_url, opcoes.fotoPronta);
-  const r = await rodarMotor({ roteiro, imagens, fontes: fontes(), devolverPcm: Boolean(opcoes.devolverPcm || opcoes.aacExterno) }, opcoes.executavel);
+  const r = await rodarMotor({ roteiro, imagens, fontes: fontes() }, opcoes.executavel);
   if (r.erro || !r.avcC || !r.quadros?.length) throw new Error(`Vídeo do Reels falhou: ${r.erro || "sem quadros"}`);
   const quadros: QuadroH264[] = r.quadros.map((q) => ({ dados: Buffer.from(q.b64, "base64"), chave: q.chave }));
-  const pcm = r.pcm ? Buffer.from(r.pcm, "base64") : undefined;
-  let audio: AudioAac | null =
-    r.audio?.asc && r.audio.quadros?.length
-      ? { asc: Buffer.from(r.audio.asc, "base64"), quadros: r.audio.quadros.map((q) => Buffer.from(q, "base64")), taxa: r.audio.taxa || 48000, canais: 2 }
-      : null;
-  let origem = audio ? "aac" : r.audio?.motivo || "sem audio";
-  if (!audio && pcm && opcoes.aacExterno) {
-    audio = await opcoes.aacExterno(pcm);
-    if (audio) origem = "aac externo";
-  }
+  const audio = trilha(roteiro);
   const mp4 = montarMp4({ avcC: Buffer.from(r.avcC, "base64"), quadros, largura: LARGURA_REEL, altura: ALTURA_REEL, fps: FPS_REEL, audio });
-  return { mp4, roteiro, audio: origem, pcm };
+  return { mp4, roteiro, audio: audio ? "aac" : "sem trilha" };
 }
 
 /** Quadros soltos em JPEG (conferencia visual, sem codificar video). */
