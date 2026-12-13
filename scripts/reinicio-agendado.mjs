@@ -604,6 +604,46 @@ async function aguardarValidacaoPosBoot({
   return { infoDb, wa, coletaNova };
 }
 
+export const MAX_IDADE_LOCK_MS = 30 * 60_000;
+
+function processoExiste(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // EPERM significa que o processo existe, apenas pertence a outro usuario/sessao
+    return err?.code === "EPERM";
+  }
+}
+
+/**
+ * Avalia se `.reinicio-agendado.lock` representa uma execucao realmente ativa.
+ * Ignora trava obsoleta se o JSON estiver corrompido, se tiver mais de 30 min ou se o PID nao existir mais.
+ */
+export function avaliarLockReinicio(
+  lockPath,
+  { agoraMs = Date.now(), maxIdadeMs = MAX_IDADE_LOCK_MS, pidExiste = processoExiste } = {}
+) {
+  if (!fs.existsSync(lockPath)) return { ativo: false, obsoleto: false, motivo: "" };
+  let dados = null;
+  try {
+    dados = JSON.parse(fs.readFileSync(lockPath, "utf8"));
+  } catch {
+    return { ativo: false, obsoleto: true, motivo: "arquivo de lock corrompido/ilegivel" };
+  }
+  const inicioMs = dados?.inicio ? Date.parse(dados.inicio) : NaN;
+  const pid = Number(dados?.pid);
+  if (!Number.isFinite(inicioMs) || agoraMs - inicioMs > maxIdadeMs) {
+    const min = Number.isFinite(inicioMs) ? Math.round((agoraMs - inicioMs) / 60_000) : "?";
+    return { ativo: false, obsoleto: true, motivo: `lock expirado (${min} min > 30 min)` };
+  }
+  if (!pidExiste(pid)) {
+    return { ativo: false, obsoleto: true, motivo: `PID ${pid || "?"} nao existe mais` };
+  }
+  return { ativo: true, obsoleto: false, motivo: `PID ${pid} ativo desde ${dados.inicio}` };
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const raiz = process.cwd();
@@ -627,9 +667,18 @@ async function main() {
     fs.appendFileSync(logPath, `${linha}\n`, "utf8");
   };
 
-  if (fs.existsSync(lockPath)) {
-    log("[lock] Ja existe um reinicio agendado em andamento (.reinicio-agendado.lock). Abortando.");
+  const estadoLock = avaliarLockReinicio(lockPath);
+  if (estadoLock.ativo) {
+    log(`[lock] Ja existe um reinicio agendado em andamento (${estadoLock.motivo}). Abortando.`);
     process.exit(1);
+  }
+  if (estadoLock.obsoleto) {
+    log(`[lock] Removendo lock obsoleto (${estadoLock.motivo}) e prosseguindo.`);
+    try {
+      fs.rmSync(lockPath, { force: true });
+    } catch {
+      /* ignora */
+    }
   }
   fs.writeFileSync(lockPath, JSON.stringify({ pid: process.pid, inicio: new Date().toISOString(), dryRun: opts.dryRun }), "utf8");
 
