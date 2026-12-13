@@ -16,6 +16,7 @@
     "producao": "node scripts/tudo.mjs --producao --garantir-build",
     "resetar-conta": "node --experimental-sqlite scripts/resetar-conta.mjs",
     "backup": "node scripts/backup.mjs --testar-restauracao",
+    "backup:diario": "node scripts/backup-diario.mjs",
     "snapshot": "node scripts/snapshot.mjs",
     "verificar": "node scripts/verificar.mjs",
     "typecheck": "tsc --noEmit",
