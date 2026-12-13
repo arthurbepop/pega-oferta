@@ -21,7 +21,9 @@ export async function POST(req: Request) {
       if (!cnx.token) {
         return NextResponse.json({ ok: false, detalhe: "Cole o token do @BotFather primeiro." });
       }
-      const res = await fetch(`https://api.telegram.org/bot${cnx.token}/getMe`);
+      const res = await fetch(`https://api.telegram.org/bot${cnx.token}/getMe`, {
+        signal: AbortSignal.timeout(10_000),
+      });
       const data = (await res.json()) as { ok?: boolean; result?: { username?: string }; description?: string };
       const ok = Boolean(res.ok && data.ok);
       const status = ok ? "conectada" : "erro";
@@ -40,6 +42,7 @@ export async function POST(req: Request) {
       }
       const base = cnx.endpoint.replace(/\/+$/, "");
       const res = await fetchConexao(`${base}/instance/connectionState/${encodeURIComponent(cnx.instancia)}`, {
+        signal: AbortSignal.timeout(10_000),
         headers: { apikey: cnx.token },
       });
       const ok = res.ok;
@@ -56,7 +59,10 @@ export async function POST(req: Request) {
     }
 
     if (cnx.endpoint) {
-      const res = await fetchConexao(cnx.endpoint, { method: "HEAD" }).catch((e) => (e instanceof EnderecoBloqueado ? "bloqueado" as const : null));
+      const res = await fetchConexao(cnx.endpoint, {
+        method: "HEAD",
+        signal: AbortSignal.timeout(10_000),
+      }).catch((e) => (e instanceof EnderecoBloqueado ? "bloqueado" as const : null));
       if (res === "bloqueado") {
         return NextResponse.json({ ok: false, detalhe: "Endereço local ou da rede interna bloqueado. Se a sua API roda na sua rede, coloque PEGA_PERMITIR_ENDPOINT_LOCAL=1 no .env e reinicie." });
       }
