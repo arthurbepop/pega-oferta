@@ -88,3 +88,102 @@ test("Fase 5.3: rotacionarBackupsNuvem mantem os 7 .enc mais recentes sem apagar
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("Fase 5.3 (rclone): envia .enc via rclone copyto, rotaciona mantendo 7 mais recentes no Drive e limpa arquivo temporario", async () => {
+  const mod = await import("../scripts/backup-nuvem.mjs");
+  assert.equal(typeof mod.enviarBackupViaRclone, "function");
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pega-f5-rclone-"));
+  try {
+    const origem = path.join(tmp, "bkp");
+    fs.mkdirSync(path.join(origem, "dados"), { recursive: true });
+    fs.writeFileSync(path.join(origem, "dados", "pega-oferta.db"), "db-bytes");
+
+    const chamadas = [];
+    let tmpEncCriado = "";
+    const arquivosNoDrive = [
+      "pega-oferta-2026-12-01_03-00-00.enc",
+      "pega-oferta-2026-12-02_03-00-00.enc",
+      "pega-oferta-2026-12-03_03-00-00.enc",
+      "pega-oferta-2026-12-04_03-00-00.enc",
+      "pega-oferta-2026-12-05_03-00-00.enc",
+      "pega-oferta-2026-12-06_03-00-00.enc",
+      "pega-oferta-2026-12-07_03-00-00.enc",
+      "pega-oferta-2026-12-08_03-00-00.enc",
+      "pega-oferta-2026-12-13_03-00-00.enc",
+      "arquivo-usuario.txt",
+    ];
+
+    const executar = (_bin, args) => {
+      chamadas.push(args);
+      if (args[0] === "copyto") {
+        tmpEncCriado = args[1];
+        assert.ok(fs.existsSync(tmpEncCriado), "arquivo .enc temporario deve existir na hora do upload");
+        assert.equal(args[2], "gdrive:pega-oferta-backups/pega-oferta-2026-12-13_03-00-00.enc");
+        return { status: 0, stdout: "", stderr: "" };
+      }
+      if (args[0] === "lsf") {
+        return { status: 0, stdout: arquivosNoDrive.join("\n") + "\n", stderr: "" };
+      }
+      if (args[0] === "deletefile") {
+        return { status: 0, stdout: "", stderr: "" };
+      }
+      return { status: 0, stdout: "", stderr: "" };
+    };
+
+    const res = mod.enviarBackupViaRclone(origem, {
+      remote: "gdrive:pega-oferta-backups",
+      senha: "SenhaForteRclone#2026!",
+      agora: new Date("2026-12-13T06:00:00.000Z"), // 03:00 BRT
+      manter: 7,
+      executar,
+      binario: "rclone",
+    });
+
+    assert.equal(res.enviado, true);
+    assert.equal(res.remoto, "gdrive:pega-oferta-backups/pega-oferta-2026-12-13_03-00-00.enc");
+    // 9 arquivos .enc -> remove os 2 mais antigos (01 e 02), nunca remove arquivo-usuario.txt
+    assert.deepEqual(res.removidos, [
+      "pega-oferta-2026-12-01_03-00-00.enc",
+      "pega-oferta-2026-12-02_03-00-00.enc",
+    ]);
+    assert.equal(fs.existsSync(tmpEncCriado), false, "arquivo .enc temporario deve ser removido apos upload");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("Fase 5.3 (rclone): falha no envio avisa no Telegram (sem vazar senha) e nao derruba backup local", async () => {
+  const mod = await import("../scripts/backup-nuvem.mjs");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pega-f5-rclone-fail-"));
+  try {
+    const origem = path.join(tmp, "bkp");
+    fs.mkdirSync(origem, { recursive: true });
+    fs.writeFileSync(path.join(origem, "manifesto.json"), "{}");
+
+    const senhaSecreta = "SenhaUltraSecreta#2026!";
+    const avisos = [];
+
+    const out = await mod.enviarBackupParaNuvemSeConfigurado(origem, {
+      env: {
+        PEGA_BACKUP_SENHA: senhaSecreta,
+        PEGA_BACKUP_RCLONE_REMOTE: "gdrive:pega-oferta-backups",
+      },
+      agora: new Date("2026-12-13T06:00:00.000Z"),
+      log: () => {},
+      executar: () => ({ status: 1, stdout: "", stderr: `oauth2 token expired (${senhaSecreta})` }),
+      binario: "rclone",
+      notificarTelegram: async (msg) => {
+        avisos.push(msg);
+        return { ok: true };
+      },
+    });
+
+    assert.equal(out.enviado, false, "falha deve retornar enviado=false sem lancar excecao");
+    assert.equal(avisos.length, 1, "deve avisar no Telegram operacional quando envio ao Drive falhar");
+    assert.match(avisos[0], /Google Drive|rclone|backup/i);
+    assert.equal(avisos[0].includes(senhaSecreta), false, "alerta no Telegram nunca pode conter a senha");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

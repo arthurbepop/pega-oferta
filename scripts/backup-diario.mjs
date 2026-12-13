@@ -113,7 +113,7 @@ export async function executarBackupDiario({
     );
   }
 
-  const nuvem = enviarBackupParaNuvemSeConfigurado(destinoDiario, { agora });
+  const nuvem = await enviarBackupParaNuvemSeConfigurado(destinoDiario, { agora, dadosDir });
 
   return { destinoDiario, destinoSemanal, rotacao, nuvem };
 }

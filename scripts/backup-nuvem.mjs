@@ -1,20 +1,23 @@
 /**
- * Backup externo criptografado (AES-256-GCM + scrypt + gzip) para pasta sincronizada na nuvem
- * (OneDrive, Google Drive para desktop ou caminho customizado via PEGA_BACKUP_NUVEM_DIR).
+ * Backup externo criptografado (AES-256-GCM + scrypt + gzip) para Google Drive via rclone
+ * (remote padrao: `gdrive:pega-oferta-backups`), com fallback opcional para pasta sincronizada local.
  *
  * Seguranca:
  * - A senha vem EXCLUSIVAMENTE de process.env.PEGA_BACKUP_SENHA (>= 12 caracteres).
- * - Nunca grava ou imprime a senha em log, stdout, stderr ou repositorio.
- * - Escrita atomica (.tmp -> rename) para o cliente de nuvem nunca sincronizar arquivo parcial.
- * - Mantem apenas os 7 arquivos `pega-oferta-*.enc` mais recentes na pasta externa.
+ * - Nunca grava ou imprime a senha em log, stdout, stderr, alerta Telegram ou repositorio.
+ * - Mantem apenas os 7 arquivos `pega-oferta-*.enc` mais recentes no Drive (ou pasta externa).
+ * - Se o envio falhar, avisa no Telegram operacional sem afetar o backup local.
  *
  * Uso:
- *   node scripts/backup-nuvem.mjs --origem <pasta-backup> [--destino-nuvem <pasta>]
+ *   node scripts/backup-nuvem.mjs --origem <pasta-backup> [--remote gdrive:pega-oferta-backups]
  *   node scripts/backup-nuvem.mjs --descriptografar <arquivo.enc> --saida <pasta-restauracao>
  */
+import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import zlib from "node:zlib";
 import { pathToFileURL } from "node:url";
 import { relogioNoFuso } from "../src/lib/fuso.ts";
@@ -27,6 +30,7 @@ const HEADER_LEN = MAGIC.length + SALT_LEN + IV_LEN + TAG_LEN; // 68 bytes
 const SCRYPT_OPTS = { N: 16384, r: 8, p: 1 };
 const MIN_SENHA = 12;
 export const MANTER_NUVEM_PADRAO = 7;
+export const REMOTE_PADRAO_GDRIVE = "gdrive:pega-oferta-backups";
 
 const RE_ARQUIVO_NUVEM = /^pega-oferta-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.enc$/;
 
@@ -34,6 +38,18 @@ function validarSenha(senha) {
   if (typeof senha !== "string" || senha.length < MIN_SENHA) {
     throw new Error(`PEGA_BACKUP_SENHA deve ter pelo menos ${MIN_SENHA} caracteres.`);
   }
+}
+
+function sanitizarMensagem(texto, segredos = []) {
+  let out = String(texto ?? "");
+  for (const s of segredos) {
+    if (typeof s === "string" && s.length >= 4) {
+      out = out.split(s).join("<redacted>");
+    }
+  }
+  return out
+    .replace(/bot\d{5,}:[A-Za-z0-9_-]{15,}/g, "bot<redacted>")
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1<redacted>");
 }
 
 function coletarArquivosRecursivo(dirRaiz, sub = "", saida = []) {
@@ -172,7 +188,7 @@ export function descriptografarBackup(arquivoEnc, senha, dirSaida) {
   return desempacotarDiretorio(pacote, dirSaida);
 }
 
-/** Mantem apenas os N arquivos `pega-oferta-*.enc` mais recentes na pasta da nuvem. */
+/** Mantem apenas os N arquivos `pega-oferta-*.enc` mais recentes na pasta local sincronizada. */
 export function rotacionarBackupsNuvem(pastaNuvem, manter = MANTER_NUVEM_PADRAO) {
   const removidos = [];
   if (!fs.existsSync(pastaNuvem)) return removidos;
@@ -190,7 +206,36 @@ export function rotacionarBackupsNuvem(pastaNuvem, manter = MANTER_NUVEM_PADRAO)
   return removidos;
 }
 
-/** Resolve a pasta sincronizada da nuvem (PEGA_BACKUP_NUVEM_DIR -> OneDrive -> Google Drive). */
+export function resolverBinarioRclone(env = process.env) {
+  const explicito = (env.PEGA_RCLONE_BIN || "").trim();
+  if (explicito) return explicito;
+  if (process.platform === "win32" && env.LOCALAPPDATA) {
+    const linkWinget = path.join(env.LOCALAPPDATA, "Microsoft", "WinGet", "Links", "rclone.exe");
+    if (fs.existsSync(linkWinget)) return linkWinget;
+  }
+  return "rclone";
+}
+
+export function resolverRemoteRclone(env = process.env, { binario = resolverBinarioRclone(env), executar = spawnSync } = {}) {
+  const explicito = (env.PEGA_BACKUP_RCLONE_REMOTE || "").trim();
+  if (explicito) return explicito.replace(/\/+$/, "");
+
+  try {
+    const r = executar(binario, ["listremotes"], { encoding: "utf8", timeout: 10_000 });
+    if (r?.status === 0) {
+      const lista = String(r.stdout || "")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (lista.includes("gdrive:")) return REMOTE_PADRAO_GDRIVE;
+    }
+  } catch {
+    /* rclone nao disponivel ou nao configurado */
+  }
+  return "";
+}
+
+/** Resolve a pasta local sincronizada (fallback quando rclone nao esta configurado). */
 export function resolverDestinoNuvem(env = process.env) {
   const explicito = (env.PEGA_BACKUP_NUVEM_DIR || "").trim();
   if (explicito) return path.resolve(explicito);
@@ -199,52 +244,174 @@ export function resolverDestinoNuvem(env = process.env) {
   if (oneDrive && fs.existsSync(oneDrive)) {
     return path.join(oneDrive, "Backups", "pega-oferta");
   }
-
-  for (const candidato of ["G:\\Meu Drive", "G:\\My Drive"]) {
-    if (fs.existsSync(candidato)) {
-      return path.join(candidato, "Backups", "pega-oferta");
-    }
-  }
   return "";
 }
 
+function nomeArquivoEnc(agora = new Date()) {
+  const r = relogioNoFuso(agora);
+  const p = (n) => String(n).padStart(2, "0");
+  return `pega-oferta-${r.dia}_${p(r.h)}-${p(r.m)}-${p(r.s)}.enc`;
+}
+
 /**
- * Executa backup externo criptografado se PEGA_BACKUP_SENHA e destino da nuvem estiverem configurados.
- * Nunca imprime a senha em logs.
+ * Gera o .enc temporario (AES-256-GCM), envia ao Google Drive com `rclone copyto`,
+ * mantem os N .enc mais recentes no remoto e apaga o .enc temporario no finally.
  */
-export function enviarBackupParaNuvemSeConfigurado(
+export function enviarBackupViaRclone(
+  dirBackupOrigem,
+  {
+    remote = REMOTE_PADRAO_GDRIVE,
+    senha,
+    agora = new Date(),
+    manter = MANTER_NUVEM_PADRAO,
+    executar = spawnSync,
+    binario = resolverBinarioRclone(),
+  } = {}
+) {
+  validarSenha(senha);
+  const remotoBase = remote.replace(/\/+$/, "");
+  const nome = nomeArquivoEnc(agora);
+  const destinoRemoto = `${remotoBase}/${nome}`;
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pega-oferta-enc-"));
+  const tmpEnc = path.join(tmpDir, nome);
+
+  try {
+    const info = criptografarPastaBackup(dirBackupOrigem, tmpEnc, senha);
+
+    const up = executar(binario, ["copyto", tmpEnc, destinoRemoto], { encoding: "utf8", timeout: 300_000 });
+    if (up.error || up.status !== 0) {
+      const det = up.error?.message || (up.stderr || up.stdout || "").trim() || `codigo ${up.status ?? 1}`;
+      throw new Error(`rclone copyto falhou: ${det.slice(0, 260)}`);
+    }
+
+    // Rotacao remota: lista apenas arquivos .enc gerenciados e remove excedentes alem dos N mais recentes
+    const removidos = [];
+    const ls = executar(binario, ["lsf", remotoBase, "--files-only"], { encoding: "utf8", timeout: 60_000 });
+    if (ls && ls.status === 0) {
+      const encs = String(ls.stdout || "")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((n) => RE_ARQUIVO_NUVEM.test(n))
+        .sort()
+        .reverse();
+      const antigos = encs.slice(Math.max(1, manter)).sort();
+      for (const antigo of antigos) {
+        const del = executar(binario, ["deletefile", `${remotoBase}/${antigo}`], { encoding: "utf8", timeout: 60_000 });
+        if (del && del.status === 0) removidos.push(antigo);
+      }
+    }
+
+    return {
+      enviado: true,
+      modo: "rclone",
+      remoto: destinoRemoto,
+      arquivos: info.arquivos,
+      bytes: info.bytes,
+      removidos,
+    };
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+async function notificarFalhaTelegramOperacional(dadosDir, texto) {
+  try {
+    const dbPath = path.join(dadosDir, "pega-oferta.db");
+    if (!fs.existsSync(dbPath)) return { ok: false, motivo: "banco ausente" };
+    const db = new DatabaseSync(dbPath, { readOnly: true });
+    let token = "";
+    let chatId = "";
+    try {
+      db.exec("PRAGMA busy_timeout = 5000;");
+      const bot = db
+        .prepare("SELECT token FROM conexoes WHERE tipo = 'telegram' AND ativa = 1 ORDER BY criado_em LIMIT 1")
+        .get();
+      token = String(bot?.token || "").trim();
+      const cfg = db.prepare("SELECT valor FROM configuracoes WHERE chave = 'operacao_respostas'").get();
+      if (cfg?.valor) chatId = String(JSON.parse(cfg.valor)?.chat_id || "").trim();
+    } finally {
+      db.close();
+    }
+    if (!token || !chatId) return { ok: false, motivo: "Telegram operacional nao pareado" };
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text: texto }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const d = await res.json().catch(() => ({}));
+    return { ok: Boolean(res.ok && d?.ok), motivo: d?.description || `HTTP ${res.status}` };
+  } catch (err) {
+    return { ok: false, motivo: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
+ * Executa backup externo criptografado (Google Drive via rclone ou pasta local sincronizada).
+ * Se o envio falhar, avisa no Telegram operacional (sem vazar a senha) e NAO afeta o backup local.
+ */
+export async function enviarBackupParaNuvemSeConfigurado(
   dirBackupOrigem,
   {
     env = process.env,
+    dadosDir = (env.PEGA_DADOS_DIR || "").trim() || path.join(process.cwd(), "dados"),
     agora = new Date(),
     manter = MANTER_NUVEM_PADRAO,
     log = console.log,
+    executar = spawnSync,
+    binario = resolverBinarioRclone(env),
+    notificarTelegram,
   } = {}
 ) {
-  const pastaNuvem = resolverDestinoNuvem(env);
   const senha = env.PEGA_BACKUP_SENHA || "";
-  if (!pastaNuvem) {
-    log("[backup-nuvem] Pasta de nuvem nao configurada/detectada (defina PEGA_BACKUP_NUVEM_DIR). Pulando copia externa.");
-    return { enviado: false, motivo: "sem_pasta_nuvem" };
+  const remote = resolverRemoteRclone(env, { binario, executar });
+  const pastaLocal = remote ? "" : resolverDestinoNuvem(env);
+
+  if (!remote && !pastaLocal) {
+    log("[backup-nuvem] Nenhum destino externo configurado (configure `rclone config` com remote `gdrive` ou PEGA_BACKUP_RCLONE_REMOTE).");
+    return { enviado: false, motivo: "sem_destino" };
   }
+
+  const avisar = notificarTelegram || ((msg) => notificarFalhaTelegramOperacional(dadosDir, msg));
+
   if (!senha) {
-    log("[backup-nuvem] PEGA_BACKUP_SENHA nao definida no ambiente. Pulando copia externa criptografada.");
+    const aviso = "⚠️ Backup externo (Google Drive) pulado: variável PEGA_BACKUP_SENHA não definida.\n• Backup local foi salvo normalmente.";
+    log("[backup-nuvem] PEGA_BACKUP_SENHA nao definida no ambiente. Pulando envio externo.");
+    await avisar(aviso).catch(() => {});
     return { enviado: false, motivo: "sem_senha" };
   }
 
-  const r = relogioNoFuso(agora);
-  const p = (n) => String(n).padStart(2, "0");
-  const nomeArquivo = `pega-oferta-${r.dia}_${p(r.h)}-${p(r.m)}-${p(r.s)}.enc`;
-  const destinoEnc = path.join(pastaNuvem, nomeArquivo);
+  try {
+    if (remote) {
+      const res = enviarBackupViaRclone(dirBackupOrigem, { remote, senha, agora, manter, executar, binario });
+      log(
+        `[backup-nuvem] Enviado ao Google Drive (${res.remoto}): ${res.arquivos} arquivos, ${res.bytes} bytes` +
+          (res.removidos.length ? `, -${res.removidos.length} antigo(s) removido(s)` : "") +
+          "."
+      );
+      return res;
+    }
 
-  const info = criptografarPastaBackup(dirBackupOrigem, destinoEnc, senha);
-  const removidos = rotacionarBackupsNuvem(pastaNuvem, manter);
-  log(
-    `[backup-nuvem] Backup criptografado salvo em ${destinoEnc} (${info.arquivos} arquivos, ${info.bytes} bytes` +
-      (removidos.length ? `, -${removidos.length} antigo(s) removido(s)` : "") +
-      ")."
-  );
-  return { enviado: true, ...info, removidos };
+    const destinoEnc = path.join(pastaLocal, nomeArquivoEnc(agora));
+    const info = criptografarPastaBackup(dirBackupOrigem, destinoEnc, senha);
+    const removidos = rotacionarBackupsNuvem(pastaLocal, manter);
+    log(
+      `[backup-nuvem] Backup criptografado salvo em ${destinoEnc} (${info.arquivos} arquivos, ${info.bytes} bytes` +
+        (removidos.length ? `, -${removidos.length} antigo(s) removido(s)` : "") +
+        ")."
+    );
+    return { enviado: true, modo: "pasta", ...info, removidos };
+  } catch (err) {
+    const motivoLimpo = sanitizarMensagem(err instanceof Error ? err.message : String(err), [senha]);
+    log(`[backup-nuvem] ERRO no envio externo (backup local preservado): ${motivoLimpo}`);
+    const msgTg = [
+      "⚠️ Falha ao enviar backup criptografado para o Google Drive (rclone).",
+      `• Motivo: ${motivoLimpo.slice(0, 260)}`,
+      "• O backup local foi salvo e validado normalmente.",
+    ].join("\n");
+    await avisar(msgTg).catch(() => {});
+    return { enviado: false, erro: motivoLimpo };
+  }
 }
 
 function argVal(argv, flag) {
@@ -254,7 +421,7 @@ function argVal(argv, flag) {
 
 const ehPrincipal = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 if (ehPrincipal) {
-  try {
+  (async () => {
     const argv = process.argv.slice(2);
     const encEntrada = argVal(argv, "--descriptografar");
     if (encEntrada) {
@@ -263,16 +430,22 @@ if (ehPrincipal) {
       const senha = process.env.PEGA_BACKUP_SENHA || "";
       const res = descriptografarBackup(path.resolve(encEntrada), senha, path.resolve(saida));
       console.log(`[backup-nuvem] Restauracao concluida em ${path.resolve(saida)} (${res.arquivos} arquivos).`);
-    } else {
-      const origem = argVal(argv, "--origem");
-      if (!origem) throw new Error("Informe --origem <pasta-backup>");
-      const destinoNuvem = argVal(argv, "--destino-nuvem");
-      const env = destinoNuvem ? { ...process.env, PEGA_BACKUP_NUVEM_DIR: destinoNuvem } : process.env;
-      const out = enviarBackupParaNuvemSeConfigurado(path.resolve(origem), { env });
-      if (!out.enviado) process.exitCode = 1;
+      return;
     }
-  } catch (err) {
-    console.error("[backup-nuvem] ERRO:", err instanceof Error ? err.message : String(err));
+    const origem = argVal(argv, "--origem");
+    if (!origem) throw new Error("Informe --origem <pasta-backup>");
+    const remote = argVal(argv, "--remote");
+    const destinoNuvem = argVal(argv, "--destino-nuvem");
+    const env = {
+      ...process.env,
+      ...(remote ? { PEGA_BACKUP_RCLONE_REMOTE: remote } : {}),
+      ...(destinoNuvem ? { PEGA_BACKUP_NUVEM_DIR: destinoNuvem } : {}),
+    };
+    const out = await enviarBackupParaNuvemSeConfigurado(path.resolve(origem), { env });
+    if (!out.enviado) process.exitCode = 1;
+  })().catch((err) => {
+    const msg = sanitizarMensagem(err instanceof Error ? err.message : String(err), [process.env.PEGA_BACKUP_SENHA || ""]);
+    console.error("[backup-nuvem] ERRO:", msg);
     process.exit(1);
-  }
+  });
 }
