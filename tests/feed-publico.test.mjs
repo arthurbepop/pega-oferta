@@ -8,7 +8,7 @@ import path from "node:path";
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pega-oferta-feed-"));
 process.env.PEGA_DADOS_DIR = tmpDir;
 const { getDb } = await import("../src/lib/db.ts");
-const { ofertasDoFeed, limparCacheFeed, JANELA_HORAS } = await import("../src/lib/feed-publico.ts");
+const { ofertasDoFeed, limparCacheFeed, canalDoFeed, JANELA_HORAS } = await import("../src/lib/feed-publico.ts");
 
 after(() => {
   try { getDb().close(); } catch { /* ok */ }
@@ -47,5 +47,12 @@ test("lista so ofertas postadas com sucesso dentro da janela, mais recentes prim
 test("nao expoe ids internos, texto original nem nada alem do que ja foi publicado", () => {
   limparCacheFeed();
   const chaves = Object.keys(ofertasDoFeed().ofertas[0]).sort();
-  assert.deepEqual(chaves, ["cupom", "desconto_pct", "link", "loja", "nichos", "postado_em", "preco", "preco_antigo", "titulo"]);
+  assert.deepEqual(chaves, ["cupom", "desconto_pct", "imagem", "link", "loja", "nichos", "postado_em", "preco", "preco_antigo", "titulo"]);
+});
+
+test("canal do feed: so os conhecidos; qualquer outro cai no padrao", () => {
+  assert.equal(canalDoFeed("landing"), "landing");
+  assert.equal(canalDoFeed("x-respostas"), "x-respostas");
+  assert.equal(canalDoFeed("'; DROP TABLE"), "x-respostas");
+  assert.equal(canalDoFeed(null), "x-respostas");
 });
