@@ -56,9 +56,31 @@ export function tokenWhatsapp(): string {
   return (process.env.WHATSAPP_TOKEN || "").trim() || segredoInterno();
 }
 
-/** Cabecalhos para chamar o servico local do WhatsApp (porta 4320). */
-export function cabecalhosWhatsapp(tokenConexao?: string | null): Record<string, string> {
-  return { "x-whatsapp-token": (tokenConexao || "").trim() || tokenWhatsapp() };
+/** Origem confiavel do servico local do WhatsApp (WHATSAPP_URL ou http://127.0.0.1:4320). */
+export function urlWhatsappLocal(): string {
+  return (process.env.WHATSAPP_URL || "http://127.0.0.1:4320").trim().replace(/\/+$/, "");
+}
+
+/** Verdade se o endpoint aponta exatamente para a mesma origem (protocolo + host + porta) do WHATSAPP_URL local. */
+export function ehEndpointWhatsappLocal(endpoint?: string | null): boolean {
+  const limpo = (endpoint || "").trim();
+  if (!limpo) return true;
+  try {
+    return new URL(limpo).origin === new URL(urlWhatsappLocal()).origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Cabecalhos para chamar o servico do WhatsApp.
+ * So faz fallback para `tokenWhatsapp()`/`segredoInterno()` quando o endpoint e o servico local confiavel.
+ */
+export function cabecalhosWhatsapp(tokenConexao?: string | null, endpoint?: string | null): Record<string, string> {
+  const explicito = (tokenConexao || "").trim();
+  if (explicito) return { "x-whatsapp-token": explicito };
+  if (endpoint !== undefined && !ehEndpointWhatsappLocal(endpoint)) return {};
+  return { "x-whatsapp-token": tokenWhatsapp() };
 }
 
 export function iguaisSemVazarTempo(a: string, b: string): boolean {

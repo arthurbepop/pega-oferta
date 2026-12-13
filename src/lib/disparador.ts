@@ -19,7 +19,7 @@ import { linkComTagDoUsuario, linkDeLojaOficial } from "./afiliado";
 import { encurtarLinkShopee } from "./link-shopee";
 import { fotoComTemplate, idDaFotoML, mesmoProduto } from "./foto-confiavel";
 import { credenciaisShopee } from "./shopee-api";
-import { cabecalhosWhatsapp } from "./segredo-interno";
+import { cabecalhosWhatsapp, ehEndpointWhatsappLocal, urlWhatsappLocal } from "./segredo-interno";
 import { PREFIXO_BUFFER, publicarOfertaNoBuffer } from "./buffer";
 import { achadoParaDestino } from "./achado";
 
@@ -279,16 +279,19 @@ export async function enviarParaConexao(
     }
 
     if (conexao.tipo === "whatsapp_baileys") {
-      const base = (conexao.endpoint || process.env.WHATSAPP_URL || "http://127.0.0.1:4320").replace(/\/+$/, "");
+      const endpointInformado = (conexao.endpoint || "").trim();
+      const localConfiavel = ehEndpointWhatsappLocal(endpointInformado);
+      const base = (localConfiavel ? urlWhatsappLocal() : endpointInformado).replace(/\/+$/, "");
       if (!conexao.destino) {
         return { ok: false, detalhe: "Informe o JID do grupo ou numero destino." };
       }
-      const res = await fetch(`${base}/enviar`, {
+      const enviar = localConfiavel ? fetch : fetchConexao;
+      const res = await enviar(`${base}/enviar`, {
         method: "POST",
         signal: AbortSignal.timeout(100_000),
         headers: {
           "Content-Type": "application/json",
-          ...cabecalhosWhatsapp(conexao.token),
+          ...cabecalhosWhatsapp(conexao.token, endpointInformado),
         },
         body: JSON.stringify(await corpoComFoto({ destino: conexao.destino, texto: whatsComCodigo(mensagem) }, imagemUrl)),
       });
