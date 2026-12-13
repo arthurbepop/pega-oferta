@@ -112,6 +112,16 @@ export async function conferirPrecoNaLoja(oferta: {
   if (oferta.hash_dedup && leituraPlausivelParaHistorico(oferta.preco, resultado.precoLoja)) {
     registrarPrecoHistorico(oferta.hash_dedup, resultado.precoLoja);
   }
+  // Historico robusto (lib/monitor-precos): leitura da pagina na chave estavel do produto
+  if (leituraPlausivelParaHistorico(oferta.preco, resultado.precoLoja)) {
+    try {
+      const { chaveDoProduto } = await import("./produto-chave");
+      const { registrarObs, chaveCanonica } = await import("./monitor-precos");
+      registrarObs(chaveCanonica(chaveDoProduto(oferta)), resultado.precoLoja, "pagina", "conferencia");
+    } catch {
+      /* historico e um extra */
+    }
+  }
   cache.set(oferta.id, resultado);
   return resultado;
 }

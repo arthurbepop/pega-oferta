@@ -119,3 +119,13 @@ export async function dadosDePrecoML(url: string): Promise<Record<string, unknow
   }
   return d;
 }
+
+/**
+ * GET autenticado na API do ML (null sem app configurado, ou se o ML nao respondeu bem).
+ * Usado pelo monitor de precos (lib/monitor-precos).
+ */
+export async function getML(caminho: string): Promise<Record<string, unknown> | null> {
+  const t = await tokenML();
+  if (!t) return null;
+  return api(caminho, t);
+}

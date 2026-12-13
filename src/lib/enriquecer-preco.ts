@@ -14,13 +14,11 @@ import { getDb } from "./db";
 import { fetchSeguro, lerTextoTruncadoComLimite } from "./rede-segura";
 import { appMLConfigurado, dadosDePrecoML } from "./ml-api";
 import { credenciaisShopee, dadosDePrecoShopee } from "./shopee-api";
-import { amostrasDoHistorico } from "./contexto-nota";
-import { analisarHistorico } from "./historico-preco";
+import { avaliacaoDaOferta } from "./contexto-nota";
 import {
   asinDaUrl,
   paginaBloqueada,
   precoAnteriorAmazon,
-  precoAnteriorDoHistorico,
   precoAnteriorML,
   precoAnteriorShopee,
 } from "./preco-loja";
@@ -110,27 +108,28 @@ function gravarPrecoAnterior(ofertaId: string, precoAtual: number, anterior: num
   ).run(ofertaId);
 }
 
-/** Fallback local (sem rede): preenche preco_antigo com a mediana de 90 dias quando ja ha historico. */
+/**
+ * Fallback local (sem rede): oferta sem preco "de" ganha a referencia verificada do produto
+ * (historico de pagina ou mediana do mercado, ver lib/referencia-preco) quando ela existe.
+ */
 function enriquecerComHistorico(desde: string): string[] {
   const db = getDb();
   const semAntigo = db
     .prepare(
-      `SELECT id, loja, preco, hash_dedup FROM ofertas
+      `SELECT id, titulo, loja, preco, hash_dedup, url_original, url_afiliado FROM ofertas
        WHERE preco > 0 AND status != 'descartada'
          AND (preco_antigo IS NULL OR preco_antigo <= preco)
-         AND hash_dedup IS NOT NULL AND hash_dedup != ''
          AND criado_em >= ?
        ORDER BY criado_em DESC LIMIT 15`
     )
-    .all(desde) as Array<{ id: string; loja: string; preco: number; hash_dedup: string }>;
+    .all(desde) as Array<{ id: string; titulo: string; loja: string; preco: number; hash_dedup: string; url_original: string; url_afiliado: string }>;
   const notas: string[] = [];
   for (const o of semAntigo) {
-    const analise = analisarHistorico(o.preco, null, amostrasDoHistorico(o.hash_dedup));
-    const anterior = precoAnteriorDoHistorico(analise, o.preco);
-    if (!anterior) continue;
-    gravarPrecoAnterior(o.id, o.preco, anterior);
-    marcar(o.id, "historico", anterior, `mediana 90d R$ ${anterior}`);
-    notas.push(`${o.loja} ${o.id}: mediana 90d R$ ${anterior}`);
+    const a = avaliacaoDaOferta({ ...o, preco_antigo: null });
+    if (!(a.confianca === "alta" || a.confianca === "media") || !a.referencia || a.referencia <= o.preco * 1.05) continue;
+    gravarPrecoAnterior(o.id, o.preco, a.referencia);
+    marcar(o.id, "historico", a.referencia, `referência ${a.confianca} R$ ${a.referencia}`);
+    notas.push(`${o.loja} ${o.id}: referência ${a.confianca} R$ ${a.referencia}`);
   }
   return notas;
 }

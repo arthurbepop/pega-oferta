@@ -413,6 +413,45 @@ export const MIGRACOES: readonly Migracao[] = [
       `);
     },
   },
+  {
+    versao: 5,
+    nome: "historico_robusto_precos_obs_mercado",
+    aplicar(db) {
+      // Historico de precos por produto (chave estavel, ver lib/produto-chave), separando o tipo de
+      // leitura: preco da oferta (pode ter cupom) x preco da pagina/anuncio x mediana do mercado
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS precos_obs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          chave TEXT NOT NULL,
+          preco REAL NOT NULL,
+          tipo TEXT NOT NULL,
+          fonte TEXT NOT NULL DEFAULT '',
+          criado_em TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_precos_obs_chave ON precos_obs(chave, criado_em);
+        CREATE TABLE IF NOT EXISTS produto_alias (
+          origem TEXT PRIMARY KEY,
+          canonica TEXT NOT NULL,
+          atualizado_em TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS mercado_snap (
+          chave TEXT PRIMARY KEY,
+          vendedores INTEGER NOT NULL DEFAULT 0,
+          menor REAL,
+          mediana REAL,
+          maior REAL,
+          status TEXT NOT NULL DEFAULT '',
+          detalhe TEXT NOT NULL DEFAULT '',
+          checado_em TEXT NOT NULL
+        );
+      `);
+      const cols = db.prepare("PRAGMA table_info(ofertas)").all() as Array<{ name: string }>;
+      if (cols.length && !cols.some((c) => c.name === "preco_antigo_loja")) {
+        // O "de" que a loja informou, guardado quando o historico mostra que ele era inflado
+        db.exec("ALTER TABLE ofertas ADD COLUMN preco_antigo_loja REAL");
+      }
+    },
+  },
 ];
 
 export const VERSAO_SCHEMA = MIGRACOES[MIGRACOES.length - 1].versao;

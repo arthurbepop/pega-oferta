@@ -7,6 +7,7 @@
  */
 import type { AnalisePreco } from "./historico-preco";
 import type { Comissao } from "./comissao";
+import type { AvaliacaoPreco } from "./referencia-preco";
 
 /** A partir deste valor por venda (R$) a oferta ganha todos os pontos de comissao da nota. */
 export const COMISSAO_TETO_NOTA = 30;
@@ -24,6 +25,8 @@ export interface DadosNota {
 export interface ContextoNota {
   historico: AnalisePreco;
   comissao: Comissao;
+  /** Avaliacao do preco com referencia verificada (lib/referencia-preco). Com ela, vale a nota v2. */
+  avaliacao?: AvaliacaoPreco;
 }
 
 export interface Nota {
@@ -62,6 +65,7 @@ function tituloClaro(titulo: string): boolean {
 }
 
 export function notaOferta(o: DadosNota, contexto?: ContextoNota): Nota {
+  if (contexto?.avaliacao) return notaV2(o, contexto.avaliacao, contexto.comissao);
   if (contexto) return notaComContexto(o, contexto);
   const desconto = descontoDaOferta(o);
   const neutro = descontoDesconhecido(o);
@@ -107,4 +111,59 @@ function notaComContexto(o: DadosNota, { historico, comissao }: ContextoNota): N
   if (historico.maquiado) partes.push({ nome: "Desconto maquiado", pontos: -PENALIDADE_MAQUIADO, max: 0 });
   const total = partes.reduce((t, p) => t + p.pontos, 0);
   return { nota: Math.max(0, Math.min(100, total)), partes };
+}
+
+/**
+ * Nota v2 (auditoria de 13/12/2026). A v1 dava ~34 pontos de graca (foto, loja, titulo e historico
+ * neutro) e 35 pelo "de" da loja sem conferir: 71% das ofertas passavam do corte 60, e o
+ * 212 VIP Black com desconto inventado tirou 94. Na v2 a nota mede o valor REAL da oferta:
+ *
+ * - Desconto (50): contra a referencia verificada; cheio a partir de 40%. Confianca media vale 90%.
+ *   So com o "de" da loja (sem referencia) vale no maximo 20 pontos.
+ * - Posicao do preco (25): menor preco em 30 dias (25), mais barato que todos os vendedores (20),
+ *   abaixo da mediana do mercado (10).
+ * - Loja (10), comissao (10), cupom (5).
+ * - Foto e titulo sao requisitos, nao pontos: sem eles a nota trava em 30.
+ * - Maquiado ("de" inflado e preco nao abaixo do normal): nota trava em 20.
+ * - Acima do preco normal: sem pontos de desconto.
+ *
+ * Resultado: oferta so com desconto declarado nao passa do corte 60 das redes; precisa de
+ * desconto verificado (ou do menor preco visto).
+ */
+export const DESCONTO_CHEIO_V2 = 40;
+export const TETO_SEM_VERIFICACAO = 20;
+export const TETO_SEM_REQUISITO = 30;
+export const TETO_MAQUIADO = 20;
+
+export function notaV2(o: DadosNota, a: AvaliacaoPreco, comissao: Comissao): Nota {
+  const verificado = a.confianca === "alta" || a.confianca === "media";
+  let pontosDesconto = 0;
+  let nomeDesconto = "Desconto (só o informado pela loja)";
+  if (a.acima_do_normal) {
+    nomeDesconto = "Acima do preço normal";
+  } else if (verificado && a.desconto_verificado !== null) {
+    const peso = a.confianca === "alta" ? 1 : 0.9;
+    pontosDesconto = Math.round((Math.min(a.desconto_verificado, DESCONTO_CHEIO_V2) / DESCONTO_CHEIO_V2) * 50 * peso);
+    nomeDesconto = a.confianca === "alta" ? "Desconto verificado (histórico)" : "Desconto verificado (mercado)";
+  } else if (a.desconto_informado > 0) {
+    pontosDesconto = Math.round((Math.min(a.desconto_informado, DESCONTO_CHEIO_V2) / DESCONTO_CHEIO_V2) * TETO_SEM_VERIFICACAO);
+  }
+  const posicao = a.menor_preco_30d ? 25 : a.abaixo_do_mercado ? 20 : verificado && a.desconto_verificado !== null && a.desconto_verificado >= 5 ? 10 : 0;
+  const partes = [
+    { nome: nomeDesconto, pontos: pontosDesconto, max: 50 },
+    { nome: a.menor_preco_30d ? "Menor preço em 30 dias" : a.abaixo_do_mercado ? "Mais barato que o mercado" : "Posição do preço", pontos: posicao, max: 25 },
+    { nome: "Loja", pontos: pontosLoja(o.loja, 10), max: 10 },
+    { nome: "Comissão estimada", pontos: Math.round((Math.min(comissao.valor, COMISSAO_TETO_NOTA) / COMISSAO_TETO_NOTA) * 10), max: 10 },
+    { nome: "Cupom", pontos: (o.cupom || "").trim() ? 5 : 0, max: 5 },
+  ];
+  let nota = Math.min(100, partes.reduce((t, p) => t + p.pontos, 0));
+  if (!/^https:\/\//i.test(o.imagem_url || "") || !tituloClaro(o.titulo)) {
+    partes.push({ nome: "Sem foto ou título claro", pontos: 0, max: 0 });
+    nota = Math.min(nota, TETO_SEM_REQUISITO);
+  }
+  if (a.maquiado) {
+    partes.push({ nome: "Desconto maquiado", pontos: 0, max: 0 });
+    nota = Math.min(nota, TETO_MAQUIADO);
+  }
+  return { nota, partes };
 }

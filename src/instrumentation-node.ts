@@ -7,6 +7,7 @@ import { tickCuponsAuto } from "./lib/cupons-auto";
 import { tickOperacaoRespostas } from "./lib/operacao-respostas";
 import { aplicarAjustesAssincronos, aplicarAjustesUnicos } from "./lib/ajustes-unicos";
 import { tickPrecoDaLoja } from "./lib/enriquecer-preco";
+import { tickMonitorPrecos } from "./lib/monitor-precos";
 import { tickRelatorioDiario } from "./lib/relatorio-diario";
 import { tickRelatorioRetencaoSemanal } from "./lib/retencao-relatorio";
 
@@ -37,6 +38,7 @@ const g = globalThis as typeof globalThis & {
   __linksTimer?: ReturnType<typeof setInterval>;
   __postsTimer?: ReturnType<typeof setInterval>;
   __precoLojaTimer?: ReturnType<typeof setInterval>;
+  __monitorPrecosTimer?: ReturnType<typeof setInterval>;
 };
 
 // Os que precisam de rede rodam 1 minuto depois (WhatsApp e Telegram ja de pe)
@@ -55,6 +57,15 @@ if (!g.__precoLojaTimer) {
       .then((n) => n.length && console.log(`[preco-loja] ${n.join(" | ")}`))
       .catch((err) => logarErroJob("preco-loja", err));
   }, 20_000);
+}
+
+// Historico robusto: leitura de mercado no catalogo do ML e "de" inflado corrigido (lib/monitor-precos)
+if (!g.__monitorPrecosTimer) {
+  g.__monitorPrecosTimer = setInterval(() => {
+    tickMonitorPrecos()
+      .then((n) => n.length && console.log(`[monitor-precos] ${n.join(" | ")}`))
+      .catch((err) => logarErroJob("monitor-precos", err));
+  }, 60_000);
 }
 
 // Busca de ofertas: no ritmo que a pessoa configurou

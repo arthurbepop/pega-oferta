@@ -4,6 +4,7 @@
  * depois de aplicado, nao roda de novo, e o que a pessoa mudar no painel depois vale.
  */
 import { getDb, getConfigOperacao, salvarConfigOperacao } from "./db";
+import { chaveDoProduto } from "./produto-chave";
 import { lerRegrasRedes, salvarRegrasRedes } from "./regras-redes";
 import { enviarPreviaCorre } from "./posts-especiais";
 import { mandarRelatorio } from "./relatorio-diario";
@@ -152,6 +153,23 @@ const AJUSTES: Array<{ chave: string; aplicar: () => void }> = [
     chave: "threads_150min_2026_12_13",
     aplicar: () => {
       getDb().prepare("UPDATE grupos_auto SET intervalo_envio_min = 150 WHERE instancia = 'threads' AND intervalo_envio_min < 150").run();
+    },
+  },
+  {
+    // 13/12/2026: historico robusto. Semeia as leituras "oferta" com as ofertas dos ultimos 30
+    // dias, na chave estavel do produto (o monitor de precos segue daqui)
+    chave: "precos_obs_semente_2026_12_13",
+    aplicar: () => {
+      const db = getDb();
+      const desde = new Date(Date.now() - 30 * 86_400_000).toISOString();
+      const ofertas = db
+        .prepare("SELECT titulo, preco, url_original, url_afiliado, criado_em FROM ofertas WHERE criado_em >= ? AND exemplo = 0 AND preco > 0")
+        .all(desde) as Array<{ titulo: string; preco: number; url_original: string; url_afiliado: string; criado_em: string }>;
+      const ins = db.prepare("INSERT INTO precos_obs (chave, preco, tipo, fonte, criado_em) VALUES (?, ?, 'oferta', 'semente', ?)");
+      for (const o of ofertas) {
+        const chave = chaveDoProduto(o);
+        if (chave) ins.run(chave, o.preco, o.criado_em);
+      }
     },
   },
 ];

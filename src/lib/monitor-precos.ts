@@ -1,0 +1,321 @@
+/**
+ * Monitor de precos: constroi o historico robusto sem depender de o produto reaparecer nas fontes.
+ *
+ * A cada volta (1 min):
+ * 1. Toda oferta nova vira uma leitura "oferta" na chave do produto (lib/produto-chave).
+ * 2. Ate POR_VOLTA produtos do Mercado Livre sao conferidos na API:
+ *    - anuncio (mli:) e user product (mlu:) viram o produto de catalogo (mlp:) quando ha um;
+ *    - produto de catalogo: preco de cada vendedor novo -> menor/mediana do mercado (mercado_snap)
+ *      + leitura "pagina" (preco do vencedor da compra) + leitura "mercado" (mediana);
+ *    - anuncio sem catalogo: leitura "pagina" com o preco do anuncio.
+ *    Prioridade: ofertas novas sem leitura de mercado; depois produtos postados nos ultimos 14
+ *    dias, uma vez por dia (e isso que forma o historico de "preco normal").
+ * 3. Com a referencia em maos, o "de" inflado das ofertas recentes do produto e trocado pela
+ *    referencia (o "de" da loja fica em ofertas.preco_antigo_loja), para todo texto sair honesto.
+ *
+ * Situacao da ultima volta em dados/backups/monitor-precos.json (para conferir de fora).
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { getDb } from "./db";
+import { getML, appMLConfigurado } from "./ml-api";
+import { chaveDoProduto, mesmoProduto, tipoDaChave } from "./produto-chave";
+import { avaliarPreco, type ObsPreco, type SnapMercado, type TipoObs } from "./referencia-preco";
+
+export const POR_VOLTA = 3;
+const REVISAR_POSTADOS_H = 24;
+
+function agoraIso() {
+  return new Date().toISOString();
+}
+
+export function registrarObs(chave: string, preco: number, tipo: TipoObs, fonte = "") {
+  if (!chave || !(preco > 0)) return;
+  getDb()
+    .prepare("INSERT INTO precos_obs (chave, preco, tipo, fonte, criado_em) VALUES (?, ?, ?, ?, ?)")
+    .run(chave, Math.round(preco * 100) / 100, tipo, fonte.slice(0, 40), agoraIso());
+}
+
+/** Chave canonica: anuncio/user product do ML que ja sabemos de qual catalogo e. */
+export function chaveCanonica(chave: string): string {
+  if (!chave) return chave;
+  try {
+    const r = getDb().prepare("SELECT canonica FROM produto_alias WHERE origem = ?").get(chave) as { canonica: string } | undefined;
+    return r?.canonica || chave;
+  } catch {
+    return chave;
+  }
+}
+
+function gravarAlias(origem: string, canonica: string) {
+  getDb()
+    .prepare("INSERT INTO produto_alias (origem, canonica, atualizado_em) VALUES (?, ?, ?) ON CONFLICT(origem) DO UPDATE SET canonica = excluded.canonica, atualizado_em = excluded.atualizado_em")
+    .run(origem, canonica, agoraIso());
+}
+
+export function lerObs(chave: string): ObsPreco[] {
+  if (!chave) return [];
+  const desde = new Date(Date.now() - 90 * 86_400_000).toISOString();
+  return getDb()
+    .prepare("SELECT preco, tipo, criado_em FROM precos_obs WHERE chave = ? AND criado_em >= ? ORDER BY criado_em DESC LIMIT 600")
+    .all(chave, desde) as unknown as ObsPreco[];
+}
+
+export function lerMercado(chave: string): SnapMercado | null {
+  if (!chave) return null;
+  const r = getDb()
+    .prepare("SELECT vendedores, menor, mediana, checado_em FROM mercado_snap WHERE chave = ? AND status = 'ok'")
+    .get(chave) as SnapMercado | undefined;
+  return r || null;
+}
+
+function gravarSnap(chave: string, s: { vendedores: number; menor: number | null; mediana: number | null; maior: number | null; status: string; detalhe: string }) {
+  getDb()
+    .prepare(
+      `INSERT INTO mercado_snap (chave, vendedores, menor, mediana, maior, status, detalhe, checado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(chave) DO UPDATE SET vendedores = excluded.vendedores, menor = excluded.menor, mediana = excluded.mediana,
+         maior = excluded.maior, status = excluded.status, detalhe = excluded.detalhe, checado_em = excluded.checado_em`
+    )
+    .run(chave, s.vendedores, s.menor, s.mediana, s.maior, s.status, s.detalhe.slice(0, 200), agoraIso());
+}
+
+function mediana(v: number[]): number {
+  const s = [...v].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+/** Precos dos vendedores de um produto de catalogo (so produto novo). Puro, para teste. */
+export function precosDosVendedores(resposta: Record<string, unknown> | null): number[] {
+  const lista = (resposta?.results as Array<Record<string, unknown>> | undefined) || [];
+  const precos: number[] = [];
+  for (const it of lista) {
+    if (it.condition && it.condition !== "new") continue;
+    const p = Number(it.price);
+    if (p > 0) precos.push(p);
+  }
+  return precos;
+}
+
+/** Confere um produto na API do ML. Devolve a chave canonica e o que aconteceu. */
+async function conferirML(chave: string): Promise<{ chave: string; nota: string }> {
+  const tipo = tipoDaChave(chave);
+  const id = chave.slice(4);
+  let catalogo = tipo === "mlp" ? id : "";
+  let precoAnuncio = 0;
+  if (tipo === "mli") {
+    const item = await getML(`/items/${id}`);
+    if (!item) {
+      gravarSnap(chave, { vendedores: 0, menor: null, mediana: null, maior: null, status: "erro", detalhe: "item sem resposta" });
+      return { chave, nota: `${chave}: sem resposta` };
+    }
+    catalogo = String(item.catalog_product_id || "");
+    precoAnuncio = Number(item.price) || 0;
+  } else if (tipo === "mlu") {
+    const up = await getML(`/user-products/${id}`);
+    catalogo = String(up?.catalog_product_id || "");
+    if (!catalogo) {
+      gravarSnap(chave, { vendedores: 0, menor: null, mediana: null, maior: null, status: "sem_catalogo", detalhe: up ? "user product sem catalogo" : "user product sem resposta" });
+      return { chave, nota: `${chave}: sem catalogo` };
+    }
+  }
+  if (!catalogo) {
+    if (precoAnuncio > 0) registrarObs(chave, precoAnuncio, "pagina", "ml-item");
+    gravarSnap(chave, { vendedores: 1, menor: precoAnuncio || null, mediana: precoAnuncio || null, maior: precoAnuncio || null, status: "sem_catalogo", detalhe: "anuncio fora do catalogo" });
+    return { chave, nota: `${chave}: anuncio sem catalogo` };
+  }
+  const canonica = `mlp:${catalogo.toUpperCase()}`;
+  if (canonica !== chave) {
+    gravarAlias(chave, canonica);
+    // Leituras que ja estavam na chave antiga passam para a canonica
+    getDb().prepare("UPDATE precos_obs SET chave = ? WHERE chave = ?").run(canonica, chave);
+  }
+  const resp = await getML(`/products/${catalogo}/items?limit=50`);
+  const precos = precosDosVendedores(resp);
+  if (!precos.length) {
+    gravarSnap(canonica, { vendedores: 0, menor: null, mediana: null, maior: null, status: "sem_vendedores", detalhe: resp ? "catalogo sem vendedores ativos" : "catalogo sem resposta" });
+    return { chave: canonica, nota: `${canonica}: sem vendedores` };
+  }
+  const med = mediana(precos);
+  gravarSnap(canonica, { vendedores: precos.length, menor: Math.min(...precos), mediana: med, maior: Math.max(...precos), status: "ok", detalhe: "" });
+  // Uma leitura por conferencia: a mediana dos vendedores e o "preco de pagina" do dia. Lida uma
+  // vez por dia por 14 dias, vira o historico de preco normal (confianca alta)
+  registrarObs(canonica, med, "pagina", "ml-catalogo");
+  return { chave: canonica, nota: `${canonica}: ${precos.length} vendedores, mediana ${med.toFixed(2)}` };
+}
+
+/**
+ * Produto de outra loja (Amazon, Shopee, KaBuM!, titulo): procura o mesmo produto no catalogo
+ * do ML para ter o preco de mercado. So liga quando o nome bate com folga (lib/produto-chave).
+ */
+async function cruzarComCatalogo(chave: string, titulo: string): Promise<{ chave: string; nota: string }> {
+  const q = encodeURIComponent(titulo.slice(0, 120));
+  const resp = await getML(`/products/search?status=active&site_id=MLB&q=${q}`);
+  const lista = (resp?.results as Array<{ id?: string; name?: string }> | undefined) || [];
+  const achado = lista.slice(0, 8).find((p) => p.id && p.name && mesmoProduto(titulo, p.name));
+  if (!achado) {
+    gravarSnap(chave, { vendedores: 0, menor: null, mediana: null, maior: null, status: "sem_match", detalhe: resp ? `nenhum de ${lista.length} bateu` : "busca sem resposta" });
+    return { chave, nota: `${chave}: sem par no catalogo` };
+  }
+  const canonica = `mlp:${String(achado.id).toUpperCase()}`;
+  gravarAlias(chave, canonica);
+  getDb().prepare("UPDATE precos_obs SET chave = ? WHERE chave = ?").run(canonica, chave);
+  gravarSnap(chave, { vendedores: 0, menor: null, mediana: null, maior: null, status: "cruzado", detalhe: canonica });
+  const r = await conferirML(canonica);
+  return { chave: r.chave, nota: `${chave} -> ${r.nota}` };
+}
+
+interface OfertaRecente {
+  id: string;
+  titulo: string;
+  preco: number;
+  preco_antigo: number | null;
+  preco_antigo_loja: number | null;
+  desconto_pct: number | null;
+  url_original: string;
+  url_afiliado: string;
+  criado_em: string;
+}
+
+/**
+ * Troca o "de" inflado das ofertas recentes pela referencia (o "de" da loja fica em
+ * preco_antigo_loja). Varre as ultimas 48 h a cada volta: pega tambem o "de" que a conferencia
+ * da loja (lib/enriquecer-preco) gravou depois da leitura de mercado.
+ */
+export function corrigirDeInfladoRecentes(limite = 80): number {
+  const db = getDb();
+  const desde = new Date(Date.now() - 48 * 3_600_000).toISOString();
+  const ofertas = db
+    .prepare(
+      `SELECT id, titulo, preco, preco_antigo, preco_antigo_loja, desconto_pct, url_original, url_afiliado, criado_em FROM ofertas
+       WHERE criado_em >= ? AND status != 'descartada' AND exemplo = 0 AND preco > 0 AND preco_antigo_loja IS NULL
+         AND preco_antigo IS NOT NULL AND preco_antigo > preco
+       ORDER BY criado_em DESC LIMIT ?`
+    )
+    .all(desde, limite) as unknown as OfertaRecente[];
+  let corrigidas = 0;
+  for (const o of ofertas) {
+    const chave = chaveCanonica(chaveDoProduto(o));
+    if (!chave) continue;
+    const a = avaliarPreco({ preco: o.preco, de: o.preco_antigo, desconto_pct: o.desconto_pct, obs: lerObs(chave), mercado: lerMercado(chave) });
+    if (!a.de_inflado) continue;
+    const novoDe = a.de_exibir;
+    const novoPct = novoDe ? Math.round((1 - o.preco / novoDe) * 100) : null;
+    db.prepare("UPDATE ofertas SET preco_antigo_loja = preco_antigo, preco_antigo = ?, desconto_pct = ? WHERE id = ?").run(novoDe, novoPct, o.id);
+    corrigidas++;
+  }
+  return corrigidas;
+}
+
+let marcaOfertas = "";
+let rodando = false;
+
+/** Ofertas novas viram leitura "oferta" na chave do produto. */
+function registrarOfertasNovas(): number {
+  const db = getDb();
+  if (!marcaOfertas) marcaOfertas = new Date(Date.now() - 10 * 60_000).toISOString();
+  const novas = db
+    .prepare("SELECT titulo, preco, url_original, url_afiliado, criado_em FROM ofertas WHERE criado_em > ? AND exemplo = 0 AND preco > 0 ORDER BY criado_em LIMIT 200")
+    .all(marcaOfertas) as Array<{ titulo: string; preco: number; url_original: string; url_afiliado: string; criado_em: string }>;
+  for (const o of novas) {
+    const chave = chaveCanonica(chaveDoProduto(o));
+    if (chave) registrarObs(chave, o.preco, "oferta", "fonte");
+    marcaOfertas = o.criado_em;
+  }
+  return novas.length;
+}
+
+/**
+ * Proximas chaves a conferir: novas primeiro (ML direto; outras lojas cruzadas com o catalogo do
+ * ML), depois as postadas nos ultimos 14 dias uma vez por dia. Sem par no catalogo: tenta de novo
+ * em 7 dias.
+ */
+function proximasChaves(n: number): Array<{ chave: string; titulo: string }> {
+  const db = getDb();
+  const desdeNovas = new Date(Date.now() - 24 * 3_600_000).toISOString();
+  const desdePostadas = new Date(Date.now() - 14 * 86_400_000).toISOString();
+  const limiteSnap = new Date(Date.now() - REVISAR_POSTADOS_H * 3_600_000).toISOString();
+  const limiteSemPar = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const snap = db.prepare("SELECT status, checado_em FROM mercado_snap WHERE chave = ?");
+  const escolhidas: Array<{ chave: string; titulo: string }> = [];
+  const vistas = new Set<string>();
+  const considerar = (rows: Array<{ titulo: string; url_original: string; url_afiliado: string }>) => {
+    for (const r of rows) {
+      if (escolhidas.length >= n) return;
+      const chave = chaveCanonica(chaveDoProduto(r));
+      if (!chave || vistas.has(chave)) continue;
+      vistas.add(chave);
+      const s = snap.get(chave) as { status: string; checado_em: string } | undefined;
+      if (s && (s.status === "sem_match" || s.status === "sem_catalogo") && s.checado_em >= limiteSemPar) continue;
+      if (s && s.checado_em >= limiteSnap) continue;
+      escolhidas.push({ chave, titulo: r.titulo });
+    }
+  };
+  considerar(
+    db
+      .prepare("SELECT titulo, url_original, url_afiliado FROM ofertas WHERE criado_em >= ? AND exemplo = 0 AND status != 'descartada' ORDER BY criado_em DESC LIMIT 400")
+      .all(desdeNovas) as Array<{ titulo: string; url_original: string; url_afiliado: string }>
+  );
+  if (escolhidas.length < n) {
+    considerar(
+      db
+        .prepare(
+          `SELECT DISTINCT o.titulo, o.url_original, o.url_afiliado FROM envios e JOIN ofertas o ON o.id = e.oferta_id
+           WHERE e.status = 'enviado' AND e.criado_em >= ? ORDER BY e.criado_em DESC LIMIT 800`
+        )
+        .all(desdePostadas) as Array<{ titulo: string; url_original: string; url_afiliado: string }>
+    );
+  }
+  return escolhidas;
+}
+
+function gravarSituacao(s: Record<string, unknown>) {
+  try {
+    const dir = path.join(process.env.PEGA_DADOS_DIR?.trim() || path.join(process.cwd(), "dados"), "backups");
+    fs.mkdirSync(dir, { recursive: true });
+    const arq = path.join(dir, "monitor-precos.json");
+    let total = { voltas: 0, conferidos: 0, corrigidas: 0, erros: 0 };
+    try {
+      total = { ...total, ...(JSON.parse(fs.readFileSync(arq, "utf8")).total || {}) };
+    } catch {
+      /* primeira vez */
+    }
+    total.voltas++;
+    total.conferidos += Number(s.conferidos) || 0;
+    total.corrigidas += Number(s.corrigidas) || 0;
+    total.erros += Number(s.erros) || 0;
+    fs.writeFileSync(arq, JSON.stringify({ em: agoraIso(), ...s, total }, null, 2));
+  } catch {
+    /* situacao e so para conferencia */
+  }
+}
+
+export async function tickMonitorPrecos(): Promise<string[]> {
+  if (rodando || process.env.PEGA_MONITOR_PRECOS === "0") return [];
+  rodando = true;
+  const notas: string[] = [];
+  let conferidos = 0;
+  let corrigidas = 0;
+  let erros = 0;
+  try {
+    const novas = registrarOfertasNovas();
+    const app = appMLConfigurado();
+    if (app.client_id && app.tem_secret) {
+      for (const { chave, titulo } of proximasChaves(POR_VOLTA)) {
+        try {
+          const r = ["mlp", "mli", "mlu"].includes(tipoDaChave(chave)) ? await conferirML(chave) : await cruzarComCatalogo(chave, titulo);
+          conferidos++;
+          notas.push(r.nota);
+        } catch (err) {
+          erros++;
+          notas.push(`${chave}: erro ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }
+    corrigidas = corrigirDeInfladoRecentes();
+    gravarSituacao({ novas, conferidos, corrigidas, erros, notas: notas.slice(0, 5) });
+  } finally {
+    rodando = false;
+  }
+  return corrigidas ? [`${corrigidas} "de" inflado corrigido(s)`] : [];
+}
