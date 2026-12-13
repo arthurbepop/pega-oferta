@@ -3,6 +3,7 @@ import {
   getConfigOperacao,
   getDb,
   gerarId,
+  withTransaction,
   type Fonte,
   type Marca,
 } from "./db";
@@ -181,6 +182,41 @@ function reservarDedup(hashDedup: string, titulo?: string): () => void {
   return () => {
     for (const c of chaves) hashesEmVoo.delete(c);
   };
+}
+
+function fonteJaTemItensVistos(fonteId: string): boolean {
+  return Boolean(
+    getDb().prepare("SELECT 1 FROM fonte_itens_vistos WHERE fonte_id = ? LIMIT 1").get(fonteId)
+  );
+}
+
+function itemJaVistoNaFonte(fonteId: string, itemId: string): boolean {
+  if (!itemId) return false;
+  return Boolean(
+    getDb()
+      .prepare("SELECT 1 FROM fonte_itens_vistos WHERE fonte_id = ? AND item_id = ? LIMIT 1")
+      .get(fonteId, itemId)
+  );
+}
+
+function marcarItemVistoNaFonte(fonteId: string, itemId: string, vistoEm = new Date().toISOString()) {
+  if (!itemId) return;
+  getDb()
+    .prepare("INSERT OR IGNORE INTO fonte_itens_vistos (fonte_id, item_id, visto_em) VALUES (?, ?, ?)")
+    .run(fonteId, itemId, vistoEm);
+}
+
+function semearItensVistosDaFonte(fonteId: string, itemIds: string[], vistoEm = new Date().toISOString()): number {
+  const validos = Array.from(new Set(itemIds.map((id) => id.trim()).filter(Boolean)));
+  if (validos.length === 0) return 0;
+  const db = getDb();
+  return withTransaction(db, () => {
+    const stmt = db.prepare(
+      "INSERT OR IGNORE INTO fonte_itens_vistos (fonte_id, item_id, visto_em) VALUES (?, ?, ?)"
+    );
+    for (const id of validos) stmt.run(fonteId, id, vistoEm);
+    return validos.length;
+  });
 }
 
 interface PromobitOffer {
@@ -380,109 +416,8 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
       })
       .slice(0, 24);
 
-    res.lidas = lista.length;
-
-    const insertStmt = db.prepare(`
-      INSERT INTO ofertas (
-        id, marca_id, fonte_id, titulo, loja, preco, preco_antigo, desconto_pct,
-        cupom, url_original, url_afiliado, imagem_url, hash_dedup, status,
-        cliques, exemplo, origem_label, texto_original, criado_em, enviada_em
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'nova', 0, 0, ?, ?, ?, NULL)
-    `);
-
-    for (const o of lista) {
-      const titulo = limparTituloOferta(o.offerTitle || "").slice(0, 140);
-      const preco = Number(o.offerPrice) || 0;
-      const oldRaw = Number(o.offerOldPrice) || 0;
-      const precoAntigo = oldRaw > preco && preco > 0 ? oldRaw : null;
-      const descontoPct =
-        o.offerDiscontPercentage && o.offerDiscontPercentage > 0
-          ? Math.round(o.offerDiscontPercentage)
-          : precoAntigo && preco > 0
-          ? Math.round(((precoAntigo - preco) / precoAntigo) * 100)
-          : null;
-
-      if (!passaNosFiltros(titulo, preco, marca)) {
-        res.filtradas++;
-        continue;
-      }
-
-      const urlOriginal = o.offerSlug
-        ? `https://www.promobit.com.br/oferta/${o.offerSlug}/`
-        : "https://www.promobit.com.br/";
-      const hashDedup = `promobit:${o.offerId}`;
-
-      if (jaExisteRecente(hashDedup, titulo, urlOriginal, preco)) {
-        res.duplicadas++;
-        continue;
-      }
-      const liberarPromobit = reservarDedup(hashDedup, titulo);
-      try {
-        // Link da loja de verdade (nunca a pagina do Promobit)
-        if (
-          !o.offerId ||
-          promobitSemLinkDeLoja.has(o.offerId) ||
-          /(^|\.)promobit\.com\.br$/i.test(o.storeDomain || "")
-        ) {
-          res.filtradas++;
-          continue;
-        }
-        const destino = o.offerId ? await destinoDaOfertaPromobit(o.offerId) : null;
-        if (destino === PROMOBIT_BLOQUEADO) {
-          res.erro = "Promobit limitou os acessos. As ofertas que faltaram entram na proxima coleta.";
-          break;
-        }
-        const link = destino ? await linkDaLojaComTag(destino, marca) : null;
-        if (!link) {
-          if (destino) promobitSemLinkDeLoja.add(o.offerId);
-          res.filtradas++;
-          continue;
-        }
-        const hashFinal = extrairHashDedup(link.urlLoja, titulo);
-        if (jaExisteRecente(hashFinal, titulo, link.urlLoja, preco)) {
-          res.duplicadas++;
-          continue;
-        }
-
-        const lojaFinal = mapearLojaPorDominio(o.storeDomain, o.storeName);
-        const imagem = o.offerPhoto
-          ? o.offerPhoto.startsWith("http")
-            ? o.offerPhoto
-            : `https://i.promobit.com.br${o.offerPhoto}`
-          : "";
-        const cupom = (o.offerCoupon || "").trim().toUpperCase();
-        const criadoEm = parseDataNoFuso(o.offerPublished);
-        const origemLabel = o.storeName ? `Promobit · ${o.storeName}` : "Promobit";
-
-        insertStmt.run(
-          gerarId("ofr"),
-          marca.id,
-          fonte.id,
-          titulo,
-          lojaFinal,
-          preco,
-          precoAntigo,
-          descontoPct,
-          cupom,
-          link.urlLoja,
-          link.urlAfiliado,
-          imagem,
-          hashFinal,
-          origemLabel,
-          `${titulo} — ${o.storeName || ""}`.slice(0, 300),
-          criadoEm
-        );
-
-        if (cupom) {
-          registrarCupomAutomatico(cupom, lojaFinal, titulo);
-          res.cupons = (res.cupons || 0) + 1;
-        }
-        if (preco > 0) registrarPrecoHistorico(hashFinal, preco);
-        res.novas++;
-      } finally {
-        liberarPromobit();
-      }
-    }
+    const resLista = await processarListaPromobit(fonte, marca, lista);
+    Object.assign(res, resLista);
 
     // Importa tambem os cupons reais do Promobit direto no Radar de Cupons
     for (const c of cuponsPromobit) {
@@ -495,15 +430,169 @@ async function coletarPromobit(fonte: Fonte, marca: Marca): Promise<ResultadoCol
       res.cupons = (res.cupons || 0) + 1;
     }
 
-    db.prepare(
-      "UPDATE fontes SET ultima_coleta = ?, total_coletadas = total_coletadas + ? WHERE id = ?"
-    ).run(new Date().toISOString(), res.novas, fonte.id);
-
     return res;
   } catch (err) {
     res.erro = err instanceof Error ? err.message : "Erro ao coletar Promobit.";
     return res;
   }
+}
+
+export async function processarListaPromobit(
+  fonte: Fonte,
+  marca: Marca,
+  lista: PromobitOffer[],
+  deps: {
+    resolverDestino?: (offerId: number) => Promise<string | null | typeof PROMOBIT_BLOQUEADO>;
+    resolverLink?: (destino: string, marca: Marca) => Promise<LinkDaLoja | null>;
+  } = {}
+): Promise<ResultadoColeta> {
+  const db = getDb();
+  const res: ResultadoColeta = {
+    fonte_id: fonte.id,
+    fonte_nome: fonte.nome,
+    lidas: lista.length,
+    novas: 0,
+    duplicadas: 0,
+    filtradas: 0,
+    cupons: 0,
+  };
+
+  // Na primeira execucao com fonte_itens_vistos vazia, semeia a listagem atual sem reimportar posts antigos
+  if (!fonteJaTemItensVistos(fonte.id)) {
+    const semeados = semearItensVistosDaFonte(
+      fonte.id,
+      lista.map((o) => (o.offerId ? String(o.offerId) : ""))
+    );
+    res.duplicadas = semeados;
+    db.prepare("UPDATE fontes SET ultima_coleta = ? WHERE id = ?").run(new Date().toISOString(), fonte.id);
+    return res;
+  }
+
+  const resolverDestino = deps.resolverDestino || destinoDaOfertaPromobit;
+  const resolverLink = deps.resolverLink || linkDaLojaComTag;
+
+  const insertStmt = db.prepare(`
+    INSERT INTO ofertas (
+      id, marca_id, fonte_id, titulo, loja, preco, preco_antigo, desconto_pct,
+      cupom, url_original, url_afiliado, imagem_url, hash_dedup, status,
+      cliques, exemplo, origem_label, texto_original, criado_em, enviada_em
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'nova', 0, 0, ?, ?, ?, NULL)
+  `);
+
+  for (const o of lista) {
+    const itemId = o.offerId ? String(o.offerId) : "";
+    if (itemId && itemJaVistoNaFonte(fonte.id, itemId)) {
+      res.duplicadas++;
+      continue;
+    }
+
+    const titulo = limparTituloOferta(o.offerTitle || "").slice(0, 140);
+    const preco = Number(o.offerPrice) || 0;
+    const oldRaw = Number(o.offerOldPrice) || 0;
+    const precoAntigo = oldRaw > preco && preco > 0 ? oldRaw : null;
+    const descontoPct =
+      o.offerDiscontPercentage && o.offerDiscontPercentage > 0
+        ? Math.round(o.offerDiscontPercentage)
+        : precoAntigo && preco > 0
+        ? Math.round(((precoAntigo - preco) / precoAntigo) * 100)
+        : null;
+
+    if (!passaNosFiltros(titulo, preco, marca)) {
+      marcarItemVistoNaFonte(fonte.id, itemId);
+      res.filtradas++;
+      continue;
+    }
+
+    const urlOriginal = o.offerSlug
+      ? `https://www.promobit.com.br/oferta/${o.offerSlug}/`
+      : "https://www.promobit.com.br/";
+    const hashDedup = `promobit:${o.offerId}`;
+
+    if (jaExisteRecente(hashDedup, titulo, urlOriginal, preco)) {
+      marcarItemVistoNaFonte(fonte.id, itemId);
+      res.duplicadas++;
+      continue;
+    }
+    const liberarPromobit = reservarDedup(hashDedup, titulo);
+    try {
+      // Link da loja de verdade (nunca a pagina do Promobit)
+      if (
+        !o.offerId ||
+        promobitSemLinkDeLoja.has(o.offerId) ||
+        /(^|\.)promobit\.com\.br$/i.test(o.storeDomain || "")
+      ) {
+        marcarItemVistoNaFonte(fonte.id, itemId);
+        res.filtradas++;
+        continue;
+      }
+      const destino = o.offerId ? await resolverDestino(o.offerId) : null;
+      if (destino === PROMOBIT_BLOQUEADO) {
+        res.erro = "Promobit limitou os acessos. As ofertas que faltaram entram na proxima coleta.";
+        break;
+      }
+      const link = destino ? await resolverLink(destino, marca) : null;
+      if (!link) {
+        if (destino) {
+          promobitSemLinkDeLoja.add(o.offerId);
+          marcarItemVistoNaFonte(fonte.id, itemId);
+        }
+        res.filtradas++;
+        continue;
+      }
+      const hashFinal = extrairHashDedup(link.urlLoja, titulo);
+      // titulo ja foi checado e reservado em hashesEmVoo antes da expansao; aqui valida apenas hashFinal e urlLoja
+      if (jaExisteRecente(hashFinal, undefined, link.urlLoja, preco)) {
+        marcarItemVistoNaFonte(fonte.id, itemId);
+        res.duplicadas++;
+        continue;
+      }
+
+      const lojaFinal = mapearLojaPorDominio(o.storeDomain, o.storeName);
+      const imagem = o.offerPhoto
+        ? o.offerPhoto.startsWith("http")
+          ? o.offerPhoto
+          : `https://i.promobit.com.br${o.offerPhoto}`
+        : "";
+      const cupom = (o.offerCoupon || "").trim().toUpperCase();
+      const criadoEm = parseDataNoFuso(o.offerPublished);
+      const origemLabel = o.storeName ? `Promobit · ${o.storeName}` : "Promobit";
+
+      insertStmt.run(
+        gerarId("ofr"),
+        marca.id,
+        fonte.id,
+        titulo,
+        lojaFinal,
+        preco,
+        precoAntigo,
+        descontoPct,
+        cupom,
+        link.urlLoja,
+        link.urlAfiliado,
+        imagem,
+        hashFinal,
+        origemLabel,
+        `${titulo} — ${o.storeName || ""}`.slice(0, 300),
+        criadoEm
+      );
+      marcarItemVistoNaFonte(fonte.id, itemId);
+
+      if (cupom) {
+        registrarCupomAutomatico(cupom, lojaFinal, titulo);
+        res.cupons = (res.cupons || 0) + 1;
+      }
+      if (preco > 0) registrarPrecoHistorico(hashFinal, preco);
+      res.novas++;
+    } finally {
+      liberarPromobit();
+    }
+  }
+
+  db.prepare(
+    "UPDATE fontes SET ultima_coleta = ?, total_coletadas = total_coletadas + ? WHERE id = ?"
+  ).run(new Date().toISOString(), res.novas, fonte.id);
+
+  return res;
 }
 
 async function coletarAwinPromotions(fonte: Fonte, marca: Marca): Promise<ResultadoColeta> {
@@ -628,100 +717,144 @@ async function coletarPechinchou(fonte: Fonte, marca: Marca): Promise<ResultadoC
       props?: { pageProps?: { promos?: { results?: PechinchouPromo[] } } };
     };
     const lista = (json.props?.pageProps?.promos?.results || []).slice(0, 30);
-    res.lidas = lista.length;
-
-    const insertStmt = db.prepare(`
-      INSERT INTO ofertas (
-        id, marca_id, fonte_id, titulo, loja, preco, preco_antigo, desconto_pct,
-        cupom, url_original, url_afiliado, imagem_url, hash_dedup, status,
-        cliques, exemplo, origem_label, texto_original, criado_em, enviada_em
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'nova', 0, 0, ?, ?, ?, NULL)
-    `);
-
-    for (const p of lista) {
-      const titulo = limparTituloOferta(p.title || "").slice(0, 140);
-      const preco = Number(p.price) || 0;
-      const antigo = Number(p.old_price) || 0;
-      const link = (p.long_url || p.short_url || "").trim();
-      // Encerrada, sem preco (brinde/sorteio) ou sem link: nao e oferta para postar
-      if (!titulo || !link || preco <= 0 || (p.status && p.status !== "ACTIVE")) {
-        res.filtradas++;
-        continue;
-      }
-      if (!passaNosFiltros(titulo, preco, marca)) {
-        res.filtradas++;
-        continue;
-      }
-
-      const hashDedup = `pechinchou:${p.id}`;
-      if (jaExisteRecente(hashDedup, titulo, undefined, preco)) {
-        res.duplicadas++;
-        continue;
-      }
-      const liberar = reservarDedup(hashDedup, titulo);
-      try {
-        const lojaLink = await linkDaLojaComTag(link, marca);
-        // Sem link de loja que credite o usuario (ex.: vitrine /social/ do ML de terceiros)
-        if (!lojaLink) {
-          res.filtradas++;
-          continue;
-        }
-        const urlLoja = lojaLink.urlLoja;
-        // Mesmo produto que ja chegou por outra fonte (hash da loja ou URL dentro da janela)
-        const hashFinal = extrairHashDedup(urlLoja, titulo);
-        if (jaExisteRecente(hashFinal, titulo, urlLoja, preco)) {
-          res.duplicadas++;
-          continue;
-        }
-        const conv = { urlAfiliado: lojaLink.urlAfiliado, loja: lojaLink.loja };
-        const precoAntigo = antigo > preco ? antigo : null;
-        const desconto = precoAntigo ? Math.round(((precoAntigo - preco) / precoAntigo) * 100) : null;
-        const cupom =
-          (p.coupons || [])
-            .map((c) => (typeof c === "string" ? c : c?.coupon || ""))
-            .find((c) => c && c.trim().length >= 3)
-            ?.trim()
-            .toUpperCase() || "";
-        const loja = conv.loja !== "outra" ? conv.loja : mapearLojaPorDominio(null, p.store?.name);
-        const criadoEm = parseDataNoFuso(p.created_at);
-
-        insertStmt.run(
-          gerarId("ofr"),
-          marca.id,
-          fonte.id,
-          titulo,
-          loja,
-          preco,
-          precoAntigo,
-          desconto,
-          cupom,
-          urlLoja,
-          conv.urlAfiliado,
-          p.image || "",
-          hashFinal,
-          p.store?.name ? `Pechinchou · ${p.store.name}` : "Pechinchou",
-          `${titulo} — ${p.subcategory?.name || ""}`.slice(0, 300),
-          criadoEm
-        );
-        if (cupom) {
-          registrarCupomAutomatico(cupom, loja, titulo);
-          res.cupons = (res.cupons || 0) + 1;
-        }
-        registrarPrecoHistorico(hashFinal, preco);
-        res.novas++;
-      } finally {
-        liberar();
-      }
-    }
-
-    db.prepare(
-      "UPDATE fontes SET ultima_coleta = ?, total_coletadas = total_coletadas + ? WHERE id = ?"
-    ).run(new Date().toISOString(), res.novas, fonte.id);
-    return res;
+    return await processarListaPechinchou(fonte, marca, lista);
   } catch (err) {
     res.erro = err instanceof Error ? err.message : "Erro ao coletar Pechinchou.";
     return res;
   }
+}
+
+export async function processarListaPechinchou(
+  fonte: Fonte,
+  marca: Marca,
+  lista: PechinchouPromo[],
+  deps: {
+    resolverLink?: (destino: string, marca: Marca) => Promise<LinkDaLoja | null>;
+  } = {}
+): Promise<ResultadoColeta> {
+  const db = getDb();
+  const res: ResultadoColeta = {
+    fonte_id: fonte.id,
+    fonte_nome: fonte.nome,
+    lidas: lista.length,
+    novas: 0,
+    duplicadas: 0,
+    filtradas: 0,
+    cupons: 0,
+  };
+
+  if (!fonteJaTemItensVistos(fonte.id)) {
+    const semeados = semearItensVistosDaFonte(
+      fonte.id,
+      lista.map((p) => (p.id !== undefined && p.id !== null ? String(p.id) : ""))
+    );
+    res.duplicadas = semeados;
+    db.prepare("UPDATE fontes SET ultima_coleta = ? WHERE id = ?").run(new Date().toISOString(), fonte.id);
+    return res;
+  }
+
+  const resolverLink = deps.resolverLink || linkDaLojaComTag;
+
+  const insertStmt = db.prepare(`
+    INSERT INTO ofertas (
+      id, marca_id, fonte_id, titulo, loja, preco, preco_antigo, desconto_pct,
+      cupom, url_original, url_afiliado, imagem_url, hash_dedup, status,
+      cliques, exemplo, origem_label, texto_original, criado_em, enviada_em
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'nova', 0, 0, ?, ?, ?, NULL)
+  `);
+
+  for (const p of lista) {
+    const itemId = p.id !== undefined && p.id !== null ? String(p.id).trim() : "";
+    if (itemId && itemJaVistoNaFonte(fonte.id, itemId)) {
+      res.duplicadas++;
+      continue;
+    }
+
+    const titulo = limparTituloOferta(p.title || "").slice(0, 140);
+    const preco = Number(p.price) || 0;
+    const antigo = Number(p.old_price) || 0;
+    const link = (p.long_url || p.short_url || "").trim();
+    // Encerrada, sem preco (brinde/sorteio) ou sem link: nao e oferta para postar
+    if (!titulo || !link || preco <= 0 || (p.status && p.status !== "ACTIVE")) {
+      marcarItemVistoNaFonte(fonte.id, itemId);
+      res.filtradas++;
+      continue;
+    }
+    if (!passaNosFiltros(titulo, preco, marca)) {
+      marcarItemVistoNaFonte(fonte.id, itemId);
+      res.filtradas++;
+      continue;
+    }
+
+    const hashDedup = `pechinchou:${p.id}`;
+    if (jaExisteRecente(hashDedup, titulo, undefined, preco)) {
+      marcarItemVistoNaFonte(fonte.id, itemId);
+      res.duplicadas++;
+      continue;
+    }
+    const liberar = reservarDedup(hashDedup, titulo);
+    try {
+      const lojaLink = await resolverLink(link, marca);
+      // Sem link de loja que credite o usuario (ex.: vitrine /social/ do ML de terceiros)
+      if (!lojaLink) {
+        marcarItemVistoNaFonte(fonte.id, itemId);
+        res.filtradas++;
+        continue;
+      }
+      const urlLoja = lojaLink.urlLoja;
+      // Mesmo produto que ja chegou por outra fonte (hash da loja ou URL dentro da janela; titulo ja reservado acima)
+      const hashFinal = extrairHashDedup(urlLoja, titulo);
+      if (jaExisteRecente(hashFinal, undefined, urlLoja, preco)) {
+        marcarItemVistoNaFonte(fonte.id, itemId);
+        res.duplicadas++;
+        continue;
+      }
+      const conv = { urlAfiliado: lojaLink.urlAfiliado, loja: lojaLink.loja };
+      const precoAntigo = antigo > preco ? antigo : null;
+      const desconto = precoAntigo ? Math.round(((precoAntigo - preco) / precoAntigo) * 100) : null;
+      const cupom =
+        (p.coupons || [])
+          .map((c) => (typeof c === "string" ? c : c?.coupon || ""))
+          .find((c) => c && c.trim().length >= 3)
+          ?.trim()
+          .toUpperCase() || "";
+      const loja = conv.loja !== "outra" ? conv.loja : mapearLojaPorDominio(null, p.store?.name);
+      const criadoEm = parseDataNoFuso(p.created_at);
+
+      insertStmt.run(
+        gerarId("ofr"),
+        marca.id,
+        fonte.id,
+        titulo,
+        loja,
+        preco,
+        precoAntigo,
+        desconto,
+        cupom,
+        urlLoja,
+        conv.urlAfiliado,
+        p.image || "",
+        hashFinal,
+        p.store?.name ? `Pechinchou · ${p.store.name}` : "Pechinchou",
+        `${titulo} — ${p.subcategory?.name || ""}`.slice(0, 300),
+        criadoEm
+      );
+      marcarItemVistoNaFonte(fonte.id, itemId);
+      if (cupom) {
+        registrarCupomAutomatico(cupom, loja, titulo);
+        res.cupons = (res.cupons || 0) + 1;
+      }
+      registrarPrecoHistorico(hashFinal, preco);
+      res.novas++;
+    } finally {
+      liberar();
+    }
+  }
+
+  db.prepare(
+    "UPDATE fontes SET ultima_coleta = ?, total_coletadas = total_coletadas + ? WHERE id = ?"
+  ).run(new Date().toISOString(), res.novas, fonte.id);
+  return res;
 }
 
 /** Ultima leitura de cada canal do Telegram: no maximo uma por minuto, mesmo com o coletor de 20s. */
@@ -979,105 +1112,159 @@ export async function coletarFonteRss(fonte: Fonte): Promise<ResultadoColeta> {
     const xml = await lerTextoTruncadoComLimite(response, 4 * 1024 * 1024);
     const itens = xml.match(/<(?:item|entry)[\s\S]*?<\/(?:item|entry)>/gi) || [];
     const limiteItens = itens.slice(0, 15);
-    res.lidas = limiteItens.length;
-
-    const insertStmt = db.prepare(`
-      INSERT INTO ofertas (
-        id, marca_id, fonte_id, titulo, loja, preco, preco_antigo, desconto_pct,
-        cupom, url_original, url_afiliado, imagem_url, hash_dedup, status,
-        cliques, exemplo, origem_label, texto_original, criado_em, enviada_em
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'nova', 0, 0, ?, ?, ?, NULL)
-    `);
-
-    for (const bloco of limiteItens) {
-      const titulo = limparTituloOferta(extrairTagXml(bloco, "title"));
-      const descricao =
-        extrairTagXml(bloco, "description") || extrairTagXml(bloco, "summary");
-      let link = extrairTagXml(bloco, "link");
-      if (!link) {
-        const hrefMatch = bloco.match(/<link[^>]+href=["']([^"']+)["']/i);
-        if (hrefMatch) link = hrefMatch[1];
-      }
-      if (!titulo || !link) continue;
-
-      const textoCombinado = `${titulo}\n${descricao}`;
-      const { preco, precoAntigo, descontoPct } = extrairPrecos(textoCombinado);
-      const cupom = extrairCupom(textoCombinado);
-      let imagem = extrairImagemXml(bloco);
-
-      // Noticia nao e oferta: sem preco e sem cupom nao entra na fila
-      if (preco <= 0 && !cupom) {
-        res.filtradas++;
-        continue;
-      }
-
-      if (!passaNosFiltros(titulo, preco, marca)) {
-        res.filtradas++;
-        continue;
-      }
-
-      const urlExpandida = await desencurtarUrl(link);
-      if (!imagem) {
-        const meta = await extrairMetadadosUrl(urlExpandida);
-        imagem = meta.imagemUrl;
-      }
-      const hashDedup = extrairHashDedup(urlExpandida, titulo);
-
-      if (jaExisteRecente(hashDedup, titulo, urlExpandida, preco)) {
-        res.duplicadas++;
-        continue;
-      }
-      const liberarRss = reservarDedup(hashDedup, titulo);
-      try {
-        const conv = await finalizarLinkAfiliado(converterLinkAfiliado(urlExpandida, marca), urlExpandida);
-        // So link oficial de loja (Amazon, Mercado Livre, Shopee, AliExpress)
-        if (!ehLojaOficial(conv.loja)) {
-          res.filtradas++;
-          continue;
-        }
-        const lojaFinal = conv.loja;
-
-        const pubDate = extrairTagXml(bloco, "pubDate") || extrairTagXml(bloco, "updated");
-        const criadoEm =
-          pubDate && !Number.isNaN(Date.parse(pubDate))
-            ? new Date(pubDate).toISOString()
-            : new Date().toISOString();
-
-        insertStmt.run(
-          gerarId("ofr"),
-          marca.id,
-          fonte.id,
-          titulo.slice(0, 140),
-          lojaFinal,
-          preco,
-          precoAntigo,
-          descontoPct,
-          cupom,
-          urlExpandida,
-          conv.urlAfiliado,
-          imagem,
-          hashDedup,
-          fonte.nome,
-          textoCombinado.slice(0, 500),
-          criadoEm
-        );
-        if (cupom) registrarCupomAutomatico(cupom, lojaFinal, titulo);
-        if (preco > 0) registrarPrecoHistorico(hashDedup, preco);
-        res.novas++;
-      } finally {
-        liberarRss();
-      }
-    }
-
-    db.prepare(
-      "UPDATE fontes SET ultima_coleta = ?, total_coletadas = total_coletadas + ? WHERE id = ?"
-    ).run(new Date().toISOString(), res.novas, fonte.id);
-
-    return res;
+    return await processarItensRss(fonte, marca, limiteItens);
   } catch (err) {
     res.erro = err instanceof Error ? err.message : "Erro ao coletar feed.";
     return res;
   }
+}
+
+function linkDoBlocoRss(bloco: string): string {
+  let link = extrairTagXml(bloco, "link");
+  if (!link) {
+    const hrefMatch = bloco.match(/<link[^>]+href=["']([^"']+)["']/i);
+    if (hrefMatch) link = hrefMatch[1];
+  }
+  return link.trim();
+}
+
+function itemIdDoBlocoRss(bloco: string, link: string): string {
+  return (extrairTagXml(bloco, "guid") || extrairTagXml(bloco, "id") || link || "").trim();
+}
+
+export async function processarItensRss(
+  fonte: Fonte,
+  marca: Marca,
+  limiteItens: string[],
+  deps: {
+    desencurtar?: (url: string) => Promise<string>;
+    extrairMeta?: typeof extrairMetadadosUrl;
+  } = {}
+): Promise<ResultadoColeta> {
+  const db = getDb();
+  const res: ResultadoColeta = {
+    fonte_id: fonte.id,
+    fonte_nome: fonte.nome,
+    lidas: limiteItens.length,
+    novas: 0,
+    duplicadas: 0,
+    filtradas: 0,
+  };
+
+  if (!fonteJaTemItensVistos(fonte.id)) {
+    const ids = limiteItens.map((b) => itemIdDoBlocoRss(b, linkDoBlocoRss(b))).filter(Boolean);
+    const semeados = semearItensVistosDaFonte(fonte.id, ids);
+    res.duplicadas = semeados;
+    db.prepare("UPDATE fontes SET ultima_coleta = ? WHERE id = ?").run(new Date().toISOString(), fonte.id);
+    return res;
+  }
+
+  const desencurtar = deps.desencurtar || desencurtarUrl;
+  const extrairMeta = deps.extrairMeta || extrairMetadadosUrl;
+
+  const insertStmt = db.prepare(`
+    INSERT INTO ofertas (
+      id, marca_id, fonte_id, titulo, loja, preco, preco_antigo, desconto_pct,
+      cupom, url_original, url_afiliado, imagem_url, hash_dedup, status,
+      cliques, exemplo, origem_label, texto_original, criado_em, enviada_em
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'nova', 0, 0, ?, ?, ?, NULL)
+  `);
+
+  for (const bloco of limiteItens) {
+    const link = linkDoBlocoRss(bloco);
+    const itemId = itemIdDoBlocoRss(bloco, link);
+    if (itemId && itemJaVistoNaFonte(fonte.id, itemId)) {
+      res.duplicadas++;
+      continue;
+    }
+
+    const titulo = limparTituloOferta(extrairTagXml(bloco, "title"));
+    const descricao =
+      extrairTagXml(bloco, "description") || extrairTagXml(bloco, "summary");
+    if (!titulo || !link) {
+      marcarItemVistoNaFonte(fonte.id, itemId);
+      continue;
+    }
+
+    const textoCombinado = `${titulo}\n${descricao}`;
+    const { preco, precoAntigo, descontoPct } = extrairPrecos(textoCombinado);
+    const cupom = extrairCupom(textoCombinado);
+    let imagem = extrairImagemXml(bloco);
+
+    // Noticia nao e oferta: sem preco e sem cupom nao entra na fila
+    if (preco <= 0 && !cupom) {
+      marcarItemVistoNaFonte(fonte.id, itemId);
+      res.filtradas++;
+      continue;
+    }
+
+    if (!passaNosFiltros(titulo, preco, marca)) {
+      marcarItemVistoNaFonte(fonte.id, itemId);
+      res.filtradas++;
+      continue;
+    }
+
+    const urlExpandida = await desencurtar(link);
+    if (!imagem) {
+      const meta = await extrairMeta(urlExpandida);
+      imagem = meta.imagemUrl;
+    }
+    const hashDedup = extrairHashDedup(urlExpandida, titulo);
+
+    if (jaExisteRecente(hashDedup, titulo, urlExpandida, preco)) {
+      marcarItemVistoNaFonte(fonte.id, itemId);
+      res.duplicadas++;
+      continue;
+    }
+    const liberarRss = reservarDedup(hashDedup, titulo);
+    try {
+      const conv = await finalizarLinkAfiliado(converterLinkAfiliado(urlExpandida, marca), urlExpandida);
+      // So link oficial de loja (Amazon, Mercado Livre, Shopee, AliExpress)
+      if (!ehLojaOficial(conv.loja)) {
+        marcarItemVistoNaFonte(fonte.id, itemId);
+        res.filtradas++;
+        continue;
+      }
+      const lojaFinal = conv.loja;
+
+      const pubDate = extrairTagXml(bloco, "pubDate") || extrairTagXml(bloco, "updated");
+      const criadoEm =
+        pubDate && !Number.isNaN(Date.parse(pubDate))
+          ? new Date(pubDate).toISOString()
+          : new Date().toISOString();
+
+      insertStmt.run(
+        gerarId("ofr"),
+        marca.id,
+        fonte.id,
+        titulo.slice(0, 140),
+        lojaFinal,
+        preco,
+        precoAntigo,
+        descontoPct,
+        cupom,
+        urlExpandida,
+        conv.urlAfiliado,
+        imagem,
+        hashDedup,
+        fonte.nome,
+        textoCombinado.slice(0, 500),
+        criadoEm
+      );
+      marcarItemVistoNaFonte(fonte.id, itemId);
+      if (cupom) registrarCupomAutomatico(cupom, lojaFinal, titulo);
+      if (preco > 0) registrarPrecoHistorico(hashDedup, preco);
+      res.novas++;
+    } finally {
+      liberarRss();
+    }
+  }
+
+  db.prepare(
+    "UPDATE fontes SET ultima_coleta = ?, total_coletadas = total_coletadas + ? WHERE id = ?"
+  ).run(new Date().toISOString(), res.novas, fonte.id);
+
+  return res;
 }
 
 export interface ResultadoColetaLote {

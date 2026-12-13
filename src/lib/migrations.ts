@@ -398,6 +398,21 @@ export const MIGRACOES: readonly Migracao[] = [
       `);
     },
   },
+  {
+    versao: 4,
+    nome: "fonte_itens_vistos_dedup_post",
+    aplicar(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS fonte_itens_vistos (
+          fonte_id TEXT NOT NULL,
+          item_id TEXT NOT NULL,
+          visto_em TEXT NOT NULL,
+          PRIMARY KEY (fonte_id, item_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_fonte_itens_vistos_em ON fonte_itens_vistos(visto_em);
+      `);
+    },
+  },
 ];
 
 export const VERSAO_SCHEMA = MIGRACOES[MIGRACOES.length - 1].versao;
