@@ -1,11 +1,19 @@
 import { lookup } from "node:dns/promises";
+import http from "node:http";
+import https from "node:https";
 import { BlockList, isIP } from "node:net";
+import { Readable } from "node:stream";
+import zlib from "node:zlib";
 
 /**
  * Links que chegam de mensagens/fontes sao abertos pelo servidor (desencurtar, pegar foto/titulo).
  * Sem esse filtro, um link pra 127.0.0.1, 192.168.x.x ou 169.254.169.254 faria o servidor acessar
- * a propria maquina ou a rede interna. Aqui so passa endereco publico, e cada redirecionamento e
- * checado de novo.
+ * a propria maquina ou a rede interna.
+ *
+ * Protecao em camadas:
+ * - BlockList IPv4 + IPv6 (incluindo ::/96, ::ffff:0:0:0/96, NAT64 local, 6to4, Teredo e discard).
+ * - Resolucao DNS pinada diretamente no `lookup` do socket TCP (elimina TOCTOU / DNS rebinding).
+ * - Checagem de cada salto 3xx, removendo credenciais em mudancas de origem.
  */
 
 const bloqueados = new BlockList();
@@ -28,23 +36,27 @@ for (const [rede, bits] of [
   bloqueados.addSubnet(rede, bits, "ipv4");
 }
 for (const [rede, bits] of [
-  ["::", 128],
-  ["::1", 128],
-  ["fc00::", 7],
-  ["fe80::", 10],
-  ["fec0::", 10],
-  ["ff00::", 8],
-  ["2001:db8::", 32],
+  ["::", 96],          // IPv4-compatible IPv6 (cobre ::, ::1, ::127.0.0.1 / ::7f00:1, ::10.0.0.1 / ::a00:1)
+  ["::ffff:0:0:0", 96], // IPv4-translated (SIIT RFC 2765)
+  ["64:ff9b:1::", 48],  // Local-use NAT64 (RFC 8215)
+  ["100::", 64],        // Discard prefix (RFC 6666)
+  ["2001::", 32],       // Teredo tunneling (RFC 4380)
+  ["2001:db8::", 32],   // Documentation
+  ["2002::", 16],       // 6to4 tunneling (RFC 3056)
+  ["fc00::", 7],        // Unique local (ULA)
+  ["fe80::", 10],       // Link-local
+  ["fec0::", 10],       // Site-local (depreciado)
+  ["ff00::", 8],        // Multicast
 ] as const) {
   bloqueados.addSubnet(rede, bits, "ipv6");
 }
 
-/** IPv4 escondido dentro de um IPv6 (::ffff:127.0.0.1, 64:ff9b::7f00:1, ::127.0.0.1). */
+/** IPv4 escondido dentro de um IPv6 (::ffff:127.0.0.1, ::ffff:7f00:1, 64:ff9b::7f00:1, ::7f00:1). */
 function ipv4Embutido(ip: string): string | null {
   const v = ip.toLowerCase();
-  const pontuado = v.match(/^(?:::ffff:|::|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/);
+  const pontuado = v.match(/^(?:::ffff:0:|::ffff:|::|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/);
   if (pontuado) return pontuado[1];
-  const hex = v.match(/^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  const hex = v.match(/^(?:::ffff:0:|::ffff:|::|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
   if (hex) {
     const a = parseInt(hex[1], 16);
     const b = parseInt(hex[2], 16);
@@ -65,21 +77,33 @@ export function ipPrivado(ip: string): boolean {
   return true;
 }
 
-/** O endereco e http(s) e TODOS os IPs do host sao publicos? */
-export async function urlPublica(url: string): Promise<boolean> {
+export type EnderecoResolvido = { address: string; family: number };
+export type ResolvedorDns = (host: string) => Promise<EnderecoResolvido[]>;
+
+const resolverSistema: ResolvedorDns = (host) => lookup(host, { all: true, verbatim: true });
+
+function validarEstruturaUrl(url: string): URL | null {
   let u: URL;
   try {
     u = new URL(url);
   } catch {
-    return false;
+    return null;
   }
-  if (u.protocol !== "http:" && u.protocol !== "https:") return false;
-  if (u.username || u.password) return false;
+  if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+  if (u.username || u.password) return null;
   const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  if (!host || host === "localhost" || host.endsWith(".localhost")) return false;
+  if (!host || host === "localhost" || host.endsWith(".localhost")) return null;
+  return u;
+}
+
+/** O endereco e http(s) e TODOS os IPs do host sao publicos? */
+export async function urlPublica(url: string, resolver: ResolvedorDns = resolverSistema): Promise<boolean> {
+  const u = validarEstruturaUrl(url);
+  if (!u) return false;
+  const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
   if (isIP(host)) return !ipPrivado(host);
   try {
-    const ips = await lookup(host, { all: true, verbatim: true });
+    const ips = await resolver(host);
     return ips.length > 0 && ips.every((r) => !ipPrivado(r.address));
   } catch {
     return false;
@@ -132,18 +156,187 @@ function prepararInitRedirecionado(
   return proximo;
 }
 
+async function serializarCorpo(init: RequestInit, headers: Headers): Promise<Buffer | null> {
+  const body = init.body;
+  if (body == null) return null;
+  if (typeof body === "string") return Buffer.from(body, "utf8");
+  if (Buffer.isBuffer(body)) return body;
+  if (body instanceof Uint8Array) return Buffer.from(body.buffer, body.byteOffset, body.byteLength);
+  if (body instanceof ArrayBuffer) return Buffer.from(body);
+  if (body instanceof URLSearchParams) {
+    if (!headers.has("content-type")) headers.set("content-type", "application/x-www-form-urlencoded;charset=UTF-8");
+    return Buffer.from(body.toString(), "utf8");
+  }
+  const tmp = new Response(body);
+  const ct = tmp.headers.get("content-type");
+  if (ct && !headers.has("content-type")) headers.set("content-type", ct);
+  return Buffer.from(await tmp.arrayBuffer());
+}
+
+/**
+ * Executa um unico salto HTTP/HTTPS com o DNS validado e pinado diretamente no `lookup` do socket TCP,
+ * garantindo que o socket nunca conecte a um IP diferente do validado (sem TOCTOU / DNS rebinding).
+ */
+async function requisicaoNoSocket(
+  url: string,
+  init: RequestInit,
+  exigirPublica: boolean,
+  resolver: ResolvedorDns
+): Promise<Response> {
+  const u = exigirPublica ? validarEstruturaUrl(url) : (() => {
+    try {
+      const parsed = new URL(url);
+      return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed : null;
+    } catch {
+      return null;
+    }
+  })();
+  if (!u) throw new EnderecoBloqueado(url);
+
+  const hostLimpo = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  const ipLiteral = isIP(hostLimpo);
+  if (exigirPublica && ipLiteral && ipPrivado(hostLimpo)) {
+    throw new EnderecoBloqueado(url);
+  }
+
+  const headers = new Headers(init.headers);
+  const corpo = await serializarCorpo(init, headers);
+  if (corpo && !headers.has("content-length")) {
+    headers.set("content-length", String(corpo.byteLength));
+  }
+  if (!headers.has("accept-encoding")) {
+    headers.set("accept-encoding", "gzip, deflate, br");
+  }
+
+  const cabecalhosNode: Record<string, string> = {};
+  headers.forEach((v, k) => {
+    cabecalhosNode[k] = v;
+  });
+
+  // Lookup customizado chamado pelo proprio net.Socket no instante da conexao (1 resolucao por salto)
+  const lookupPinado: http.RequestOptions["lookup"] = (hostname, opts, cb) => {
+    const entregar = (lista: EnderecoResolvido[]) => {
+      const escolhido = lista[0];
+      if (opts && typeof opts === "object" && opts.all) {
+        (cb as (err: NodeJS.ErrnoException | null, addresses: EnderecoResolvido[]) => void)(null, [escolhido]);
+      } else {
+        (cb as (err: NodeJS.ErrnoException | null, address: string, family: number) => void)(
+          null,
+          escolhido.address,
+          escolhido.family
+        );
+      }
+    };
+
+    const h = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    const tipoIp = isIP(h);
+    if (tipoIp) {
+      if (exigirPublica && ipPrivado(h)) {
+        cb(new EnderecoBloqueado(url) as NodeJS.ErrnoException, "", 0);
+        return;
+      }
+      entregar([{ address: h, family: tipoIp }]);
+      return;
+    }
+
+    resolver(h)
+      .then((ips) => {
+        if (!ips.length || (exigirPublica && !ips.every((r) => !ipPrivado(r.address)))) {
+          cb(new EnderecoBloqueado(url) as NodeJS.ErrnoException, "", 0);
+          return;
+        }
+        entregar(ips);
+      })
+      .catch((err) => cb(err as NodeJS.ErrnoException, "", 0));
+  };
+
+  return new Promise<Response>((resolve, reject) => {
+    const cliente = u.protocol === "https:" ? https : http;
+    const reqOpts: https.RequestOptions = {
+      protocol: u.protocol,
+      hostname: hostLimpo,
+      port: u.port || (u.protocol === "https:" ? 443 : 80),
+      path: `${u.pathname}${u.search}`,
+      method: (init.method || "GET").toUpperCase(),
+      headers: cabecalhosNode,
+      lookup: lookupPinado,
+      ...(u.protocol === "https:" && !ipLiteral ? { servername: hostLimpo } : {}),
+    };
+
+    const req = cliente.request(reqOpts, (res) => {
+      const status = res.statusCode || 500;
+      const respHeaders = new Headers();
+      for (const [k, v] of Object.entries(res.headers)) {
+        if (v === undefined) continue;
+        if (Array.isArray(v)) {
+          for (const item of v) respHeaders.append(k, item);
+        } else {
+          respHeaders.set(k, v);
+        }
+      }
+
+      const semCorpo = status === 101 || status === 204 || status === 205 || status === 304 || reqOpts.method === "HEAD";
+      if (semCorpo) {
+        res.resume();
+        const r = new Response(null, { status, statusText: res.statusMessage || "", headers: respHeaders });
+        Object.defineProperty(r, "url", { value: url, enumerable: true });
+        resolve(r);
+        return;
+      }
+
+      const enc = (res.headers["content-encoding"] || "").toLowerCase().trim();
+      let streamCorpo: Readable = res;
+      if (enc === "gzip" || enc === "x-gzip") {
+        streamCorpo = res.pipe(zlib.createGunzip());
+        respHeaders.delete("content-encoding");
+        respHeaders.delete("content-length");
+      } else if (enc === "deflate") {
+        streamCorpo = res.pipe(zlib.createInflate());
+        respHeaders.delete("content-encoding");
+        respHeaders.delete("content-length");
+      } else if (enc === "br") {
+        streamCorpo = res.pipe(zlib.createBrotliDecompress());
+        respHeaders.delete("content-encoding");
+        respHeaders.delete("content-length");
+      }
+
+      const webStream = Readable.toWeb(streamCorpo) as ReadableStream<Uint8Array>;
+      const r = new Response(webStream, { status, statusText: res.statusMessage || "", headers: respHeaders });
+      Object.defineProperty(r, "url", { value: url, enumerable: true });
+      resolve(r);
+    });
+
+    const onAbort = () => {
+      const motivo = init.signal?.reason instanceof Error ? init.signal.reason : new DOMException("Aborted", "AbortError");
+      req.destroy(motivo);
+    };
+    if (init.signal) {
+      if (init.signal.aborted) {
+        onAbort();
+        return;
+      }
+      init.signal.addEventListener("abort", onAbort, { once: true });
+      req.once("close", () => init.signal?.removeEventListener("abort", onAbort));
+    }
+
+    req.once("error", reject);
+    if (corpo) req.write(corpo);
+    req.end();
+  });
+}
+
 async function fetchComRedirecionamentos(
   url: string,
   init: RequestInit,
   exigirPublica: boolean,
-  maxPulos: number
+  maxPulos: number,
+  resolver: ResolvedorDns = resolverSistema
 ): Promise<Response> {
   const seguir = (init.redirect ?? "follow") === "follow";
   let atual = url;
   let initAtual: RequestInit = init;
   for (let pulo = 0; ; pulo++) {
-    if (exigirPublica && !(await urlPublica(atual))) throw new EnderecoBloqueado(atual);
-    const res = await fetch(atual, { ...initAtual, redirect: "manual" });
+    const res = await requisicaoNoSocket(atual, initAtual, exigirPublica, resolver);
     const local = res.headers.get("location");
     if (!seguir || res.status < 300 || res.status >= 400 || !local) return res;
     if (pulo >= maxPulos) throw new Error("Redirecionamentos demais.");
@@ -155,16 +348,26 @@ async function fetchComRedirecionamentos(
 }
 
 /**
- * fetch que so acessa endereco publico. Com redirect "follow" (padrao) segue ate `maxPulos`
- * redirecionamentos, checando cada um e removendo credenciais se mudar de origem;
- * com "manual" devolve a resposta 3xx para quem chamou.
+ * fetch que so acessa endereco publico, com validacao DNS pinada no socket TCP.
+ * Com redirect "follow" (padrao) segue ate `maxPulos` redirecionamentos, checando cada um
+ * e removendo credenciais se mudar de origem; com "manual" devolve a resposta 3xx.
  */
 export async function fetchSeguro(
   url: string,
   init: RequestInit = {},
   maxPulos = 5
 ): Promise<Response> {
-  return fetchComRedirecionamentos(url, init, true, maxPulos);
+  return fetchComRedirecionamentos(url, init, true, maxPulos, resolverSistema);
+}
+
+/** Variante com resolvedor DNS injetavel para testes deterministicos de pinning/anti-rebinding. */
+export async function fetchSeguroComLookup(
+  url: string,
+  init: RequestInit = {},
+  resolver: ResolvedorDns = resolverSistema,
+  maxPulos = 5
+): Promise<Response> {
+  return fetchComRedirecionamentos(url, init, true, maxPulos, resolver);
 }
 
 /**
@@ -174,5 +377,5 @@ export async function fetchSeguro(
  */
 export function fetchConexao(url: string, init: RequestInit = {}, maxPulos = 5): Promise<Response> {
   const exigirPublica = process.env.PEGA_PERMITIR_ENDPOINT_LOCAL !== "1";
-  return fetchComRedirecionamentos(url, init, exigirPublica, maxPulos);
+  return fetchComRedirecionamentos(url, init, exigirPublica, maxPulos, resolverSistema);
 }

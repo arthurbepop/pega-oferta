@@ -14,6 +14,7 @@
  * - GET  /canal?link=...    -> (fork) JID de um canal do WhatsApp a partir do link, para virar destino
  */
 import http from "node:http";
+import https from "node:https";
 import { lookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
 import crypto from "node:crypto";
@@ -787,17 +788,44 @@ function responder(res: http.ServerResponse, status: number, dados: unknown) {
 
 // ---------- Foto da oferta: so baixa de endereco publico (nada de 127.0.0.1 / rede interna) ----------
 const ipsBloqueados = new BlockList();
-for (const [r, b] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["224.0.0.0", 4], ["240.0.0.0", 4]] as const) {
+for (const [r, b] of [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.0.2.0", 24],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
+  ["224.0.0.0", 4],
+  ["240.0.0.0", 4],
+] as const) {
   ipsBloqueados.addSubnet(r, b, "ipv4");
 }
-for (const [r, b] of [["::", 128], ["::1", 128], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8]] as const) {
+for (const [r, b] of [
+  ["::", 96],
+  ["::ffff:0:0:0", 96],
+  ["64:ff9b:1::", 48],
+  ["100::", 64],
+  ["2001::", 32],
+  ["2001:db8::", 32],
+  ["2002::", 16],
+  ["fc00::", 7],
+  ["fe80::", 10],
+  ["fec0::", 10],
+  ["ff00::", 8],
+] as const) {
   ipsBloqueados.addSubnet(r, b, "ipv6");
 }
 function ipPrivado(ip: string): boolean {
   const v = ip.replace(/^\[|\]$/g, "").split("%")[0].toLowerCase();
-  const m4 = v.match(/^(?:::ffff:|::|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/);
+  const m4 = v.match(/^(?:::ffff:0:|::ffff:|::|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/);
   if (m4) return ipsBloqueados.check(m4[1], "ipv4");
-  const mh = v.match(/^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  const mh = v.match(/^(?:::ffff:0:|::ffff:|::|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
   if (mh) {
     const a = parseInt(mh[1], 16), b = parseInt(mh[2], 16);
     return ipsBloqueados.check(`${a >> 8}.${a & 255}.${b >> 8}.${b & 255}`, "ipv4");
@@ -807,42 +835,108 @@ function ipPrivado(ip: string): boolean {
   if (t === 6) return ipsBloqueados.check(v, "ipv6");
   return true;
 }
-async function urlPublica(url: string): Promise<boolean> {
+function parseUrlPublica(url: string): URL | null {
   let u: URL;
-  try { u = new URL(url); } catch { return false; }
-  if ((u.protocol !== "http:" && u.protocol !== "https:") || u.username || u.password) return false;
+  try { u = new URL(url); } catch { return null; }
+  if ((u.protocol !== "http:" && u.protocol !== "https:") || u.username || u.password) return null;
   const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  if (!host || host === "localhost" || host.endsWith(".localhost")) return false;
-  if (isIP(host)) return !ipPrivado(host);
-  try {
-    const ips = await lookup(host, { all: true, verbatim: true });
-    return ips.length > 0 && ips.every((r) => !ipPrivado(r.address));
-  } catch {
-    return false;
-  }
+  if (!host || host === "localhost" || host.endsWith(".localhost")) return null;
+  if (isIP(host) && ipPrivado(host)) return null;
+  return u;
 }
-/** Baixa a foto checando cada redirecionamento. null = nao baixa (manda so o texto). */
+/** Executa 1 salto HTTP/HTTPS pinando o IP validado diretamente no lookup do socket TCP (anti DNS rebinding). */
+function baixarSaltoNoSocket(u: URL, maxBytes: number, timeoutMs: number): Promise<{ status: number; location?: string; contentType: string; buf: Buffer | null }> {
+  return new Promise((resolve, reject) => {
+    const hostLimpo = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    const ipLiteral = isIP(hostLimpo);
+    const cliente = u.protocol === "https:" ? https : http;
+    const req = cliente.request(
+      {
+        protocol: u.protocol,
+        hostname: hostLimpo,
+        port: u.port || (u.protocol === "https:" ? 443 : 80),
+        path: `${u.pathname}${u.search}`,
+        method: "GET",
+        timeout: timeoutMs,
+        ...(u.protocol === "https:" && !ipLiteral ? { servername: hostLimpo } : {}),
+        lookup: (hostname, opts, cb) => {
+          const entregar = (address: string, family: number) => {
+            if (opts && typeof opts === "object" && opts.all) {
+              (cb as (err: NodeJS.ErrnoException | null, addrs: Array<{ address: string; family: number }>) => void)(null, [{ address, family }]);
+            } else {
+              (cb as (err: NodeJS.ErrnoException | null, addr: string, fam: number) => void)(null, address, family);
+            }
+          };
+          const h = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+          const tipo = isIP(h);
+          if (tipo) {
+            if (ipPrivado(h)) return cb(new Error("IP bloqueado") as NodeJS.ErrnoException, "", 0);
+            return entregar(h, tipo);
+          }
+          lookup(h, { all: true, verbatim: true })
+            .then((ips) => {
+              if (!ips.length || !ips.every((r) => !ipPrivado(r.address))) {
+                return cb(new Error("IP bloqueado") as NodeJS.ErrnoException, "", 0);
+              }
+              entregar(ips[0].address, ips[0].family);
+            })
+            .catch((err) => cb(err as NodeJS.ErrnoException, "", 0));
+        },
+      },
+      (res) => {
+        const status = res.statusCode || 500;
+        const location = typeof res.headers.location === "string" ? res.headers.location : undefined;
+        const contentType = String(res.headers["content-type"] || "");
+        if (status >= 300 && status < 400 && location) {
+          res.resume();
+          return resolve({ status, location, contentType, buf: null });
+        }
+        if (status < 200 || status >= 300 || !contentType.startsWith("image/")) {
+          res.resume();
+          return resolve({ status, contentType, buf: null });
+        }
+        const cl = Number(res.headers["content-length"] || 0);
+        if (cl > maxBytes) {
+          res.destroy();
+          return resolve({ status, contentType, buf: null });
+        }
+        const chunks: Buffer[] = [];
+        let total = 0;
+        res.on("data", (c: Buffer) => {
+          total += c.length;
+          if (total > maxBytes) {
+            res.destroy();
+            resolve({ status, contentType, buf: null });
+            return;
+          }
+          chunks.push(c);
+        });
+        res.on("end", () => {
+          resolve({ status, contentType, buf: total > 0 && total <= maxBytes ? Buffer.concat(chunks) : null });
+        });
+        res.on("error", reject);
+      }
+    );
+    req.on("timeout", () => req.destroy(new Error("Timeout")));
+    req.on("error", reject);
+    req.end();
+  });
+}
+/** Baixa a foto checando cada redirecionamento no proprio socket. null = nao baixa (manda so o texto). */
 async function baixarImagemSegura(url: string): Promise<Buffer | null> {
   let atual = url;
   for (let pulo = 0; pulo <= 5; pulo++) {
-    if (!(await urlPublica(atual))) return null;
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 15000);
+    const u = parseUrlPublica(atual);
+    if (!u) return null;
     try {
-      const r = await fetch(atual, { redirect: "manual", signal: ctrl.signal });
-      const local = r.headers.get("location");
-      if (r.status >= 300 && r.status < 400 && local) {
-        await r.body?.cancel().catch(() => {});
-        atual = new URL(local, atual).toString();
+      const r = await baixarSaltoNoSocket(u, 8 * 1024 * 1024, 15_000);
+      if (r.status >= 300 && r.status < 400 && r.location) {
+        atual = new URL(r.location, atual).toString();
         continue;
       }
-      if (!r.ok || !(r.headers.get("content-type") || "").startsWith("image/")) return null;
-      const buf = Buffer.from(await r.arrayBuffer());
-      return buf.length > 0 && buf.length <= 8 * 1024 * 1024 ? buf : null;
+      return r.buf;
     } catch {
       return null;
-    } finally {
-      clearTimeout(timer);
     }
   }
   return null;
