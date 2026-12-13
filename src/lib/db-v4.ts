@@ -56,38 +56,6 @@ export function getDbV4() {
   const db = getDbV3();
   if (inicializadoV4) return db;
 
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS monitores_preco (
-      id TEXT PRIMARY KEY,
-      titulo TEXT NOT NULL,
-      url TEXT NOT NULL,
-      loja TEXT NOT NULL DEFAULT 'outra',
-      imagem_url TEXT NOT NULL DEFAULT '',
-      preco_atual REAL NOT NULL DEFAULT 0,
-      preco_alvo REAL NOT NULL DEFAULT 0,
-      menor_preco REAL NOT NULL DEFAULT 0,
-      ativo INTEGER NOT NULL DEFAULT 1,
-      status TEXT NOT NULL DEFAULT 'monitorando',
-      ultimo_check TEXT NOT NULL DEFAULT '',
-      criado_em TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS automacao_log (
-      id TEXT PRIMARY KEY,
-      ofertas_coletadas INTEGER NOT NULL DEFAULT 0,
-      monitores_checados INTEGER NOT NULL DEFAULT 0,
-      alertas_disparados INTEGER NOT NULL DEFAULT 0,
-      envios_feitos INTEGER NOT NULL DEFAULT 0,
-      detalhe TEXT NOT NULL DEFAULT '',
-      criado_em TEXT NOT NULL
-    );
-  `);
-
-  try {
-    db.exec("ALTER TABLE ofertas ADD COLUMN origem_label TEXT NOT NULL DEFAULT ''");
-  } catch {
-    /* coluna ja existe */
-  }
   db.exec("UPDATE ofertas SET origem_label = 'Exemplo' WHERE exemplo = 1 AND origem_label = ''");
   seedV4(db);
   inicializadoV4 = true;

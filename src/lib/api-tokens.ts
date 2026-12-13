@@ -14,26 +14,8 @@ export interface ApiTokenRow {
   ativo: number;
 }
 
-let inicializado = false;
-
 export function getDbTokens() {
-  const db = getDb();
-  if (!inicializado) {
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS api_tokens (
-        id TEXT PRIMARY KEY,
-        nome TEXT NOT NULL,
-        token TEXT NOT NULL UNIQUE,
-        prefixo TEXT NOT NULL,
-        escopos TEXT NOT NULL DEFAULT 'ofertas,cupons,disparar,grupos',
-        ultimo_uso TEXT,
-        criado_em TEXT NOT NULL,
-        ativo INTEGER NOT NULL DEFAULT 1
-      );
-    `);
-    inicializado = true;
-  }
-  return db;
+  return getDb();
 }
 
 export function criarTokenApi(nome: string, escopos = "ofertas,cupons,disparar,grupos"): ApiTokenRow {

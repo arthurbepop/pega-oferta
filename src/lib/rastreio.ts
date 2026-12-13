@@ -10,35 +10,8 @@ import { encurtarSeLigado } from "./link-proprio";
 import { fetchSeguro } from "./rede-segura";
 import { etiquetaDoLinkML, limparSubId, linkComRastreio, subIdDoDestino, tagAmazonValida, type RastreioCanal } from "./rastreio-link";
 
-let pronto = false;
 function db() {
-  const d = getDb();
-  if (!pronto) {
-    d.exec(`
-      CREATE TABLE IF NOT EXISTS rastreio_destinos (
-        jid TEXT PRIMARY KEY,
-        amazon_tag TEXT NOT NULL DEFAULT '',
-        ml_word TEXT NOT NULL DEFAULT '',
-        ml_tool TEXT NOT NULL DEFAULT '',
-        subid TEXT NOT NULL DEFAULT '',
-        atualizado_em TEXT NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS vendas (
-        id TEXT PRIMARY KEY,
-        loja TEXT NOT NULL,
-        subid TEXT NOT NULL DEFAULT '',
-        produto TEXT NOT NULL DEFAULT '',
-        valor REAL NOT NULL DEFAULT 0,
-        comissao REAL NOT NULL DEFAULT 0,
-        status TEXT NOT NULL DEFAULT '',
-        comprado_em TEXT NOT NULL,
-        sincronizado_em TEXT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_vendas_data ON vendas(comprado_em);
-    `);
-    pronto = true;
-  }
-  return d;
+  return getDb();
 }
 
 export interface RastreioDestino extends RastreioCanal {

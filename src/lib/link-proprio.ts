@@ -24,33 +24,8 @@ const PADRAO: ConfigLinkProprio = { modo: "nenhum", url: "", lojas: ["shopee", "
 export const CODIGO_BIO = "@bio";
 export const JID_BIO = "bio";
 
-let pronto = false;
 function db() {
-  const d = getDb();
-  if (!pronto) {
-    d.exec(`
-      CREATE TABLE IF NOT EXISTS links_curtos (
-        codigo TEXT PRIMARY KEY,
-        oferta_id TEXT NOT NULL,
-        jid TEXT NOT NULL,
-        url TEXT NOT NULL,
-        criado_em TEXT NOT NULL
-      );
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_links_oferta_jid ON links_curtos(oferta_id, jid);
-      CREATE TABLE IF NOT EXISTS cliques (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        codigo TEXT NOT NULL,
-        criado_em TEXT NOT NULL,
-        aparelho TEXT NOT NULL DEFAULT '',
-        visitante TEXT NOT NULL DEFAULT '',
-        unico INTEGER NOT NULL DEFAULT 1
-      );
-      CREATE INDEX IF NOT EXISTS idx_cliques_data ON cliques(criado_em);
-      CREATE INDEX IF NOT EXISTS idx_cliques_codigo ON cliques(codigo, visitante);
-    `);
-    pronto = true;
-  }
-  return d;
+  return getDb();
 }
 
 export function lerLinkProprio(): ConfigLinkProprio {

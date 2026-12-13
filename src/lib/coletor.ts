@@ -719,9 +719,7 @@ const INTERVALO_TELEGRAM_MS = 60_000;
 const JANELA_PRIMEIRA_LEITURA_MS = 30 * 60_000;
 
 function bancoTelegramPublico() {
-  const db = getDb();
-  db.exec("CREATE TABLE IF NOT EXISTS telegram_publico (fonte_id TEXT PRIMARY KEY, ultimo_post INTEGER NOT NULL)");
-  return db;
+  return getDb();
 }
 
 async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string): Promise<ResultadoColeta> {

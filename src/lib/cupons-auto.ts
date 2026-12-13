@@ -62,22 +62,7 @@ export function salvarConfigCuponsAuto(novo: Partial<ConfigCuponsAuto>): ConfigC
 }
 
 function banco() {
-  const db = getDb();
-  db.exec(`CREATE TABLE IF NOT EXISTS cupons_auto (
-    id TEXT PRIMARY KEY,
-    chave TEXT NOT NULL,
-    loja TEXT NOT NULL,
-    codigo TEXT NOT NULL DEFAULT '',
-    dados TEXT NOT NULL,
-    fonte TEXT NOT NULL DEFAULT '',
-    libera_em TEXT,
-    status TEXT NOT NULL,
-    detalhe TEXT NOT NULL DEFAULT '',
-    criado_em TEXT NOT NULL,
-    postado_em TEXT
-  );
-  CREATE INDEX IF NOT EXISTS idx_cupons_auto_chave ON cupons_auto(chave, criado_em);`);
-  return db;
+  return getDb();
 }
 
 interface LinhaCupom {

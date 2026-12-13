@@ -29,17 +29,9 @@ import {
 export const ESPERA_MAX_MIN = 30;
 const POR_RODADA = 3;
 
-let tabelaPronta = false;
 export function garantirTabelaPrecoLoja() {
-  if (tabelaPronta) return;
-  getDb().exec(`CREATE TABLE IF NOT EXISTS preco_loja (
-    oferta_id TEXT PRIMARY KEY,
-    status TEXT NOT NULL,
-    anterior REAL,
-    detalhe TEXT NOT NULL DEFAULT '',
-    checado_em TEXT NOT NULL
-  )`);
-  tabelaPronta = true;
+  // Tabela preco_loja ja e criada na migracao centralizada (src/lib/migrations.ts)
+  getDb();
 }
 
 /**

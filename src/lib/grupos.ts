@@ -77,55 +77,7 @@ let pronto = false;
 export function getDbGrupos() {
   const db = getDbV4();
   if (pronto) return db;
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS grupos_auto (
-      jid TEXT PRIMARY KEY,
-      nome TEXT NOT NULL DEFAULT '',
-      instancia TEXT NOT NULL DEFAULT '',
-      nichos TEXT NOT NULL DEFAULT '',
-      modo TEXT NOT NULL DEFAULT 'manual',
-      desconto_min INTEGER NOT NULL DEFAULT 20,
-      ativo INTEGER NOT NULL DEFAULT 1,
-      criado_em TEXT NOT NULL
-    );
-  `);
-  for (const sql of [
-    "ALTER TABLE ofertas ADD COLUMN nichos TEXT",
-    "ALTER TABLE fontes ADD COLUMN nicho TEXT NOT NULL DEFAULT ''",
-    "ALTER TABLE grupos_auto ADD COLUMN lojas TEXT NOT NULL DEFAULT ''",
-    "ALTER TABLE grupos_auto ADD COLUMN preco_min REAL NOT NULL DEFAULT 0",
-    "ALTER TABLE grupos_auto ADD COLUMN preco_max REAL NOT NULL DEFAULT 0",
-    "ALTER TABLE grupos_auto ADD COLUMN intervalo_envio_min INTEGER NOT NULL DEFAULT 5",
-    "ALTER TABLE grupos_auto ADD COLUMN ultimo_envio TEXT NOT NULL DEFAULT ''",
-    "ALTER TABLE grupos_auto ADD COLUMN espelhos TEXT NOT NULL DEFAULT ''",
-  ]) {
-    try {
-      db.exec(sql);
-    } catch {
-      /* coluna ja existe */
-    }
-  }
-  try {
-    db.exec("ALTER TABLE grupos_auto ADD COLUMN por_ciclo INTEGER NOT NULL DEFAULT 1");
-    // Grupos que ja existiam no "Total" continuam como estavam: 3 por ciclo, sem desconto minimo
-    db.exec("UPDATE grupos_auto SET por_ciclo = 3, desconto_min = 0 WHERE modo = 'total'");
-  } catch {
-    /* coluna ja existe */
-  }
-  // Esteira propria de cada grupo: cada oferta entra na fila ou e descartada (com o motivo)
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS grupo_esteira (
-      jid TEXT NOT NULL,
-      oferta_id TEXT NOT NULL,
-      status TEXT NOT NULL,
-      motivo TEXT NOT NULL DEFAULT '',
-      manual INTEGER NOT NULL DEFAULT 0,
-      criado_em TEXT NOT NULL,
-      atualizado_em TEXT NOT NULL,
-      PRIMARY KEY (jid, oferta_id)
-    );
-    CREATE INDEX IF NOT EXISTS idx_grupo_esteira_status ON grupo_esteira(jid, status);
-  `);
+  // Schema das tabelas grupos_auto / grupo_esteira e colunas historicas ja e garantido por src/lib/migrations.ts
   // Regra de link oficial ficou mais rigorosa: revisa uma vez o que estava na fila (o que voce mexeu na mao fica)
   if (!db.prepare("SELECT 1 FROM configuracoes WHERE chave = 'esteira_regra_link_v2'").get()) {
     db.exec("DELETE FROM grupo_esteira WHERE status = 'fila' AND manual = 0");

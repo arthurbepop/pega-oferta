@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { aplicarMigracoes } from "./migrations";
 
 export interface Marca {
   id: string;
@@ -158,95 +159,7 @@ export function getDb(): DatabaseSync {
   db.exec("PRAGMA temp_store = MEMORY;");
   db.exec("PRAGMA cache_size = -16000;");
 
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS marcas (
-      id TEXT PRIMARY KEY,
-      nome TEXT NOT NULL,
-      slug TEXT NOT NULL UNIQUE,
-      nichos TEXT NOT NULL DEFAULT '',
-      palavras_bloqueadas TEXT NOT NULL DEFAULT '',
-      preco_min REAL NOT NULL DEFAULT 0,
-      preco_max REAL NOT NULL DEFAULT 0,
-      amazon_tag TEXT NOT NULL DEFAULT '',
-      shopee_id TEXT NOT NULL DEFAULT '',
-      mercadolivre_tag TEXT NOT NULL DEFAULT '',
-      aliexpress_id TEXT NOT NULL DEFAULT '',
-      awin_id TEXT NOT NULL DEFAULT '',
-      template_mensagem TEXT NOT NULL,
-      ativa INTEGER NOT NULL DEFAULT 1,
-      criado_em TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS fontes (
-      id TEXT PRIMARY KEY,
-      nome TEXT NOT NULL,
-      tipo TEXT NOT NULL,
-      url TEXT NOT NULL DEFAULT '',
-      loja_padrao TEXT NOT NULL DEFAULT 'outra',
-      marca_id TEXT NOT NULL,
-      ativa INTEGER NOT NULL DEFAULT 1,
-      intervalo_min INTEGER NOT NULL DEFAULT 15,
-      ultima_coleta TEXT,
-      total_coletadas INTEGER NOT NULL DEFAULT 0,
-      criado_em TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS ofertas (
-      id TEXT PRIMARY KEY,
-      marca_id TEXT NOT NULL,
-      fonte_id TEXT,
-      titulo TEXT NOT NULL,
-      loja TEXT NOT NULL,
-      preco REAL NOT NULL DEFAULT 0,
-      preco_antigo REAL,
-      desconto_pct INTEGER,
-      cupom TEXT NOT NULL DEFAULT '',
-      url_original TEXT NOT NULL,
-      url_afiliado TEXT NOT NULL,
-      imagem_url TEXT NOT NULL DEFAULT '',
-      hash_dedup TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'nova',
-      cliques INTEGER NOT NULL DEFAULT 0,
-      exemplo INTEGER NOT NULL DEFAULT 0,
-      texto_original TEXT NOT NULL DEFAULT '',
-      criado_em TEXT NOT NULL,
-      enviada_em TEXT
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_ofertas_hash ON ofertas(hash_dedup);
-    CREATE INDEX IF NOT EXISTS idx_ofertas_status ON ofertas(status);
-
-    CREATE TABLE IF NOT EXISTS conexoes (
-      id TEXT PRIMARY KEY,
-      tipo TEXT NOT NULL,
-      nome TEXT NOT NULL,
-      marca_id TEXT NOT NULL,
-      destino TEXT NOT NULL DEFAULT '',
-      endpoint TEXT NOT NULL DEFAULT '',
-      token TEXT NOT NULL DEFAULT '',
-      instancia TEXT NOT NULL DEFAULT '',
-      ativa INTEGER NOT NULL DEFAULT 1,
-      ultimo_status TEXT NOT NULL DEFAULT 'nao_testada',
-      criado_em TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS envios (
-      id TEXT PRIMARY KEY,
-      oferta_id TEXT NOT NULL,
-      conexao_id TEXT,
-      canal TEXT NOT NULL,
-      destino TEXT NOT NULL,
-      status TEXT NOT NULL,
-      detalhe TEXT NOT NULL DEFAULT '',
-      mensagem TEXT NOT NULL DEFAULT '',
-      criado_em TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS configuracoes (
-      chave TEXT PRIMARY KEY,
-      valor TEXT NOT NULL
-    );
-  `);
+  aplicarMigracoes(db);
 
   seedInitialData(db);
   limparDemosEDuplicadas(db);

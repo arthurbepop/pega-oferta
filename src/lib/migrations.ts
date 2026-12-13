@@ -1,0 +1,389 @@
+/**
+ * Migracoes versionadas e aditivas do banco SQLite (controladas por PRAGMA user_version).
+ * - Cada migracao roda dentro de uma transacao BEGIN IMMEDIATE ... COMMIT (rollback completo se falhar).
+ * - Nunca apaga tabelas, colunas ou registros existentes.
+ * - Colunas historicas adicionadas por ALTER TABLE sao verificadas via PRAGMA table_info (sem try/catch cego).
+ */
+import type { DatabaseSync } from "node:sqlite";
+
+export interface Migracao {
+  versao: number;
+  nome: string;
+  aplicar: (db: DatabaseSync) => void;
+}
+
+function tabelaTemColuna(db: DatabaseSync, tabela: string, coluna: string): boolean {
+  const cols = db.prepare(`PRAGMA table_info("${tabela}")`).all() as Array<{ name: string }>;
+  return cols.some((c) => c.name === coluna);
+}
+
+/** Adiciona uma coluna somente se ainda nao existir na tabela (sem try/catch cego). */
+export function garantirColuna(db: DatabaseSync, tabela: string, coluna: string, definicao: string) {
+  if (!tabelaTemColuna(db, tabela, coluna)) {
+    db.exec(`ALTER TABLE "${tabela}" ADD COLUMN ${coluna} ${definicao};`);
+  }
+}
+
+export const MIGRACOES: readonly Migracao[] = [
+  {
+    versao: 1,
+    nome: "schema_base_25_tabelas",
+    aplicar: (db) => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS marcas (
+          id TEXT PRIMARY KEY,
+          nome TEXT NOT NULL,
+          slug TEXT NOT NULL UNIQUE,
+          nichos TEXT NOT NULL DEFAULT '',
+          palavras_bloqueadas TEXT NOT NULL DEFAULT '',
+          preco_min REAL NOT NULL DEFAULT 0,
+          preco_max REAL NOT NULL DEFAULT 0,
+          amazon_tag TEXT NOT NULL DEFAULT '',
+          shopee_id TEXT NOT NULL DEFAULT '',
+          mercadolivre_tag TEXT NOT NULL DEFAULT '',
+          aliexpress_id TEXT NOT NULL DEFAULT '',
+          awin_id TEXT NOT NULL DEFAULT '',
+          template_mensagem TEXT NOT NULL,
+          ativa INTEGER NOT NULL DEFAULT 1,
+          criado_em TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS fontes (
+          id TEXT PRIMARY KEY,
+          nome TEXT NOT NULL,
+          tipo TEXT NOT NULL,
+          url TEXT NOT NULL DEFAULT '',
+          loja_padrao TEXT NOT NULL DEFAULT 'outra',
+          marca_id TEXT NOT NULL,
+          ativa INTEGER NOT NULL DEFAULT 1,
+          intervalo_min INTEGER NOT NULL DEFAULT 15,
+          ultima_coleta TEXT,
+          total_coletadas INTEGER NOT NULL DEFAULT 0,
+          criado_em TEXT NOT NULL,
+          nicho TEXT NOT NULL DEFAULT ''
+        );
+
+        CREATE TABLE IF NOT EXISTS ofertas (
+          id TEXT PRIMARY KEY,
+          marca_id TEXT NOT NULL,
+          fonte_id TEXT,
+          titulo TEXT NOT NULL,
+          loja TEXT NOT NULL,
+          preco REAL NOT NULL DEFAULT 0,
+          preco_antigo REAL,
+          desconto_pct INTEGER,
+          cupom TEXT NOT NULL DEFAULT '',
+          url_original TEXT NOT NULL,
+          url_afiliado TEXT NOT NULL,
+          imagem_url TEXT NOT NULL DEFAULT '',
+          hash_dedup TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'nova',
+          cliques INTEGER NOT NULL DEFAULT 0,
+          exemplo INTEGER NOT NULL DEFAULT 0,
+          texto_original TEXT NOT NULL DEFAULT '',
+          criado_em TEXT NOT NULL,
+          enviada_em TEXT,
+          origem_label TEXT NOT NULL DEFAULT '',
+          nichos TEXT
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_ofertas_hash ON ofertas(hash_dedup);
+        CREATE INDEX IF NOT EXISTS idx_ofertas_status ON ofertas(status);
+
+        CREATE TABLE IF NOT EXISTS conexoes (
+          id TEXT PRIMARY KEY,
+          tipo TEXT NOT NULL,
+          nome TEXT NOT NULL,
+          marca_id TEXT NOT NULL,
+          destino TEXT NOT NULL DEFAULT '',
+          endpoint TEXT NOT NULL DEFAULT '',
+          token TEXT NOT NULL DEFAULT '',
+          instancia TEXT NOT NULL DEFAULT '',
+          ativa INTEGER NOT NULL DEFAULT 1,
+          ultimo_status TEXT NOT NULL DEFAULT 'nao_testada',
+          criado_em TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS envios (
+          id TEXT PRIMARY KEY,
+          oferta_id TEXT NOT NULL,
+          conexao_id TEXT,
+          canal TEXT NOT NULL,
+          destino TEXT NOT NULL,
+          status TEXT NOT NULL,
+          detalhe TEXT NOT NULL DEFAULT '',
+          mensagem TEXT NOT NULL DEFAULT '',
+          criado_em TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS configuracoes (
+          chave TEXT PRIMARY KEY,
+          valor TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS grupos_cascata (
+          id TEXT PRIMARY KEY,
+          campanha_slug TEXT NOT NULL,
+          campanha_nome TEXT NOT NULL,
+          ordem INTEGER NOT NULL DEFAULT 1,
+          nome_grupo TEXT NOT NULL,
+          link_convite TEXT NOT NULL,
+          membros_atuais INTEGER NOT NULL DEFAULT 0,
+          limite_membros INTEGER NOT NULL DEFAULT 1000,
+          cliques INTEGER NOT NULL DEFAULT 0,
+          ativo INTEGER NOT NULL DEFAULT 1,
+          criado_em TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS cliques_cascata (
+          id TEXT PRIMARY KEY,
+          campanha_slug TEXT NOT NULL,
+          grupo_id TEXT NOT NULL,
+          utm_source TEXT NOT NULL DEFAULT 'direto',
+          criado_em TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS crm_contatos (
+          id TEXT PRIMARY KEY,
+          nome TEXT NOT NULL,
+          telefone TEXT NOT NULL DEFAULT '',
+          tags TEXT NOT NULL DEFAULT '',
+          desejo_produto TEXT NOT NULL DEFAULT '',
+          desejo_preco_max REAL NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'ativo',
+          notas TEXT NOT NULL DEFAULT '',
+          criado_em TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS cupons (
+          id TEXT PRIMARY KEY,
+          codigo TEXT NOT NULL,
+          loja TEXT NOT NULL,
+          descricao TEXT NOT NULL DEFAULT '',
+          valor_minimo REAL NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'ativo',
+          reportes_expirado INTEGER NOT NULL DEFAULT 0,
+          validade TEXT NOT NULL DEFAULT '',
+          criado_em TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS historico_precos (
+          id TEXT PRIMARY KEY,
+          hash_dedup TEXT NOT NULL,
+          preco REAL NOT NULL,
+          criado_em TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_hist_hash ON historico_precos(hash_dedup);
+
+        CREATE TABLE IF NOT EXISTS monitores_preco (
+          id TEXT PRIMARY KEY,
+          titulo TEXT NOT NULL,
+          url TEXT NOT NULL,
+          loja TEXT NOT NULL DEFAULT 'outra',
+          imagem_url TEXT NOT NULL DEFAULT '',
+          preco_atual REAL NOT NULL DEFAULT 0,
+          preco_alvo REAL NOT NULL DEFAULT 0,
+          menor_preco REAL NOT NULL DEFAULT 0,
+          ativo INTEGER NOT NULL DEFAULT 1,
+          status TEXT NOT NULL DEFAULT 'monitorando',
+          ultimo_check TEXT NOT NULL DEFAULT '',
+          criado_em TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS automacao_log (
+          id TEXT PRIMARY KEY,
+          ofertas_coletadas INTEGER NOT NULL DEFAULT 0,
+          monitores_checados INTEGER NOT NULL DEFAULT 0,
+          alertas_disparados INTEGER NOT NULL DEFAULT 0,
+          envios_feitos INTEGER NOT NULL DEFAULT 0,
+          detalhe TEXT NOT NULL DEFAULT '',
+          criado_em TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS grupos_auto (
+          jid TEXT PRIMARY KEY,
+          nome TEXT NOT NULL DEFAULT '',
+          instancia TEXT NOT NULL DEFAULT '',
+          nichos TEXT NOT NULL DEFAULT '',
+          modo TEXT NOT NULL DEFAULT 'manual',
+          desconto_min INTEGER NOT NULL DEFAULT 20,
+          ativo INTEGER NOT NULL DEFAULT 1,
+          criado_em TEXT NOT NULL,
+          lojas TEXT NOT NULL DEFAULT '',
+          preco_min REAL NOT NULL DEFAULT 0,
+          preco_max REAL NOT NULL DEFAULT 0,
+          intervalo_envio_min INTEGER NOT NULL DEFAULT 5,
+          ultimo_envio TEXT NOT NULL DEFAULT '',
+          espelhos TEXT NOT NULL DEFAULT '',
+          por_ciclo INTEGER NOT NULL DEFAULT 1
+        );
+
+        CREATE TABLE IF NOT EXISTS grupo_esteira (
+          jid TEXT NOT NULL,
+          oferta_id TEXT NOT NULL,
+          status TEXT NOT NULL,
+          motivo TEXT NOT NULL DEFAULT '',
+          manual INTEGER NOT NULL DEFAULT 0,
+          criado_em TEXT NOT NULL,
+          atualizado_em TEXT NOT NULL,
+          PRIMARY KEY (jid, oferta_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_grupo_esteira_status ON grupo_esteira(jid, status);
+
+        CREATE TABLE IF NOT EXISTS rastreio_destinos (
+          jid TEXT PRIMARY KEY,
+          amazon_tag TEXT NOT NULL DEFAULT '',
+          ml_word TEXT NOT NULL DEFAULT '',
+          ml_tool TEXT NOT NULL DEFAULT '',
+          subid TEXT NOT NULL DEFAULT '',
+          atualizado_em TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS vendas (
+          id TEXT PRIMARY KEY,
+          loja TEXT NOT NULL,
+          subid TEXT NOT NULL DEFAULT '',
+          produto TEXT NOT NULL DEFAULT '',
+          valor REAL NOT NULL DEFAULT 0,
+          comissao REAL NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT '',
+          comprado_em TEXT NOT NULL,
+          sincronizado_em TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_vendas_data ON vendas(comprado_em);
+
+        CREATE TABLE IF NOT EXISTS links_curtos (
+          codigo TEXT PRIMARY KEY,
+          oferta_id TEXT NOT NULL,
+          jid TEXT NOT NULL,
+          url TEXT NOT NULL,
+          criado_em TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_links_oferta_jid ON links_curtos(oferta_id, jid);
+
+        CREATE TABLE IF NOT EXISTS cliques (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          codigo TEXT NOT NULL,
+          criado_em TEXT NOT NULL,
+          aparelho TEXT NOT NULL DEFAULT '',
+          visitante TEXT NOT NULL DEFAULT '',
+          unico INTEGER NOT NULL DEFAULT 1
+        );
+        CREATE INDEX IF NOT EXISTS idx_cliques_data ON cliques(criado_em);
+        CREATE INDEX IF NOT EXISTS idx_cliques_codigo ON cliques(codigo, visitante);
+
+        CREATE TABLE IF NOT EXISTS cupons_auto (
+          id TEXT PRIMARY KEY,
+          chave TEXT NOT NULL,
+          loja TEXT NOT NULL,
+          codigo TEXT NOT NULL DEFAULT '',
+          dados TEXT NOT NULL,
+          fonte TEXT NOT NULL DEFAULT '',
+          libera_em TEXT,
+          status TEXT NOT NULL,
+          detalhe TEXT NOT NULL DEFAULT '',
+          criado_em TEXT NOT NULL,
+          postado_em TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_cupons_auto_chave ON cupons_auto(chave, criado_em);
+
+        CREATE TABLE IF NOT EXISTS telegram_publico (
+          fonte_id TEXT PRIMARY KEY,
+          ultimo_post INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS preco_loja (
+          oferta_id TEXT PRIMARY KEY,
+          status TEXT NOT NULL,
+          anterior REAL,
+          detalhe TEXT NOT NULL DEFAULT '',
+          checado_em TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS comentarios_ia (
+          oferta_id TEXT PRIMARY KEY,
+          texto TEXT NOT NULL,
+          criado_em TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS usuarios (
+          id TEXT PRIMARY KEY,
+          nome TEXT NOT NULL,
+          operacao TEXT NOT NULL DEFAULT 'Pega Oferta',
+          email TEXT NOT NULL UNIQUE,
+          senha_hash TEXT NOT NULL,
+          criado_em TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS api_tokens (
+          id TEXT PRIMARY KEY,
+          nome TEXT NOT NULL,
+          token TEXT NOT NULL UNIQUE,
+          prefixo TEXT NOT NULL,
+          escopos TEXT NOT NULL DEFAULT 'ofertas,cupons,disparar,grupos',
+          ultimo_uso TEXT,
+          criado_em TEXT NOT NULL,
+          ativo INTEGER NOT NULL DEFAULT 1
+        );
+      `);
+
+      // Garante colunas adicionadas historicamente em bancos ja existentes (user_version 0)
+      garantirColuna(db, "ofertas", "origem_label", "TEXT NOT NULL DEFAULT ''");
+      garantirColuna(db, "ofertas", "nichos", "TEXT");
+      garantirColuna(db, "fontes", "nicho", "TEXT NOT NULL DEFAULT ''");
+      garantirColuna(db, "grupos_auto", "lojas", "TEXT NOT NULL DEFAULT ''");
+      garantirColuna(db, "grupos_auto", "preco_min", "REAL NOT NULL DEFAULT 0");
+      garantirColuna(db, "grupos_auto", "preco_max", "REAL NOT NULL DEFAULT 0");
+      garantirColuna(db, "grupos_auto", "intervalo_envio_min", "INTEGER NOT NULL DEFAULT 5");
+      garantirColuna(db, "grupos_auto", "ultimo_envio", "TEXT NOT NULL DEFAULT ''");
+      garantirColuna(db, "grupos_auto", "espelhos", "TEXT NOT NULL DEFAULT ''");
+      garantirColuna(db, "grupos_auto", "por_ciclo", "INTEGER NOT NULL DEFAULT 1");
+    },
+  },
+];
+
+export const VERSAO_SCHEMA = MIGRACOES[MIGRACOES.length - 1].versao;
+
+export function lerVersaoSchema(db: DatabaseSync): number {
+  const row = db.prepare("PRAGMA user_version").get() as { user_version: number } | undefined;
+  return Number(row?.user_version || 0);
+}
+
+/**
+ * Executa uma lista ordenada de migracoes com versao > PRAGMA user_version atual.
+ * Cada migracao roda isoladamente em BEGIN IMMEDIATE ... COMMIT.
+ */
+export function executarMigracoes(db: DatabaseSync, lista: readonly Migracao[]): number[] {
+  const atual = lerVersaoSchema(db);
+  const pendentes = [...lista].filter((m) => m.versao > atual).sort((a, b) => a.versao - b.versao);
+  const aplicadas: number[] = [];
+
+  for (const m of pendentes) {
+    db.exec("BEGIN IMMEDIATE;");
+    try {
+      // Re-checa dentro do lock exclusivo caso outro processo tenha acabado de aplicar
+      if (lerVersaoSchema(db) >= m.versao) {
+        db.exec("COMMIT;");
+        continue;
+      }
+      m.aplicar(db);
+      db.exec(`PRAGMA user_version = ${Math.trunc(m.versao)};`);
+      db.exec("COMMIT;");
+      aplicadas.push(m.versao);
+    } catch (err) {
+      try {
+        db.exec("ROLLBACK;");
+      } catch {
+        /* rollback ja feito */
+      }
+      throw err;
+    }
+  }
+
+  return aplicadas;
+}
+
+/** Aplica todas as migracoes pendentes do Pega-Ofertas. */
+export function aplicarMigracoes(db: DatabaseSync): number[] {
+  return executarMigracoes(db, MIGRACOES);
+}

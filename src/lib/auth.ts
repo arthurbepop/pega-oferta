@@ -11,7 +11,6 @@ export interface Usuario {
 }
 
 export const COOKIE_NOME = "po_sessao";
-let authInit = false;
 
 function getSecret(): string {
   const db = getDb();
@@ -28,21 +27,7 @@ function getSecret(): string {
 }
 
 export function getDbAuth() {
-  const db = getDb();
-  if (!authInit) {
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS usuarios (
-        id TEXT PRIMARY KEY,
-        nome TEXT NOT NULL,
-        operacao TEXT NOT NULL DEFAULT 'Pega Oferta',
-        email TEXT NOT NULL UNIQUE,
-        senha_hash TEXT NOT NULL,
-        criado_em TEXT NOT NULL
-      );
-    `);
-    authInit = true;
-  }
-  return db;
+  return getDb();
 }
 
 function hashSenha(senha: string, salt?: string): string {

@@ -24,14 +24,8 @@ interface OfertaComentario {
   nichos?: string | null;
 }
 
-let tabelaPronta = false;
 function db() {
-  const d = getDbV3();
-  if (!tabelaPronta) {
-    d.exec("CREATE TABLE IF NOT EXISTS comentarios_ia (oferta_id TEXT PRIMARY KEY, texto TEXT NOT NULL, criado_em TEXT NOT NULL)");
-    tabelaPronta = true;
-  }
-  return d;
+  return getDbV3();
 }
 
 function dadosDa(o: OfertaComentario): DadosComentario {

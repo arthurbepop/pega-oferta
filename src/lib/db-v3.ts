@@ -43,63 +43,6 @@ let inicializadoV3 = false;
 export function getDbV3() {
   const db = getDb();
   if (inicializadoV3) return db;
-
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS grupos_cascata (
-      id TEXT PRIMARY KEY,
-      campanha_slug TEXT NOT NULL,
-      campanha_nome TEXT NOT NULL,
-      ordem INTEGER NOT NULL DEFAULT 1,
-      nome_grupo TEXT NOT NULL,
-      link_convite TEXT NOT NULL,
-      membros_atuais INTEGER NOT NULL DEFAULT 0,
-      limite_membros INTEGER NOT NULL DEFAULT 1000,
-      cliques INTEGER NOT NULL DEFAULT 0,
-      ativo INTEGER NOT NULL DEFAULT 1,
-      criado_em TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS cliques_cascata (
-      id TEXT PRIMARY KEY,
-      campanha_slug TEXT NOT NULL,
-      grupo_id TEXT NOT NULL,
-      utm_source TEXT NOT NULL DEFAULT 'direto',
-      criado_em TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS crm_contatos (
-      id TEXT PRIMARY KEY,
-      nome TEXT NOT NULL,
-      telefone TEXT NOT NULL DEFAULT '',
-      tags TEXT NOT NULL DEFAULT '',
-      desejo_produto TEXT NOT NULL DEFAULT '',
-      desejo_preco_max REAL NOT NULL DEFAULT 0,
-      status TEXT NOT NULL DEFAULT 'ativo',
-      notas TEXT NOT NULL DEFAULT '',
-      criado_em TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS cupons (
-      id TEXT PRIMARY KEY,
-      codigo TEXT NOT NULL,
-      loja TEXT NOT NULL,
-      descricao TEXT NOT NULL DEFAULT '',
-      valor_minimo REAL NOT NULL DEFAULT 0,
-      status TEXT NOT NULL DEFAULT 'ativo',
-      reportes_expirado INTEGER NOT NULL DEFAULT 0,
-      validade TEXT NOT NULL DEFAULT '',
-      criado_em TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS historico_precos (
-      id TEXT PRIMARY KEY,
-      hash_dedup TEXT NOT NULL,
-      preco REAL NOT NULL,
-      criado_em TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_hist_hash ON historico_precos(hash_dedup);
-  `);
-
   seedV3(db);
   inicializadoV3 = true;
   return db;
