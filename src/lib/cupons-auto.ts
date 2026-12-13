@@ -74,7 +74,7 @@ interface LinhaCupom {
   dados: string;
   fonte: string;
   libera_em: string | null;
-  status: "aviso" | "agendado" | "postado" | "ignorado" | "revisao";
+  status: "aviso" | "agendado" | "postado" | "ignorado";
   detalhe: string;
   criado_em: string;
   postado_em: string | null;
@@ -173,24 +173,17 @@ function acharRecente(chave: string, horas: number): LinhaCupom | undefined {
 }
 
 /**
- * Cupom sem condicao de uso (minimo, categoria, "sem minimo") nao sai: fica em revisao e o dono e avisado
- * no Telegram operacional com o texto original, para o jeito novo de escrever virar caso de teste.
+ * Cupom sem condicao de uso (minimo, categoria, "sem minimo") nao sai: e descartado em silencio.
+ * Se outra fonte postar o mesmo cupom com a condicao, ele tem chave diferente e sai normalmente.
+ * O texto original fica em `dados.texto` para virar caso de teste.
  */
-function mandarParaRevisao(id: string, c: CupomGeral, textoOriginal: string): string {
-  banco().prepare("UPDATE cupons_auto SET status = 'revisao', detalhe = 'sem condicao de uso' WHERE id = ?").run(id);
-  const aviso = `cupom em revisão (sem condição de uso): ${nomeLojaCurto(c.loja)} ${resumoDoCupom(c)}\n\ntexto original:\n${textoOriginal.slice(0, 800)}`;
-  import("./operacao-respostas")
-    .then((m) => m.enviarTextoPrivado(aviso))
-    .catch((e) => console.error("[cupons-auto] aviso de revisao", e instanceof Error ? e.message : e));
-  return "revisao: sem condicao de uso";
+function descartarSemCondicao(id: string): string {
+  banco().prepare("UPDATE cupons_auto SET status = 'ignorado', detalhe = 'sem condicao de uso' WHERE id = ?").run(id);
+  return "ignorado: sem condicao de uso";
 }
 
-function nomeLojaCurto(loja: string): string {
-  return loja === "mercadolivre" ? "mercado livre" : loja;
-}
-
-async function postarCupom(id: string, c: CupomGeral, textoOriginal = ""): Promise<string> {
-  if (!temCondicaoDeUso(c)) return mandarParaRevisao(id, c, textoOriginal);
+async function postarCupom(id: string, c: CupomGeral): Promise<string> {
+  if (!temCondicaoDeUso(c)) return descartarSemCondicao(id);
   const link = await linkDaPaginaDeCupons(c.loja);
   if (!link) {
     banco().prepare("UPDATE cupons_auto SET status = 'ignorado', detalhe = ? WHERE id = ?").run("sem link de afiliado da loja", id);
@@ -251,7 +244,7 @@ export async function receberPostDeCupom(texto: string, fonte: string): Promise<
     }
     // Sem condicao de uso: nem aviso nem cupom
     if (!temCondicaoDeUso(c)) {
-      mandarParaRevisao(id, c, texto);
+      descartarSemCondicao(id);
       return true;
     }
     if (futuro) {
@@ -270,7 +263,7 @@ export async function receberPostDeCupom(texto: string, fonte: string): Promise<
       db.prepare("UPDATE cupons_auto SET status = 'ignorado', detalhe = 'fora do horario' WHERE id = ?").run(id);
       return true;
     }
-    await postarCupom(id, c, texto);
+    await postarCupom(id, c);
   } catch (e) {
     console.error("[cupons-auto]", e instanceof Error ? e.message : e);
   }
@@ -294,13 +287,13 @@ export async function tickCuponsAuto(): Promise<string[]> {
       .prepare("SELECT * FROM cupons_auto WHERE status = 'agendado' AND libera_em <= ? ORDER BY libera_em LIMIT 1")
       .all(new Date().toISOString()) as unknown as LinhaCupom[];
     for (const v of vencidos) {
-      const c = JSON.parse(v.dados) as CupomGeral & { texto?: string };
+      const c = JSON.parse(v.dados) as CupomGeral;
       // Passou mais de 1h da hora (PC desligado): nao posta cupom velho
       if (Date.now() - Date.parse(v.libera_em || "") > 3600_000 || !podePostarCupomAgora(c)) {
         banco().prepare("UPDATE cupons_auto SET status = 'ignorado', detalhe = 'perdeu a hora' WHERE id = ?").run(v.id);
         continue;
       }
-      notas.push(`${v.loja} ${resumoDoCupom(c)}: ${await postarCupom(v.id, { ...c, codigo: v.codigo || c.codigo }, c.texto || "")}`);
+      notas.push(`${v.loja} ${resumoDoCupom(c)}: ${await postarCupom(v.id, { ...c, codigo: v.codigo || c.codigo })}`);
     }
   } finally {
     rodando = false;

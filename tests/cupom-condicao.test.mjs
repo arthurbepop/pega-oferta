@@ -1,7 +1,7 @@
 // Cupom nunca sai sem condicao de uso (13/12/2026: "cupom no shopee: R$ 100 off" postado sem minimo).
 // 1) O minimo e lido nos jeitos que as fontes escrevem (abreviado, barra, sem R$, "gastando", "+R$")
 // 2) "sem minimo" explicito vira condicao
-// 3) Sem condicao reconhecida, o cupom vai para revisao e nao e postado nem avisado
+// 3) Sem condicao reconhecida, o cupom e descartado em silencio (nao e postado nem avisado)
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -91,12 +91,13 @@ function prepararBanco() {
   return db;
 }
 
-test("cupom sem condicao vai para revisao e nao e postado", async () => {
+test("cupom sem condicao e descartado e nao e postado", async () => {
   const db = prepararBanco();
   const era = await receberPostDeCupom("CUPOM SHOPEE R$ 100 OFF\nativa direto na página\nhttps://s.shopee.com.br/9AQwC95SoJ", "Telegram teste");
   assert.equal(era, true, "continua sendo reconhecido como cupom (nao vira oferta)");
-  const linha = db.prepare("SELECT status, postado_em, dados FROM cupons_auto ORDER BY criado_em DESC LIMIT 1").get();
-  assert.equal(linha.status, "revisao");
+  const linha = db.prepare("SELECT status, detalhe, postado_em, dados FROM cupons_auto ORDER BY criado_em DESC LIMIT 1").get();
+  assert.equal(linha.status, "ignorado");
+  assert.equal(linha.detalhe, "sem condicao de uso");
   assert.equal(linha.postado_em, null);
   assert.match(JSON.parse(linha.dados).texto, /R\$ 100 OFF/, "texto original guardado para virar caso de teste");
 });
@@ -109,7 +110,19 @@ test("cupom agendado antigo sem condicao tambem nao sai na hora de liberar", asy
      VALUES ('cpa_sem_cond', 'shopee::100:::', 'shopee', '', ?, 'Telegram', ?, 'agendado', '', ?)`
   ).run(JSON.stringify(dados), new Date(Date.now() - 60_000).toISOString(), new Date().toISOString());
   await tickCuponsAuto();
-  const linha = db.prepare("SELECT status, postado_em FROM cupons_auto WHERE id = 'cpa_sem_cond'").get();
-  assert.equal(linha.status, "revisao");
+  const linha = db.prepare("SELECT status, detalhe, postado_em FROM cupons_auto WHERE id = 'cpa_sem_cond'").get();
+  assert.equal(linha.status, "ignorado");
+  assert.equal(linha.detalhe, "sem condicao de uso");
   assert.equal(linha.postado_em, null);
+});
+
+test("mesmo cupom chegando depois com condicao (outra fonte) sai normalmente", async () => {
+  const db = prepararBanco();
+  db.prepare("DELETE FROM cupons_auto").run();
+  await receberPostDeCupom("CUPOM SHOPEE R$ 80 OFF ativa na pagina https://s.shopee.com.br/abc", "fonte A");
+  await receberPostDeCupom("Cupom Shopee R$ 80 OFF acima de R$ 599 https://s.shopee.com.br/abc", "fonte B");
+  const linhas = db.prepare("SELECT status, detalhe, fonte FROM cupons_auto ORDER BY criado_em").all();
+  assert.equal(linhas.length, 2);
+  assert.equal(linhas[0].detalhe, "sem condicao de uso");
+  assert.equal(linhas[1].status, "postado", `com condicao deveria sair (detalhe=${linhas[1].detalhe})`);
 });
