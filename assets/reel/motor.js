@@ -790,6 +790,8 @@
             }, () => rotuloComCheck(ctx, "copiado!", 34, "Mono", C.laranja, C.branco));
             fonte(ctx, 800, 76, "Mono");
             ctx.fillStyle = C.tinta;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
             ctx.fillText(txt, 0, 26);
           });
         } else {
