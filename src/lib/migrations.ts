@@ -340,6 +340,47 @@ export const MIGRACOES: readonly Migracao[] = [
       garantirColuna(db, "grupos_auto", "por_ciclo", "INTEGER NOT NULL DEFAULT 1");
     },
   },
+  {
+    versao: 2,
+    nome: "indices_secundarios_justificados",
+    aplicar: (db) => {
+      db.exec(`
+        -- envios (antes: 0 indices secundarios; consultada em todo tick, envio, poll de 8s e /bio)
+        CREATE INDEX IF NOT EXISTS idx_envios_oferta_destino_status ON envios(oferta_id, destino, criado_em DESC, status);
+        CREATE INDEX IF NOT EXISTS idx_envios_destino_status_criado ON envios(destino, status, criado_em DESC);
+        CREATE INDEX IF NOT EXISTS idx_envios_canal_status_criado ON envios(canal, status, criado_em DESC);
+        CREATE INDEX IF NOT EXISTS idx_envios_status_criado ON envios(status, criado_em DESC);
+        CREATE INDEX IF NOT EXISTS idx_envios_criado ON envios(criado_em DESC);
+
+        -- ofertas (dedup por URL/titulo, expiracao, classificacao pendente e lookup de BUG)
+        CREATE INDEX IF NOT EXISTS idx_ofertas_url_original ON ofertas(url_original);
+        CREATE INDEX IF NOT EXISTS idx_ofertas_status_criado ON ofertas(status, criado_em DESC);
+        CREATE INDEX IF NOT EXISTS idx_ofertas_criado ON ofertas(criado_em DESC);
+        CREATE INDEX IF NOT EXISTS idx_ofertas_nichos_null ON ofertas(id) WHERE nichos IS NULL;
+        CREATE INDEX IF NOT EXISTS idx_ofertas_titulo_lower ON ofertas(LOWER(TRIM(titulo)), criado_em);
+        CREATE INDEX IF NOT EXISTS idx_ofertas_fonte_criado ON ofertas(fonte_id, criado_em);
+
+        -- historico_precos (indice de cobertura evita table lookup e temp sort em contexto-nota.ts)
+        CREATE INDEX IF NOT EXISTS idx_hist_hash_criado_preco ON historico_precos(hash_dedup, criado_em DESC, preco);
+
+        -- grupo_esteira (maior tabela do banco: 10k+ linhas; elimina temp sort no poll de 8s e scans por oferta)
+        CREATE INDEX IF NOT EXISTS idx_esteira_jid_status_att ON grupo_esteira(jid, status, atualizado_em DESC);
+        CREATE INDEX IF NOT EXISTS idx_esteira_oferta ON grupo_esteira(oferta_id, status);
+        CREATE INDEX IF NOT EXISTS idx_esteira_fila_auto ON grupo_esteira(oferta_id) WHERE status = 'fila' AND manual = 0;
+
+        -- cupons_auto (tick de agendados a cada 60s, recentes no painel e checagem de postados)
+        CREATE INDEX IF NOT EXISTS idx_cupons_auto_agendado ON cupons_auto(libera_em) WHERE status = 'agendado';
+        CREATE INDEX IF NOT EXISTS idx_cupons_auto_criado ON cupons_auto(criado_em DESC);
+        CREATE INDEX IF NOT EXISTS idx_cupons_auto_postado ON cupons_auto(postado_em DESC) WHERE postado_em IS NOT NULL;
+
+        -- tabelas secundarias com hot-paths reais (cliques publicos, cupons, logs, cascata)
+        CREATE INDEX IF NOT EXISTS idx_cliques_codigo_vis_data ON cliques(codigo, visitante, criado_em DESC);
+        CREATE INDEX IF NOT EXISTS idx_cupons_codigo_loja ON cupons(codigo, loja);
+        CREATE INDEX IF NOT EXISTS idx_automacao_log_criado ON automacao_log(criado_em DESC);
+        CREATE INDEX IF NOT EXISTS idx_cascata_slug_ativo ON grupos_cascata(campanha_slug, ativo, ordem);
+      `);
+    },
+  },
 ];
 
 export const VERSAO_SCHEMA = MIGRACOES[MIGRACOES.length - 1].versao;
