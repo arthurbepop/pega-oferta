@@ -1,0 +1,30 @@
+# Segredos, ambiente local, banco SQLite, backups e sessoes
+.env
+.env.*
+!.env.example
+dados/
+*.db
+*.db-wal
+*.db-shm
+segredo-interno
+segredo-interno.*
+servicos/whatsapp/.sessao/
+servicos/whatsapp/.sessao-*/
+servicos/whatsapp/.espelho.json
+servicos/whatsapp/.instancias.json
+
+# Dependencias, artefatos de build e controle de versao
+node_modules/
+servicos/whatsapp/node_modules/
+.next/
+out/
+.git/
+.gitignore
+tsconfig.tsbuildinfo
+*.log
+.DS_Store
+
+# Documentacao interna e arquivos temporarios/soltos
+HANDOFF-*.md
+=
+reiniciar-bot.cmd
