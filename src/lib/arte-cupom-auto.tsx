@@ -55,7 +55,11 @@ export async function gerarArteCupom(c: CupomGeral): Promise<Buffer> {
   const cupom = stickerDaMarca("cupom");
   const logo = avatar();
   const valor = c.percentual ? `${c.percentual}%` : reais(c.valor_off || 0).replace("R$ ", "R$");
-  const detalhes = [c.teto && c.percentual ? `até ${reais(c.teto)} de desconto` : "", c.minimo ? `acima de ${reais(c.minimo)}` : ""]
+  const detalhes = [
+    c.teto && c.percentual ? `até ${reais(c.teto)} de desconto` : "",
+    c.minimo ? `acima de ${reais(c.minimo)}` : c.sem_minimo ? "sem valor mínimo" : "",
+    c.categoria ? `em ${c.categoria}` : "",
+  ]
     .filter(Boolean)
     .join(" · ");
   const borda = `3px solid ${C.tinta}`;

@@ -64,6 +64,8 @@ export interface CupomGeral {
   na_pagina: boolean;
   /** Fork (10/12/2026): onde o cupom vale ("eletrônicos", "produtos selecionados"). null = loja toda ou nao informado. */
   categoria?: string | null;
+  /** O post diz explicitamente que nao tem valor minimo ("sem minimo", "qualquer valor"). */
+  sem_minimo?: boolean;
 }
 
 // ---------- categoria do cupom ----------
@@ -191,15 +193,22 @@ export function analisarCupomGeral(texto: string): CupomGeral | null {
     : numero(t.match(/r\$\s*([\d.,]+)\s*(?:de desconto|off|de volta)/)?.[1]);
   // Fork (10/12/2026): mais jeitos de escrever o minimo ("compra minima: R$ 899", "valor minimo R$899",
   // "acima de 899", "R$ 80 off em R$ 899")
+  // 13/12/2026: abreviado ("min.", "mín:"), barra ("R$100 OFF / R$1.299"), sem R$ ("compras de 1299"),
+  // "gastando R$ 999", "+R$ 899". Sem nenhum desses, o cupom nao sai (ver temCondicaoDeUso).
   const minimo = numero(
     (
-      t.match(/(?:acima de|a partir de|compras? (?:acima )?de|pedidos? (?:acima )?de|minimo de)\s*r\$\s*([\d.,]+)/) ||
-      t.match(/(?:compra|pedido|valor|gasto)s?\s*minim[oa]s?\s*(?:de)?\s*:?\s*(?:r\$)?\s*([\d.,]+)/) ||
-      t.match(/\bminimo\s*:?\s*(?:r\$)?\s*([\d.,]+)/) ||
+      t.match(/(?:acima de|a partir de|compras? (?:acima )?de|pedidos? (?:acima )?de|minimo de)\s*\+?\s*r\$\s*([\d.,]+)/) ||
+      t.match(/(?:compra|pedido|valor|gasto)s?\s*min(?:im[oa]s?|\.)?\s*(?:de)?\s*:?\s*(?:r\$)?\s*([\d.,]+)/) ||
+      t.match(/\bminimo\s*:?\s*(?:de\s*)?(?:r\$)?\s*([\d.,]+)/) ||
+      t.match(/\bmin\.?\s*:?\s*(?:de\s*)?r\$\s*([\d.,]+)/) ||
+      t.match(/(?:gastando|carrinho de|compras? (?:a partir|acima) de)\s*\+?\s*(?:r\$)?\s*([\d.,]{3,})/) ||
       t.match(/(?:acima de|a partir de)\s*([\d.,]{2,})\b/) ||
-      t.match(/r\$\s*[\d.,]+\s*off\s*(?:em|nas?|nos?)\s*(?:compras?\s*(?:de)?\s*)?r\$\s*([\d.,]+)/)
+      t.match(/r\$\s*[\d.,]+\s*off\s*(?:em|nas?|nos?)\s*(?:compras?\s*(?:acima\s*)?(?:de)?\s*)?\+?\s*(?:r\$)?\s*([\d.,]{3,})/) ||
+      t.match(/r\$\s*[\d.,]+\s*off\s*\/\s*(?:r\$)?\s*([\d.,]{3,})/) ||
+      t.match(/compras?\s*\+\s*r\$\s*([\d.,]+)/)
     )?.[1]
   );
+  const semMinimo = !minimo && /\bsem (?:valor |pedido |compra )?minimo\b|\bqualquer valor\b|\bnao (?:tem|exige) (?:valor )?minimo\b/.test(t);
   if (!percentual && !valorOff) return null;
   if (valorOff && valorOff > VALOR_OFF_MAXIMO) return null;
 
@@ -224,7 +233,16 @@ export function analisarCupomGeral(texto: string): CupomGeral | null {
     em_minutos: emMin,
     na_pagina: /(ativ|resgat|peg)(a|ar|e)\s+(o\s+)?cupom|na pagina|no site|cupom no site/.test(t),
     categoria: categoriaDoCupom(bruto),
+    sem_minimo: semMinimo,
   };
+}
+
+/**
+ * O cupom diz como usar? (minimo, categoria, "sem minimo" explicito, ou teto de um cupom em %).
+ * Sem isso o post nao sai: cupom sem condicao confunde quem chega no carrinho e nao consegue aplicar.
+ */
+export function temCondicaoDeUso(c: CupomGeral): boolean {
+  return Boolean(c.minimo || c.categoria || c.sem_minimo || (c.percentual && c.teto));
 }
 
 function reais(v: number): string {
@@ -258,6 +276,7 @@ export function chaveDoCupom(c: CupomGeral): string {
 function condicoesDoCupom(c: CupomGeral): string {
   const linhas: string[] = [];
   if (c.minimo) linhas.push(`em compras a partir de ${reais(c.minimo)}`);
+  else if (c.sem_minimo) linhas.push("sem valor mínimo");
   if (c.categoria) linhas.push(`válido em ${c.categoria}`);
   return linhas.length ? `\n${linhas.join("\n")}` : "";
 }
