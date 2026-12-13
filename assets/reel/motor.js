@@ -1207,8 +1207,8 @@
         [
           [-430, -250, 44],
           [420, -180, 34],
-          [-420, 240, 30],
-          [430, 300, 40],
+          [-440, 170, 30],
+          [450, 190, 40],
         ].forEach(([dx, dy, r], i) => {
           const k = mola(u, 16.2 + i * 0.12, MOLA.geleia);
           brilho(ctx, W / 2 + dx, 790 + dy, r * k, (u - 16) * 0.4 + i);
@@ -1276,7 +1276,7 @@
         ctx.fillText(txt, 0, 4);
       });
       K.linhaMascara(ctx, "salva pra não perder", W / 2, 1470, 52, 800, "Display", C.amarelo, mola(u, 26.2, MOLA.rapida));
-      K.toque(ctx, u, 27, W / 2 + 175, 1350);
+      K.toque(ctx, u, 27, W / 2 - 160, 1350);
     }
 
     function amostras(t) {
@@ -1288,7 +1288,7 @@
         [23.5, 24.1],
         [31.1, 32],
       ];
-      return empurrao.some(([a, b]) => u >= a && u <= b) ? 12 : 1;
+      return empurrao.some(([a, b]) => u >= a && u <= b) ? 6 : 1;
     }
 
     function desenhar(ctx, t) {
