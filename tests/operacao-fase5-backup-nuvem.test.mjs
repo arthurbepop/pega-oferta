@@ -187,3 +187,107 @@ test("Fase 5.3 (rclone): falha no envio avisa no Telegram (sem vazar senha) e na
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("Fase 5.3 (Telegram): envia .enc via sendDocument quando <= 45 MB, limpa temp e arquivo enviado descriptografa integro", async () => {
+  const mod = await import("../scripts/backup-nuvem.mjs");
+  assert.equal(typeof mod.enviarBackupViaTelegram, "function");
+  assert.equal(mod.LIMITE_TELEGRAM_BYTES, 45 * 1024 * 1024);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pega-f5-tg-"));
+  try {
+    const origem = path.join(tmp, "bkp");
+    fs.mkdirSync(path.join(origem, "dados"), { recursive: true });
+    fs.writeFileSync(path.join(origem, "dados", "pega-oferta.db"), "conteudo-sqlite-teste-tg");
+
+    let urlChamada = "";
+    let chatEnviado = "";
+    let captionEnviada = "";
+    let arquivoRecebidoBuf = null;
+    let nomeEnviado = "";
+
+    const fetchMock = async (url, init) => {
+      urlChamada = String(url);
+      const fd = init.body;
+      chatEnviado = String(fd.get("chat_id") || "");
+      captionEnviada = String(fd.get("caption") || "");
+      const doc = fd.get("document");
+      nomeEnviado = doc.name;
+      arquivoRecebidoBuf = Buffer.from(await doc.arrayBuffer());
+      return new Response(
+        JSON.stringify({ ok: true, result: { message_id: 777, document: { file_id: "FILE_ID_TESTE_777" } } }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const senha = "SenhaTelegramBackup#2026!";
+    const res = await mod.enviarBackupViaTelegram(origem, {
+      token: "123456:FAKE_TOKEN_TEST",
+      chatId: "-100999888777",
+      senha,
+      agora: new Date("2026-12-13T06:00:00.000Z"),
+      fetchImpl: fetchMock,
+    });
+
+    assert.equal(res.enviado, true);
+    assert.equal(res.modo, "telegram");
+    assert.equal(res.messageId, 777);
+    assert.equal(res.fileId, "FILE_ID_TESTE_777");
+    assert.match(urlChamada, /\/sendDocument$/);
+    assert.equal(chatEnviado, "-100999888777");
+    assert.equal(nomeEnviado, "pega-oferta-2026-12-13_03-00-00.enc");
+    assert.equal(captionEnviada.includes(senha), false, "caption nunca pode conter a senha");
+
+    // Baixando o arquivo enviado do Telegram, deve descriptografar identico
+    const encBaixado = path.join(tmp, "baixado.enc");
+    fs.writeFileSync(encBaixado, arquivoRecebidoBuf);
+    const dirRest = path.join(tmp, "restaurado");
+    mod.descriptografarBackup(encBaixado, senha, dirRest);
+    assert.equal(fs.readFileSync(path.join(dirRest, "dados", "pega-oferta.db"), "utf8"), "conteudo-sqlite-teste-tg");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("Fase 5.3 (Telegram): acima de 45 MB NAO envia sendDocument, alerta no Telegram operacional e preserva backup local", async () => {
+  const mod = await import("../scripts/backup-nuvem.mjs");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pega-f5-tg-big-"));
+  try {
+    const origem = path.join(tmp, "bkp");
+    fs.mkdirSync(origem, { recursive: true });
+    fs.writeFileSync(path.join(origem, "dados.bin"), Buffer.alloc(1024, 0x41));
+
+    let chamouSendDocument = false;
+    const avisos = [];
+    const senha = "SenhaLimite45MB#2026!";
+
+    const out = await mod.enviarBackupParaNuvemSeConfigurado(origem, {
+      env: {
+        PEGA_BACKUP_SENHA: senha,
+        PEGA_BACKUP_TELEGRAM_CHAT_ID: "-100111222333",
+      },
+      dadosDir: tmp,
+      agora: new Date("2026-12-13T06:00:00.000Z"),
+      log: () => {},
+      executar: () => ({ status: 1, stdout: "", stderr: "rclone off" }),
+      telegramConfig: { token: "123456:FAKE_TOKEN_TEST", chatId: "-100111222333" },
+      limiteTelegramBytes: 50, // teto artificial para testar comportamento > 45 MB rapidamente
+      fetchImpl: async () => {
+        chamouSendDocument = true;
+        return new Response("{}", { status: 200 });
+      },
+      notificarTelegram: async (msg) => {
+        avisos.push(msg);
+        return { ok: true };
+      },
+    });
+
+    assert.equal(out.enviado, false);
+    assert.equal(out.motivo, "acima_do_limite");
+    assert.equal(chamouSendDocument, false, "acima do limite nao pode chamar sendDocument");
+    assert.equal(avisos.length, 1, "deve alertar no Telegram operacional quando passar de 45 MB");
+    assert.match(avisos[0], /45\s*MB|limite/i);
+    assert.equal(avisos[0].includes(senha), false, "alerta nunca pode conter a senha");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

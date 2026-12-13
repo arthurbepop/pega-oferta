@@ -31,6 +31,8 @@ const SCRYPT_OPTS = { N: 16384, r: 8, p: 1 };
 const MIN_SENHA = 12;
 export const MANTER_NUVEM_PADRAO = 7;
 export const REMOTE_PADRAO_GDRIVE = "gdrive:pega-oferta-backups";
+export const LIMITE_TELEGRAM_BYTES = 45 * 1024 * 1024;
+export const CHAVE_CFG_CHAT_BACKUP = "backup_telegram_chat_id";
 
 const RE_ARQUIVO_NUVEM = /^pega-oferta-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.enc$/;
 
@@ -314,6 +316,104 @@ export function enviarBackupViaRclone(
   }
 }
 
+function lerConfigTelegramBackup(dadosDir, env = process.env) {
+  const chatEnv = (env.PEGA_BACKUP_TELEGRAM_CHAT_ID || "").trim();
+  const dbPath = path.join(dadosDir, "pega-oferta.db");
+  if (!fs.existsSync(dbPath)) return { token: "", chatId: chatEnv };
+
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    db.exec("PRAGMA busy_timeout = 5000;");
+    const bot = db
+      .prepare("SELECT token FROM conexoes WHERE tipo = 'telegram' AND ativa = 1 ORDER BY criado_em LIMIT 1")
+      .get();
+    const token = String(bot?.token || "").trim();
+    if (chatEnv) return { token, chatId: chatEnv };
+
+    const bkp = db.prepare("SELECT valor FROM configuracoes WHERE chave = ?").get(CHAVE_CFG_CHAT_BACKUP);
+    const chatSalvo = String(bkp?.valor || "").trim();
+    return { token, chatId: chatSalvo };
+  } catch {
+    return { token: "", chatId: chatEnv };
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Gera o .enc temporario (AES-256-GCM) e envia como documento para o canal/chat de backup no Telegram.
+ * Acima de 45 MB (limiteTelegramBytes), NAO envia e retorna { enviado: false, motivo: "acima_do_limite" }.
+ * Sem rotacao: o Telegram guarda todo o historico.
+ */
+export async function enviarBackupViaTelegram(
+  dirBackupOrigem,
+  {
+    token,
+    chatId,
+    senha,
+    agora = new Date(),
+    limiteBytes = LIMITE_TELEGRAM_BYTES,
+    fetchImpl = globalThis.fetch,
+  } = {}
+) {
+  validarSenha(senha);
+  if (!token || !chatId) {
+    throw new Error("Bot Telegram ou chat_id de backup nao configurado.");
+  }
+  const nome = nomeArquivoEnc(agora);
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pega-oferta-tg-enc-"));
+  const tmpEnc = path.join(tmpDir, nome);
+
+  try {
+    const info = criptografarPastaBackup(dirBackupOrigem, tmpEnc, senha);
+    if (info.bytes > limiteBytes) {
+      return {
+        enviado: false,
+        modo: "telegram",
+        motivo: "acima_do_limite",
+        nomeArquivo: nome,
+        arquivos: info.arquivos,
+        bytes: info.bytes,
+        limiteBytes,
+      };
+    }
+
+    const dados = fs.readFileSync(tmpEnc);
+    const mb = (info.bytes / (1024 * 1024)).toFixed(2);
+    const r = relogioNoFuso(agora);
+    const p = (n) => String(n).padStart(2, "0");
+    const caption = `🔐 Backup pega-oferta (${r.diaCurto} ${p(r.h)}:${p(r.m)}) — ${info.arquivos} arquivos (${mb} MB, AES-256-GCM)`;
+
+    const form = new FormData();
+    form.set("chat_id", String(chatId));
+    form.set("caption", caption);
+    form.set("document", new Blob([dados], { type: "application/octet-stream" }), nome);
+
+    const res = await fetchImpl(`https://api.telegram.org/bot${token}/sendDocument`, {
+      method: "POST",
+      body: form,
+      signal: AbortSignal.timeout(120_000),
+    });
+    const corpo = await res.json().catch(() => ({}));
+    if (!res.ok || !corpo?.ok) {
+      throw new Error(`Telegram sendDocument falhou: ${corpo?.description || `HTTP ${res.status}`}`);
+    }
+
+    return {
+      enviado: true,
+      modo: "telegram",
+      chatId: String(chatId),
+      messageId: corpo.result?.message_id ?? null,
+      fileId: corpo.result?.document?.file_id ?? "",
+      nomeArquivo: nome,
+      arquivos: info.arquivos,
+      bytes: info.bytes,
+    };
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
 async function notificarFalhaTelegramOperacional(dadosDir, texto) {
   try {
     const dbPath = path.join(dadosDir, "pega-oferta.db");
@@ -360,22 +460,27 @@ export async function enviarBackupParaNuvemSeConfigurado(
     log = console.log,
     executar = spawnSync,
     binario = resolverBinarioRclone(env),
+    telegramConfig,
+    limiteTelegramBytes = LIMITE_TELEGRAM_BYTES,
+    fetchImpl = globalThis.fetch,
     notificarTelegram,
   } = {}
 ) {
   const senha = env.PEGA_BACKUP_SENHA || "";
   const remote = resolverRemoteRclone(env, { binario, executar });
-  const pastaLocal = remote ? "" : resolverDestinoNuvem(env);
+  const tgBkp = telegramConfig || lerConfigTelegramBackup(dadosDir, env);
+  const usarTelegram = !remote && Boolean(tgBkp?.token && tgBkp?.chatId);
+  const pastaLocal = !remote && !usarTelegram ? resolverDestinoNuvem(env) : "";
 
-  if (!remote && !pastaLocal) {
-    log("[backup-nuvem] Nenhum destino externo configurado (configure `rclone config` com remote `gdrive` ou PEGA_BACKUP_RCLONE_REMOTE).");
+  if (!remote && !usarTelegram && !pastaLocal) {
+    log("[backup-nuvem] Nenhum destino externo configurado (Telegram backup_telegram_chat_id, rclone ou PEGA_BACKUP_NUVEM_DIR).");
     return { enviado: false, motivo: "sem_destino" };
   }
 
   const avisar = notificarTelegram || ((msg) => notificarFalhaTelegramOperacional(dadosDir, msg));
 
   if (!senha) {
-    const aviso = "⚠️ Backup externo (Google Drive) pulado: variável PEGA_BACKUP_SENHA não definida.\n• Backup local foi salvo normalmente.";
+    const aviso = "⚠️ Backup externo pulado: variável PEGA_BACKUP_SENHA não definida.\n• Backup local foi salvo normalmente.";
     log("[backup-nuvem] PEGA_BACKUP_SENHA nao definida no ambiente. Pulando envio externo.");
     await avisar(aviso).catch(() => {});
     return { enviado: false, motivo: "sem_senha" };
@@ -392,6 +497,32 @@ export async function enviarBackupParaNuvemSeConfigurado(
       return res;
     }
 
+    if (usarTelegram) {
+      const res = await enviarBackupViaTelegram(dirBackupOrigem, {
+        token: tgBkp.token,
+        chatId: tgBkp.chatId,
+        senha,
+        agora,
+        limiteBytes: limiteTelegramBytes,
+        fetchImpl,
+      });
+      if (!res.enviado && res.motivo === "acima_do_limite") {
+        const mb = (res.bytes / (1024 * 1024)).toFixed(2);
+        const msgLimite = [
+          `⚠️ Backup externo no Telegram não enviado: arquivo criptografado (${mb} MB) excedeu o limite de 45 MB.`,
+          "• O backup local foi salvo e validado normalmente.",
+        ].join("\n");
+        log(`[backup-nuvem] AVISO: ${res.nomeArquivo} (${mb} MB) excedeu o limite de 45 MB do Telegram.`);
+        await avisar(msgLimite).catch(() => {});
+        return res;
+      }
+      log(
+        `[backup-nuvem] Enviado ao Telegram (chat=${res.chatId}, msg=${res.messageId}, file_id=${res.fileId}): ` +
+          `${res.nomeArquivo} (${res.arquivos} arquivos, ${res.bytes} bytes).`
+      );
+      return res;
+    }
+
     const destinoEnc = path.join(pastaLocal, nomeArquivoEnc(agora));
     const info = criptografarPastaBackup(dirBackupOrigem, destinoEnc, senha);
     const removidos = rotacionarBackupsNuvem(pastaLocal, manter);
@@ -402,10 +533,11 @@ export async function enviarBackupParaNuvemSeConfigurado(
     );
     return { enviado: true, modo: "pasta", ...info, removidos };
   } catch (err) {
-    const motivoLimpo = sanitizarMensagem(err instanceof Error ? err.message : String(err), [senha]);
+    const motivoLimpo = sanitizarMensagem(err instanceof Error ? err.message : String(err), [senha, tgBkp?.token || ""]);
     log(`[backup-nuvem] ERRO no envio externo (backup local preservado): ${motivoLimpo}`);
+    const destinoNome = remote ? "Google Drive (rclone)" : usarTelegram ? "Telegram" : "pasta externa";
     const msgTg = [
-      "⚠️ Falha ao enviar backup criptografado para o Google Drive (rclone).",
+      `⚠️ Falha ao enviar backup criptografado para ${destinoNome}.`,
       `• Motivo: ${motivoLimpo.slice(0, 260)}`,
       "• O backup local foi salvo e validado normalmente.",
     ].join("\n");
