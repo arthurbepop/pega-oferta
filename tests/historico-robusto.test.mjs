@@ -115,3 +115,12 @@ test("transicao (opcao B): sem leitura de mercado, desconto plausivel do nicho p
   const shopee = notaV2(oferta({ preco: 70, preco_antigo: 100, cupom: "X", loja: "shopee" }), a, comissao(30), { ativa: true, teto: 35 });
   assert.ok(shopee.nota < 60, "so loja grande");
 });
+
+test("fonte confiavel (La Promotion / EconoMister): desconto informado vale, sem teto, e nao trava como maquiado", () => {
+  const a = avaliarPreco({ preco: 50, de: 100, obs: [], mercado: null, agora: AGORA });
+  const o = oferta({ preco: 50, preco_antigo: 100, loja: "amazon" });
+  assert.ok(notaV2(o, a, comissao(5), { ativa: false, teto: 35 }, true).nota >= 60);
+  assert.ok(notaV2(o, a, comissao(5), { ativa: false, teto: 35 }, false).nota < 60);
+  const maq = avaliarPreco({ preco: 640, de: 1200, obs: [], mercado: mercado(650, 600), agora: AGORA });
+  assert.ok(notaV2(oferta({ preco: 640, preco_antigo: 1200 }), maq, comissao(5), undefined, true).nota >= 60);
+});

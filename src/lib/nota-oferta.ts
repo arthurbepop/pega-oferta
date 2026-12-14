@@ -29,6 +29,8 @@ export interface ContextoNota {
   avaliacao?: AvaliacaoPreco;
   /** Regra de transicao enquanto o monitor de precos nao tem leitura de mercado (ver notaV2). */
   transicao?: { ativa: boolean; teto: number };
+  /** La Promotion / EconoMister: curadoria humana, o desconto informado vale (ver lib/contexto-nota). */
+  fonteConfiavel?: boolean;
 }
 
 export interface Nota {
@@ -67,7 +69,7 @@ function tituloClaro(titulo: string): boolean {
 }
 
 export function notaOferta(o: DadosNota, contexto?: ContextoNota): Nota {
-  if (contexto?.avaliacao) return notaV2(o, contexto.avaliacao, contexto.comissao, contexto.transicao);
+  if (contexto?.avaliacao) return notaV2(o, contexto.avaliacao, contexto.comissao, contexto.transicao, contexto.fonteConfiavel);
   if (contexto) return notaComContexto(o, contexto);
   const desconto = descontoDaOferta(o);
   const neutro = descontoDesconhecido(o);
@@ -145,15 +147,27 @@ export const TETO_MAQUIADO = 20;
  * monitor volta a ter leitura de mercado.
  */
 export const PESO_TRANSICAO = 0.9;
+/** Nota minima de oferta de fonte confiavel (o corte das redes e 60). */
+export const PISO_CONFIAVEL = 60;
 const LOJAS_TRANSICAO = new Set(["amazon", "mercadolivre", "magalu", "kabum"]);
 
-export function notaV2(o: DadosNota, a: AvaliacaoPreco, comissao: Comissao, transicao?: { ativa: boolean; teto: number }): Nota {
+export function notaV2(
+  o: DadosNota,
+  a: AvaliacaoPreco,
+  comissao: Comissao,
+  transicao?: { ativa: boolean; teto: number },
+  confiavel = false
+): Nota {
   const verificado = a.confianca === "alta" || a.confianca === "media";
   let pontosDesconto = 0;
   let nomeDesconto = "Desconto (só o informado pela loja)";
   const emTransicao =
     !verificado && transicao?.ativa && LOJAS_TRANSICAO.has(o.loja) && a.desconto_informado > 0 && a.desconto_informado <= transicao.teto;
-  if (a.acima_do_normal) {
+  if (confiavel && !verificado && a.desconto_informado > 0) {
+    // Curadoria humana (La Promotion / EconoMister): vale o desconto informado, sem teto
+    pontosDesconto = Math.round((Math.min(a.desconto_informado, DESCONTO_CHEIO_V2) / DESCONTO_CHEIO_V2) * 50);
+    nomeDesconto = "Desconto informado (fonte confiável)";
+  } else if (a.acima_do_normal && !confiavel) {
     nomeDesconto = "Acima do preço normal";
   } else if (emTransicao) {
     // Dentro da faixa plausivel do nicho, a escala vai ate o teto (perto do teto = desconto forte)
@@ -179,9 +193,11 @@ export function notaV2(o: DadosNota, a: AvaliacaoPreco, comissao: Comissao, tran
     partes.push({ nome: "Sem foto ou título claro", pontos: 0, max: 0 });
     nota = Math.min(nota, TETO_SEM_REQUISITO);
   }
-  if (a.maquiado) {
+  if (a.maquiado && !confiavel) {
     partes.push({ nome: "Desconto maquiado", pontos: 0, max: 0 });
     nota = Math.min(nota, TETO_MAQUIADO);
   }
+  // Fonte confiavel: nunca abaixo do corte das redes so por falta de verificacao
+  if (confiavel && /^https:\/\//i.test(o.imagem_url || "")) nota = Math.max(nota, PISO_CONFIAVEL);
   return { nota, partes };
 }

@@ -25,6 +25,32 @@ export interface OfertaComContexto {
   titulo?: string | null;
   url_original?: string | null;
   url_afiliado?: string | null;
+  id?: string | null;
+  origem_label?: string | null;
+}
+
+/**
+ * Fontes confiaveis (decisao do dono em 13/12/2026): o La Promotion e o EconoMister sao curados por
+ * gente e continuam sendo copiados. Nao caem pela verificacao de preco (nota, maquiado, desconto
+ * minimo); o texto ainda sai com o "de" corrigido quando o monitor tem a referencia.
+ */
+export const RE_FONTE_CONFIAVEL = /la\s*promotion|economister/i;
+
+export function fonteConfiavel(o: OfertaComContexto): boolean {
+  let rotulo = o.origem_label || "";
+  if (!rotulo && (o.id || o.hash_dedup)) {
+    try {
+      const r = (o.id
+        ? getDb().prepare("SELECT origem_label FROM ofertas WHERE id = ?").get(o.id)
+        : getDb().prepare("SELECT origem_label FROM ofertas WHERE hash_dedup = ? ORDER BY criado_em DESC LIMIT 1").get(o.hash_dedup || "")) as
+        | { origem_label: string }
+        | undefined;
+      rotulo = r?.origem_label || "";
+    } catch {
+      rotulo = "";
+    }
+  }
+  return RE_FONTE_CONFIAVEL.test(rotulo);
 }
 
 /** Chave canonica do produto da oferta (busca o link pelo hash quando o chamador nao mandou). */
@@ -123,5 +149,6 @@ export function contextoDaNota(o: OfertaComContexto): ContextoNota {
     historico: historicoDaAvaliacao(avaliacao),
     comissao: comissaoEstimada(o),
     transicao: { ativa: transicaoAtiva(), teto: tetoDoNicho(o.nichos) },
+    fonteConfiavel: fonteConfiavel(o),
   };
 }

@@ -5,7 +5,7 @@ import { FONTES_GERAIS, NICHOS, NICHOS_POR_ID, classificarNichos, lerListaNichos
 import { PREFIXO_TELEGRAM, dentroDaJanela, dispararOfertaEmGrupos, inicioDoDiaISO } from "./disparador";
 import { getDb } from "./db";
 import { notaOferta, type DadosNota } from "./nota-oferta";
-import { chaveDaOferta, contextoDaNota } from "./contexto-nota";
+import { chaveDaOferta, contextoDaNota, fonteConfiavel } from "./contexto-nota";
 import { motivoDesconfianca } from "./confianca";
 import { comentarioDaOferta } from "./comentario";
 import { conferenciaLigada, conferirPrecoNaLoja } from "./conferir-preco";
@@ -496,9 +496,11 @@ export function motivoDescarte(g: GrupoAuto, o: OfertaTriagem, regras?: RegrasRe
   if (!/^https?:\/\//i.test(o.imagem_url || "")) return "Sem foto do produto";
   // Historico de precos + comissao (lib/contexto-nota): com historico, o desconto que vale e o real
   const contexto = contextoDaNota({ ...o, loja });
-  const desconfianca = motivoDesconfianca({ loja, nichos: o.nichos }, contexto.historico);
+  // La Promotion / EconoMister (fonte confiavel): a verificacao de preco nao descarta
+  const confiavel = contexto.fonteConfiavel === true;
+  const desconfianca = motivoDesconfianca({ loja, nichos: o.nichos }, confiavel ? undefined : contexto.historico);
   if (desconfianca) return desconfianca;
-  const comHistorico = contexto.historico.suficiente && contexto.historico.desconto_real !== null;
+  const comHistorico = !confiavel && contexto.historico.suficiente && contexto.historico.desconto_real !== null;
   const desconto = comHistorico ? contexto.historico.desconto_real! : Number(o.desconto_pct) || 0;
   // Fork: desconto DESCONHECIDO nao e desconto 0%. A fonte nao deu o preco "de" e nao ha historico
   // (ex.: DualSense a R$ 287 da La Promotion, iPhone 16e): as fontes sao canais de promocao, entao
