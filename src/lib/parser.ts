@@ -14,6 +14,7 @@ import { extrairFotoProdutoMercadoLivre } from "./mercado-livre";
 import { extrairPrecos, precoNoPix } from "./preco";
 import { escolherGanchoEBotao, seloLojaOficial } from "./ganchos";
 import { ganchosRecentes, registrarGancho } from "./ganchos-recentes";
+import { ganchoIAGuardado, prepararGanchoIA } from "./gancho-ia";
 import { blocoChegarNoValor, condicoesDaOferta, precoPorUnidade } from "./oferta-extras";
 import { formatarTituloExibicao, indiceDoTitulo } from "./titulo-oferta";
 export { seloLojaOficial };
@@ -166,7 +167,15 @@ export function extrairTitulo(texto: string): string {
 export function escolhaDaOferta(oferta: { titulo: string; preco: number }): { gancho: string; botao: string; tituloLimpo: string } {
   const tituloLimpo = limparTituloOferta(oferta.titulo) || oferta.titulo;
   const e = escolherGanchoEBotao(tituloLimpo, new Date(), ganchosRecentes(tituloLimpo), { preco: oferta.preco });
-  return { ...e, tituloLimpo };
+  // Gancho escrito pelo Gemini (quando ja preparado para esta oferta) no lugar do banco de frases
+  const ia = ganchoIAGuardado(tituloLimpo, oferta.preco);
+  return { ...e, gancho: ia || e.gancho, tituloLimpo };
+}
+
+/** Pede ao Gemini o gancho desta oferta antes do envio (uma vez; depois fica guardado). */
+export async function prepararGanchoDaOferta(oferta: { titulo: string; preco: number }): Promise<void> {
+  const tituloLimpo = limparTituloOferta(oferta.titulo) || oferta.titulo;
+  await prepararGanchoIA(tituloLimpo, oferta.preco, ganchosRecentes(tituloLimpo));
 }
 
 /**

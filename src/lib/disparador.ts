@@ -10,10 +10,9 @@ import {
   type Marca,
   type Oferta,
 } from "./db";
-import { formatarMensagemOferta, registrarGanchoDaOferta } from "./parser";
+import { formatarMensagemOferta, prepararGanchoDaOferta, registrarGanchoDaOferta } from "./parser";
 import { foraDoRitmo } from "./ritmo";
 import { ehPrioritario } from "./prioridade-nicho";
-import { comentarioDaOfertaAsync } from "./comentario";
 import { linkDoDestino } from "./rastreio";
 import { EnderecoBloqueado, fetchConexao } from "./rede-segura";
 import { linkComTagDoUsuario, linkDeLojaOficial } from "./afiliado";
@@ -349,7 +348,9 @@ export async function dispararOferta(
   }
 
   const cfg = getConfigOperacao();
-  const mensagem = formatarMensagemOferta(oferta, marca.template_mensagem, { comentario: await comentarioDaOfertaAsync(oferta) });
+  // Gancho do Gemini; o comentario de baixo saiu (o usuario preferiu so o gancho)
+  await prepararGanchoDaOferta(oferta);
+  const mensagem = formatarMensagemOferta(oferta, marca.template_mensagem, { comentario: "" });
   const bloqueioLink = motivoBloqueioLink(oferta, marca);
   if (bloqueioLink) {
     return { ok: false, status: "erro", detalhe: bloqueioLink, mensagem, enviosCriados: 0 };
@@ -638,7 +639,8 @@ export async function dispararOfertaEmGrupos(
   const marca = db.prepare("SELECT * FROM marcas WHERE id = ?").get(oferta.marca_id) as Marca | undefined;
   const templatePadrao =
     marca?.template_mensagem || "🔥 *{{titulo}}*\n\n💰 {{bloco_preco}}\n{{bloco_cupom}}\n\n🛒 {{link}}";
-  const comentario = opcoes.semComentario ? "" : await comentarioDaOfertaAsync(oferta);
+  await prepararGanchoDaOferta(oferta);
+  const comentario = "";
   const prefixo = opcoes.prefixo || "";
   const mensagem = prefixo + (opcoes.mensagemCustom?.trim() || formatarMensagemOferta(oferta, templatePadrao, { comentario }));
   const destinos = Array.from(new Set(destinosBrutos.map((d) => d.trim()).filter(Boolean)));
