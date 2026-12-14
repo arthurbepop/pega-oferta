@@ -12,7 +12,7 @@ import { chromium } from "playwright-core";
 import { localizarNavegador } from "./navegador-local";
 import { montarMp4, type AudioAac, type QuadroH264 } from "./mp4-simples";
 import { baixarFotoAlta } from "./marca-dagua";
-import { montarRoteiro, montarRoteiroTop3, type OfertaRoteiro, type RoteiroReel, type RoteiroTop3 } from "./reel-roteiro";
+import { montarRoteiro, montarRoteiroRaioX, montarRoteiroTop3, type OfertaRoteiro, type ProvaRaioX, type RoteiroRaioX, type RoteiroReel, type RoteiroTop3 } from "./reel-roteiro";
 
 export const LARGURA_REEL = 1080;
 export const ALTURA_REEL = 1920;
@@ -149,8 +149,8 @@ export function lerAdts(adts: Buffer): AudioAac {
 }
 
 /** Trilha original (musica + efeitos no tempo do motor, -14 LUFS): com ou sem a parte do "de R$". */
-function trilha(r: RoteiroReel | RoteiroTop3): AudioAac | null {
-  const nome = "modelo" in r && r.modelo === "top3" ? "trilha-top3.aac" : (r as RoteiroReel).precoAntigo ? "trilha-com-de.aac" : "trilha-sem-de.aac";
+function trilha(r: RoteiroReel | RoteiroTop3 | RoteiroRaioX): AudioAac | null {
+  const nome = "modelo" in r && r.modelo === "raiox" ? "trilha-raiox.aac" : "modelo" in r && r.modelo === "top3" ? "trilha-top3.aac" : (r as RoteiroReel).precoAntigo ? "trilha-com-de.aac" : "trilha-sem-de.aac";
   const b = lerSeExiste(arquivo("assets", "reel", nome));
   if (!b) return null;
   try {
@@ -176,7 +176,7 @@ async function rodarMotor(dados: Record<string, unknown>, executavel?: string): 
 
 export interface VideoReel {
   mp4: Buffer;
-  roteiro: RoteiroReel | RoteiroTop3;
+  roteiro: RoteiroReel | RoteiroTop3 | RoteiroRaioX;
   /** "aac" ou o motivo de ter saido sem som. */
   audio: string;
 }
@@ -232,6 +232,50 @@ export async function gerarReelTop3(
     return { mp4: Buffer.alloc(0), roteiro, audio: "", quadrosJpeg };
   }
   if (r.erro || !r.avcC || !r.quadros?.length) throw new Error(`Vídeo do Top 3 falhou: ${r.erro || "sem quadros"}`);
+  const quadros: QuadroH264[] = r.quadros.map((q) => ({ dados: Buffer.from(q.b64, "base64"), chave: q.chave }));
+  const audio = trilha(roteiro);
+  const mp4 = montarMp4({ avcC: Buffer.from(r.avcC, "base64"), quadros, largura: LARGURA_REEL, altura: ALTURA_REEL, fps: FPS_REEL, audio });
+  return { mp4, roteiro, audio: audio ? "aac" : "sem trilha" };
+}
+
+async function imagensDoRaioX(r: RoteiroRaioX, loja: string, fotoUrl: string, fotoPronta?: Buffer): Promise<Record<string, string>> {
+  const marca = (pasta: string, nome: string, alt?: number) => pngDe(lerSeExiste(arquivo("public", "marca", pasta, `${nome}.png`)), alt);
+  const logo = LOGOS[loja];
+  const [foto, avatar, logoPng, ...resto] = await Promise.all([
+    fotoDoProduto(fotoUrl, fotoPronta),
+    pngDe(lerSeExiste(arquivo("public", "marca-dagua", "avatar.png"))),
+    logo ? pngDe(lerSeExiste(arquivo("public", "logos", logo)), 88) : Promise.resolve(""),
+    marca("pilinha", "pilinha-rosto-desconfiado", 500),
+    marca("pilinha", "pilinha-lupa", 520),
+    marca("pilinha", "pilinha-rosto-bravo", 500),
+    marca("pilinha", "pilinha-rosto-chocado", 500),
+    marca("pilinha", "pilinha-comemorando", 600),
+    marca("pilinha", "pilinha-celular", 800),
+    marca("carimbos", "carimbo-maquiado"),
+    marca("carimbos", "carimbo-desconto-de-verdade"),
+  ]);
+  if (!foto) throw new Error("Raio-x sem a foto do produto.");
+  const nomes = ["pl_desconfiado", "pl_lupa", "pl_bravo", "pl_chocado", "pl_comemorando", "pl_celular", "cb_maquiado", "cb_verdade"];
+  const imagens: Record<string, string> = { foto, avatar, logo: logoPng };
+  nomes.forEach((n, i) => (imagens[n] = resto[i]));
+  void r;
+  return imagens;
+}
+
+/** Reels "raio-x do preco": so chamar quando cabeRaioX() aprovou a prova. */
+export async function gerarReelRaioX(
+  oferta: OfertaRoteiro & { imagem_url: string },
+  prova: ProvaRaioX,
+  opcoes: { executavel?: string; fotoPronta?: Buffer; soQuadros?: number[] } = {}
+): Promise<VideoReel & { quadrosJpeg?: Record<number, Buffer> }> {
+  const roteiro = montarRoteiroRaioX(oferta, prova);
+  const imagens = await imagensDoRaioX(roteiro, oferta.loja, oferta.imagem_url, opcoes.fotoPronta);
+  const r = await rodarMotor({ roteiro, imagens, fontes: fontes(), ...(opcoes.soQuadros ? { soQuadros: opcoes.soQuadros } : {}) }, opcoes.executavel);
+  if (opcoes.soQuadros) {
+    const quadrosJpeg = Object.fromEntries(Object.entries(r.quadrosJpeg || {}).map(([k, v]) => [Number(k), Buffer.from(v, "base64")]));
+    return { mp4: Buffer.alloc(0), roteiro, audio: "", quadrosJpeg };
+  }
+  if (r.erro || !r.avcC || !r.quadros?.length) throw new Error(`Vídeo do raio-x falhou: ${r.erro || "sem quadros"}`);
   const quadros: QuadroH264[] = r.quadros.map((q) => ({ dados: Buffer.from(q.b64, "base64"), chave: q.chave }));
   const audio = trilha(roteiro);
   const mp4 = montarMp4({ avcC: Buffer.from(r.avcC, "base64"), quadros, largura: LARGURA_REEL, altura: ALTURA_REEL, fps: FPS_REEL, audio });

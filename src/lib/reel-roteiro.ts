@@ -178,3 +178,73 @@ export function montarRoteiroTop3(ofertas: OfertaRoteiro[]): RoteiroTop3 {
     capaMs: 13_600,
   };
 }
+
+// ---------- modelo "raio-x do preco" (16s): o loop da dopamina ----------
+
+/** O que o historico robusto provou sobre a oferta (vem de referencia-preco / monitor-precos). */
+export interface ProvaRaioX {
+  /** Precos de referencia dos ultimos dias, do mais antigo ao de ontem (sem hoje). */
+  serie: number[];
+  /** Preco normal (Omnibus/mediana). */
+  referencia: number;
+  /** O "de" e inflado (> referencia * 1,15). */
+  inflado: boolean;
+  /** Hoje e o menor preco dos ultimos 30 dias. */
+  menor30: boolean;
+  dias: number;
+  leituras: number;
+}
+
+export interface RoteiroRaioX {
+  modelo: "raiox";
+  segundos: number;
+  bpm: number;
+  gancho: [string, string];
+  titulo: string;
+  loja: string;
+  preco: number;
+  deLoja: number | null;
+  pctLoja: number;
+  referencia: number;
+  pctReal: number;
+  inflado: boolean;
+  serie: number[];
+  dias: number;
+  leituras: number;
+  cta: { linha1: string; destaque: string; envio: string };
+  capaMs: number;
+}
+
+export const SEGUNDOS_RAIOX = 16;
+
+/**
+ * So vale fazer o raio-x quando a historia tem final verdadeiro: hoje e o menor preco em 30 dias
+ * e esta abaixo do preco normal. Sem isso, o video seria uma finta mentirosa.
+ */
+export function cabeRaioX(o: Pick<OfertaRoteiro, "preco">, p: ProvaRaioX | null): boolean {
+  return Boolean(p && p.menor30 && p.serie.length >= 7 && p.referencia > 0 && o.preco <= p.referencia * 0.97);
+}
+
+export function montarRoteiroRaioX(o: OfertaRoteiro, p: ProvaRaioX): RoteiroRaioX {
+  const deLoja = o.preco_antigo && o.preco_antigo > o.preco ? o.preco_antigo : null;
+  return {
+    modelo: "raiox",
+    segundos: SEGUNDOS_RAIOX,
+    bpm: BPM,
+    gancho: p.inflado ? ["esse desconto", "é de verdade?"] : ["bom demais", "pra ser verdade?"],
+    titulo: nomeCurto(o.titulo),
+    loja: nomeLoja(o.loja),
+    preco: o.preco,
+    deLoja,
+    pctLoja: descontoReal(o),
+    referencia: p.referencia,
+    pctReal: Math.max(0, Math.round((1 - o.preco / p.referencia) * 100)),
+    inflado: p.inflado,
+    serie: p.serie.slice(-30),
+    dias: p.dias,
+    leituras: p.leituras,
+    cta: { linha1: "o link tá no", destaque: "grupo do whats", envio: "segue: amanhã tem outro raio-x" },
+    // capa: o veredito (carimbo + preco), no centro seguro
+    capaMs: 10_600,
+  };
+}

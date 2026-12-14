@@ -1371,6 +1371,646 @@
     return { desenhar, amostras };
   }
 
+  // ---------- modelo "raio-x do preco" (16s, 32 batidas): o loop da dopamina ----------
+  // 0-2s   o que esta em jogo: produto, "-41%", pergunta "esse desconto e de verdade?"
+  // 2-4s   a grande pergunta: o raio-x varre o produto, a loja diz "era R$ X"
+  // 4-7s   prova: 30 dias de preco; o "de" nunca existiu -> carimbo MAQUIADO (ou "o de e real")
+  // 7-9s   a finta: tudo congela, "mas..." e o ponto de hoje despenca: menor preco em 30 dias -> DESCONTO DE VERDADE
+  // 9-12s  veredito: preco, desconto real, pilinha comemora
+  // 12-15s novo gancho: link no grupo + "segue: amanha tem outro raio-x"
+  // 15-16s volta ao comeco (loop)
+  function criarCenaRaioX(d, rec) {
+    const R = d.roteiro;
+    const img = rec.img;
+    const base = criarCena(
+      { roteiro: { titulo: R.titulo, loja: R.loja, preco: R.preco, precoAntigo: R.deLoja, pct: R.pctLoja, gancho: ["", ""], prova: { tipo: "urgencia", linha: "", selo: "corre" }, seloGancho: "achadao", cta: {} } },
+      { img }
+    );
+    const K = base.kit;
+    const ESC = "#0b1020";
+    const CIANO = "#5eead4";
+    const VERM = "#ff5a1f";
+
+    // ---- texturas fixas ----
+    const escuro = new OffscreenCanvas(W, H);
+    {
+      const g = escuro.getContext("2d");
+      const grad = g.createRadialGradient(W / 2, H * 0.42, 80, W / 2, H * 0.42, H * 0.8);
+      grad.addColorStop(0, "#18203a");
+      grad.addColorStop(1, ESC);
+      g.fillStyle = grad;
+      g.fillRect(0, 0, W, H);
+      const rnd = mulberry32(77);
+      for (let i = 0; i < 7000; i++) {
+        g.fillStyle = rnd() < 0.5 ? "rgba(255,255,255,0.025)" : "rgba(0,0,0,0.25)";
+        g.fillRect(rnd() * W, rnd() * H, 2, 2);
+      }
+    }
+    // versao raio-x da foto: escala de cinza invertida, tingida de ciano, fundo transparente
+    let raiox = null;
+    if (img.foto) {
+      const c = new OffscreenCanvas(img.foto.width, img.foto.height);
+      const g = c.getContext("2d", { willReadFrequently: true });
+      g.drawImage(img.foto, 0, 0);
+      const dd = g.getImageData(0, 0, c.width, c.height);
+      const p = dd.data;
+      for (let i = 0; i < p.length; i += 4) {
+        const l = 0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2];
+        const claro = Math.min(p[i], p[i + 1], p[i + 2]);
+        const a = clamp((250 - claro) / 15);
+        const v = 255 - l;
+        p[i] = v * 0.45;
+        p[i + 1] = Math.min(255, v * 1.05 + 30);
+        p[i + 2] = Math.min(255, v * 1.0 + 40);
+        p[i + 3] = 255 * a;
+      }
+      g.putImageData(dd, 0, 0);
+      raiox = c;
+    }
+
+    // ---- utilitarios desta cena ----
+    function fundoEscuro(ctx, u) {
+      ctx.drawImage(escuro, 0, 0);
+      const passo = 60;
+      const off = (u * 9) % passo;
+      ctx.strokeStyle = "rgba(94,234,212,0.06)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let x = -passo + off; x < W + passo; x += passo) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, H);
+      }
+      for (let y = -passo + off; y < H + passo; y += passo) {
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+      }
+      ctx.stroke();
+    }
+    /** Etiqueta-legenda: palavra-chave em caixa preta, mono maiusculo, com destaque amarelo opcional. */
+    function etiqueta(ctx, u, u0, u1, txt, y, { destaque = "", claro = false, tam = 50 } = {}) {
+      if (u < u0 - 0.05 || u > u1 + 0.3) return;
+      const k = mola(u, u0, MOLA.pulo);
+      const sai = E.inCubic(prog(u, u1, u1 + 0.25));
+      fonte(ctx, 800, tam, "Mono");
+      const partes = destaque ? txt.split(destaque) : [txt];
+      const wTxt = ctx.measureText(txt.toUpperCase()).width;
+      const w = wTxt + 64;
+      em(ctx, W / 2, y + sai * 20, k * (1 - sai * 0.3), k, 0, 1 - sai, () => {
+        caixa(ctx, -w / 2, -tam * 0.88, w, tam * 1.76, 14, claro ? C.branco : C.tinta, 0, claro ? 0 : 0);
+        let x = -wTxt / 2;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        partes.forEach((p, i) => {
+          const s = p.toUpperCase();
+          ctx.fillStyle = claro ? C.tinta : C.branco;
+          ctx.fillText(s, x, 4);
+          x += ctx.measureText(s).width;
+          if (i < partes.length - 1) {
+            const d2 = destaque.toUpperCase();
+            const wd = ctx.measureText(d2).width;
+            rr(ctx, x - 6, -tam * 0.6, wd + 12, tam * 1.24, 8);
+            ctx.fillStyle = C.amarelo;
+            ctx.fill();
+            ctx.fillStyle = C.tinta;
+            ctx.fillText(d2, x, 4);
+            x += wd;
+          }
+        });
+      });
+    }
+    /** Barra de capitulos (como um player): mostra que a historia anda e quanto falta. */
+    const CAPS = [
+      [0, "GANCHO"],
+      [4, "RAIO-X"],
+      [8, "PROVA"],
+      [14, "VIRADA"],
+      [18, "VEREDITO"],
+    ];
+    function barra(ctx, u, claro) {
+      const x0 = 110;
+      const x1 = W - 110;
+      const y = 1740;
+      const k = clamp(u / 30);
+      ctx.fillStyle = claro ? "rgba(17,24,39,0.18)" : "rgba(255,255,255,0.18)";
+      ctx.fillRect(x0, y, x1 - x0, 6);
+      ctx.fillStyle = C.amarelo;
+      ctx.fillRect(x0, y, (x1 - x0) * k, 6);
+      let atual = CAPS[0];
+      for (const c of CAPS) if (u >= c[0]) atual = c;
+      for (const c of CAPS) {
+        const x = x0 + (x1 - x0) * (c[0] / 30);
+        ctx.beginPath();
+        ctx.arc(x, y + 3, c === atual ? 11 : 6, 0, TAU);
+        ctx.fillStyle = u >= c[0] ? C.amarelo : claro ? "#c9ccd2" : "#3a4256";
+        ctx.fill();
+      }
+      fonte(ctx, 800, 28, "Mono");
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "left";
+      ctx.fillStyle = claro ? C.tinta : C.branco;
+      const seg = Math.floor(u / 2);
+      ctx.fillText(`0:${String(seg).padStart(2, "0")} / 0:16`, x0, y + 46);
+      ctx.textAlign = "right";
+      ctx.fillStyle = claro ? C.tinta : C.amarelo;
+      ctx.fillText(atual[1], x1, y + 46);
+    }
+    function marcaEscura(ctx) {
+      K.marca(ctx, true);
+      fonte(ctx, 800, 30, "Mono");
+      const t = "RAIO-X DO PREÇO";
+      const w = ctx.measureText(t).width + 40;
+      caixa(ctx, W - 90 - w, 300 - 28, w, 56, 10, CIANO, 0, 0);
+      ctx.fillStyle = ESC;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(t, W - 90 - w / 2, 302);
+    }
+    function carimbo(ctx, im, cx, cy, largura, u, u0, rot) {
+      if (!im || u < u0) return;
+      const k = prog(u, u0, u0 + 0.35);
+      const s = lerp(2.6, 1, E.outExpo(k)) * (1 + 0.06 * balanco(u - u0 - 0.35, 2.5, 6));
+      const a = clamp(k * 3);
+      // poeira de tinta no impacto
+      if (u > u0 + 0.3 && u < u0 + 1.5) {
+        const kk = prog(u, u0 + 0.3, u0 + 1.5);
+        for (let i = 0; i < 14; i++) {
+          const r = mulberry32(500 + i);
+          const ang = r() * TAU;
+          const dist = lerp(largura * 0.35, largura * 0.75, E.outCubic(kk)) * (0.7 + r() * 0.5);
+          ctx.beginPath();
+          ctx.arc(cx + Math.cos(ang) * dist, cy + Math.sin(ang) * dist * 0.7, (1 - kk) * (6 + r() * 10), 0, TAU);
+          ctx.fillStyle = i % 2 ? C.amarelo : "rgba(255,255,255,0.8)";
+          ctx.fill();
+        }
+      }
+      em(ctx, cx, cy, s, s, rot, a, () => {
+        ctx.shadowColor = "rgba(0,0,0,0.35)";
+        ctx.shadowBlur = 30;
+        ctx.shadowOffsetY = 14 * (1 - k * 0.6);
+        imagemCentrada(ctx, im, 0, 0, largura);
+      });
+    }
+
+    // ---- cenas ----
+    const card = { x: 170, y: 640, w: 740, h: 620 };
+
+    function cenaGancho(ctx, u, parado) {
+      const uu = parado ? 3 : u;
+      marcaEscura(ctx);
+      K.linhaMascara(ctx, R.gancho[0], W / 2, 450, 92, 800, "Display", C.branco, 1);
+      K.linhaMascara(ctx, R.gancho[1], W / 2, 562, 92, 800, "Display", C.tinta, 1, { marcaTexto: C.amarelo });
+      const resp = 0.012 * Math.max(0, balanco(uu - Math.floor(uu), 2, 6));
+      K.cardProduto(ctx, card, uu, 1 + resp, -0.015, prog(uu, 1.2, 1.9), 1);
+      const kP = parado ? 1 : mola(uu, 0.6, MOLA.pulo);
+      const am = parado ? 0 : 0.18 * balanco(uu - 0.6, 2.2, 5);
+      K.pilulaDesconto(ctx, 300, 690, kP * (1 + am), kP * (1 - am), -0.1, prog(uu, 1.6, 2.2));
+      if (R.deLoja) {
+        const kd = parado ? 1 : mola(uu, 1.4, MOLA.rapida);
+        em(ctx, W / 2, 1352 + (1 - kd) * 40, 1, 1, 0, kd, () => {
+          fonte(ctx, 800, 58, "Mono");
+          const t = `de ${reais(R.deLoja)} por ${reais(R.preco)}`;
+          const w = ctx.measureText(t).width + 70;
+          caixa(ctx, -w / 2, -48, w, 96, 48, C.branco, 8, 5);
+          ctx.fillStyle = C.tinta;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(t, 0, 4);
+        });
+      }
+      // pilinha desconfiado espiando no canto
+      const kPl = parado ? 1 : mola(uu, 2.2, MOLA.geleia);
+      if (img.pl_desconfiado) em(ctx, 905, 1150 + (1 - kPl) * 160, kPl, kPl, 0.12, 1, () => imagemCentrada(ctx, img.pl_desconfiado, 0, 0, 220));
+      etiqueta(ctx, uu, parado ? -1 : 2.4, 3.7, "será?", 1560, { destaque: "será?", tam: 72 });
+    }
+
+    function cenaScan(ctx, u) {
+      marcaEscura(ctx);
+      // camera aproxima do card enquanto o raio-x varre
+      const z = zoomLog(1, 1.12, E.inOutCubic(prog(u, 4, 8)));
+      ctx.save();
+      ctx.translate(W / 2, card.y + card.h / 2);
+      ctx.scale(z, z);
+      ctx.translate(-W / 2, -(card.y + card.h / 2));
+      const kScan = (u - 4) / 2; // duas passadas (uma por compasso)
+      const fase = kScan - Math.floor(kScan);
+      const yScan = card.y + 20 + (card.h - 40) * E.inOutCubic(fase);
+      K.cardProduto(ctx, card, u, 1, -0.015 * (1 - prog(u, 4, 5)), -1, 1);
+      // por cima: a versao raio-x, revelada ate a linha de varredura (e mantida depois da 1a passada)
+      ctx.save();
+      rr(ctx, card.x + 7, card.y + 7, card.w - 14, card.h - 14, 28);
+      ctx.clip();
+      const ate = u >= 6 ? card.y + card.h : yScan;
+      ctx.beginPath();
+      ctx.rect(card.x, card.y, card.w, ate - card.y);
+      ctx.clip();
+      ctx.fillStyle = "#0e1a2e";
+      ctx.fillRect(card.x, card.y, card.w, card.h);
+      // grade de medicao
+      ctx.strokeStyle = "rgba(94,234,212,0.18)";
+      ctx.lineWidth = 2;
+      for (let x = card.x; x < card.x + card.w; x += 40) {
+        ctx.beginPath();
+        ctx.moveTo(x, card.y);
+        ctx.lineTo(x, card.y + card.h);
+        ctx.stroke();
+      }
+      for (let y = card.y; y < card.y + card.h; y += 40) {
+        ctx.beginPath();
+        ctx.moveTo(card.x, y);
+        ctx.lineTo(card.x + card.w, y);
+        ctx.stroke();
+      }
+      if (raiox) {
+        const k = Math.min((card.w - 90) / raiox.width, (card.h - 90) / raiox.height) * zoomLog(1, 1.07, clamp(u / 24));
+        ctx.drawImage(raiox, W / 2 - (raiox.width * k) / 2, card.y + card.h / 2 - (raiox.height * k) / 2, raiox.width * k, raiox.height * k);
+      }
+      ctx.restore();
+      // feixe
+      const g = ctx.createLinearGradient(0, yScan - 90, 0, yScan + 10);
+      g.addColorStop(0, "rgba(94,234,212,0)");
+      g.addColorStop(1, "rgba(94,234,212,0.55)");
+      ctx.fillStyle = g;
+      ctx.fillRect(card.x - 30, yScan - 90, card.w + 60, 100);
+      ctx.fillStyle = CIANO;
+      ctx.fillRect(card.x - 40, yScan - 3, card.w + 80, 6);
+      ctx.restore();
+      // leitura digitada ao lado (dados de verdade do historico)
+      const linhas = [
+        `> histórico: ${R.dias} dias`,
+        `> leituras: ${R.leituras}`,
+        `> "de" da loja: ${R.deLoja ? reais(R.deLoja) : "—"}`,
+        `> conferindo...`,
+      ];
+      fonte(ctx, 500, 36, "Mono");
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      linhas.forEach((l, i) => {
+        const k = prog(u, 4.3 + i * 0.7, 4.9 + i * 0.7);
+        if (k <= 0) return;
+        const n = Math.round(l.length * k);
+        ctx.fillStyle = i === 3 ? C.amarelo : CIANO;
+        const cursor = k < 1 || (i === 3 && Math.floor(u * 2) % 2 === 0) ? "▌" : "";
+        ctx.fillText(l.slice(0, n) + cursor, 130, 1360 + i * 52);
+      });
+      // pilinha com lupa
+      const kPl = mola(u, 4.4, MOLA.geleia);
+      if (img.pl_lupa) em(ctx, 900, 1430 + (1 - kPl) * 200, kPl, kPl, -0.08 + 0.05 * Math.sin(u * Math.PI), 1, () => imagemCentrada(ctx, img.pl_lupa, 0, 0, 250));
+      etiqueta(ctx, u, 4.2, 5.8, "a loja diz", 520);
+      etiqueta(ctx, u, 6, 7.8, R.deLoja ? `era ${reais(R.deLoja)}` : "baixou", 520, { destaque: R.deLoja ? reais(R.deLoja) : "" });
+    }
+
+    // ---- grafico de 30 dias ----
+    const G = { x: 110, y: 560, w: 860, h: 760 };
+    const serie = R.serie.length ? R.serie : [R.referencia];
+    const n = serie.length;
+    const vMax = Math.max(R.deLoja || 0, ...serie, R.preco) * 1.06;
+    const vMin = Math.min(...serie, R.preco) * 0.86;
+    const px = (i) => G.x + 90 + ((G.w - 140) * i) / n; // ultimo ponto (hoje) em i = n
+    const py = (v) => G.y + 130 + (G.h - 230) * (1 - (v - vMin) / (vMax - vMin));
+
+    function grafico(ctx, u, kLinha, kHoje, cinza) {
+      caixa(ctx, G.x, G.y, G.w, G.h, 30, C.branco, 12, 6);
+      fonte(ctx, 800, 46, "Display");
+      ctx.fillStyle = C.tinta;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText("preço nos últimos 30 dias", G.x + 50, G.y + 70);
+      // eixo
+      fonte(ctx, 500, 28, "Mono");
+      ctx.fillStyle = C.cinza;
+      ctx.fillText("30 dias atrás", G.x + 90, G.y + G.h - 50);
+      ctx.textAlign = "right";
+      ctx.fillText("hoje", px(n) + 10, G.y + G.h - 50);
+      ctx.strokeStyle = "rgba(17,24,39,0.08)";
+      ctx.lineWidth = 2;
+      for (let j = 0; j < 4; j++) {
+        const y = G.y + 130 + ((G.h - 230) * j) / 3;
+        ctx.beginPath();
+        ctx.moveTo(G.x + 60, y);
+        ctx.lineTo(G.x + G.w - 40, y);
+        ctx.stroke();
+      }
+      // "de" da loja (tracejado)
+      if (R.deLoja) {
+        const kDe = prog(u, 9.2, 10);
+        if (kDe > 0) {
+          const y = py(R.deLoja);
+          ctx.save();
+          ctx.setLineDash([18, 14]);
+          ctx.lineWidth = 6;
+          ctx.strokeStyle = VERM;
+          ctx.beginPath();
+          ctx.moveTo(G.x + 60, y);
+          ctx.lineTo(lerp(G.x + 60, G.x + G.w - 40, E.outCubic(kDe)), y);
+          ctx.stroke();
+          ctx.restore();
+          fonte(ctx, 800, 32, "Mono");
+          const t = `"de" da loja: ${reais(R.deLoja)}`;
+          const w = ctx.measureText(t).width + 30;
+          em(ctx, G.x + G.w - 50 - w / 2, y - 40, 1, 1, 0, kDe, () => {
+            caixa(ctx, -w / 2, -26, w, 52, 10, VERM, 0, 0);
+            ctx.fillStyle = C.branco;
+            ctx.textAlign = "center";
+            ctx.fillText(t, 0, 3);
+          });
+        }
+      }
+      // linha do historico, desenhada da esquerda para a direita
+      const cor = cinza ? "#9aa1ad" : C.azul;
+      const ate = kLinha * (n - 1);
+      ctx.save();
+      ctx.lineWidth = 9;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.strokeStyle = cor;
+      ctx.beginPath();
+      for (let i = 0; i <= Math.floor(ate); i++) ctx.lineTo(px(i), py(serie[i]));
+      const f = ate - Math.floor(ate);
+      if (f > 0 && Math.floor(ate) + 1 < n) {
+        const i = Math.floor(ate);
+        ctx.lineTo(lerp(px(i), px(i + 1), f), lerp(py(serie[i]), py(serie[i + 1]), f));
+      }
+      ctx.stroke();
+      // area sob a linha
+      if (kLinha >= 1) {
+        ctx.lineTo(px(n - 1), G.y + G.h - 90);
+        ctx.lineTo(px(0), G.y + G.h - 90);
+        ctx.closePath();
+        ctx.fillStyle = cinza ? "rgba(154,161,173,0.12)" : "rgba(26,86,219,0.10)";
+        ctx.fill();
+      }
+      ctx.restore();
+      // cabeca da linha
+      if (kLinha > 0 && kLinha < 1) {
+        const i = Math.min(n - 1, Math.floor(ate));
+        ctx.beginPath();
+        ctx.arc(lerp(px(i), px(Math.min(n - 1, i + 1)), f), lerp(py(serie[i]), py(serie[Math.min(n - 1, i + 1)]), f), 14, 0, TAU);
+        ctx.fillStyle = cor;
+        ctx.fill();
+      }
+      // preco normal (referencia)
+      if (kLinha >= 1) {
+        const kR = mola(u, 11, MOLA.rapida);
+        const y = py(R.referencia);
+        em(ctx, G.x + 230, y + 46, kR, kR, 0, 1, () => {
+          fonte(ctx, 800, 30, "Mono");
+          const t = `normal: ${reais(R.referencia)}`;
+          const w = ctx.measureText(t).width + 28;
+          caixa(ctx, -w / 2, -24, w, 48, 10, cinza ? "#9aa1ad" : C.azul, 0, 0);
+          ctx.fillStyle = C.branco;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(t, 0, 3);
+        });
+      }
+      // hoje: o ponto despenca (a finta)
+      if (kHoje > 0) {
+        const yA = py(serie[n - 1]);
+        const yH = py(R.preco);
+        const k = E.inOutExpo(kHoje);
+        const x = lerp(px(n - 1), px(n), k);
+        const y = lerp(yA, yH, k) + (k >= 1 ? 0 : 0);
+        ctx.save();
+        ctx.lineWidth = 11;
+        ctx.lineCap = "round";
+        ctx.strokeStyle = C.laranja;
+        ctx.beginPath();
+        ctx.moveTo(px(n - 1), yA);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        ctx.restore();
+        const pulso = k >= 1 ? 1 + 0.25 * Math.abs(Math.sin((u - 15.5) * Math.PI)) : 1;
+        for (let r = 0; r < 2; r++) {
+          const kk = ((u - 15.5) * 0.9 + r * 0.5) % 1;
+          if (k >= 1 && u > 15.5) {
+            ctx.beginPath();
+            ctx.arc(x, y, lerp(18, 80, kk), 0, TAU);
+            ctx.lineWidth = 5 * (1 - kk);
+            ctx.strokeStyle = C.laranja;
+            ctx.stroke();
+          }
+        }
+        ctx.beginPath();
+        ctx.arc(x, y, 20 * pulso, 0, TAU);
+        ctx.fillStyle = C.laranja;
+        ctx.fill();
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = C.tinta;
+        ctx.stroke();
+        if (k >= 1) {
+          const kT = mola(u, 15.7, MOLA.pulo);
+          em(ctx, x - 150, y + 90, kT, kT, -0.04, 1, () => {
+            fonte(ctx, 800, 40, "Mono");
+            const t = `hoje: ${reais(R.preco)}`;
+            const w = ctx.measureText(t).width + 36;
+            caixa(ctx, -w / 2, -34, w, 68, 12, C.laranja, 6, 4);
+            ctx.fillStyle = C.branco;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(t, 0, 3);
+          });
+        }
+      }
+    }
+
+    function cenaProva(ctx, u) {
+      marcaEscura(ctx);
+      const congela = u >= 14 && u < 15.5;
+      const kLinha = E.inOutCubic(prog(u, 8.6, 11));
+      const kHoje = prog(u, 15.2, 15.6);
+      // a finta: congelar com zoom lento no fim da linha
+      const zF = u >= 14 ? zoomLog(1, 1.16, E.inOutCubic(prog(u, 14, 15.4))) * (u >= 15.5 ? zoomLog(1.16, 1, E.inOutCubic(prog(u, 15.5, 16.6))) / 1.16 : 1) : 1;
+      ctx.save();
+      ctx.translate(px(n - 1), G.y + G.h * 0.55);
+      ctx.scale(zF, zF);
+      ctx.translate(-px(n - 1), -(G.y + G.h * 0.55));
+      grafico(ctx, u, kLinha, kHoje, congela);
+      // MAQUIADO (so quando o "de" e inflado): bate em 12, voa embora quando vira
+      if (R.inflado) {
+        const voa = E.inCubic(prog(u, 16.8, 17.3));
+        if (voa < 1) {
+          ctx.save();
+          ctx.translate(voa * 900, -voa * 300);
+          ctx.rotate(voa * 0.8);
+          carimbo(ctx, img.cb_maquiado, W / 2 + 60, G.y + 330, 560, u, 12, -0.14);
+          ctx.restore();
+        }
+      }
+      carimbo(ctx, img.cb_verdade, W / 2, G.y + 360, 600, u, 17, 0.1);
+      ctx.restore();
+      // pilinha reage: bravo no maquiado, chocado na virada, comemora no carimbo
+      const pl = u >= 17 ? img.pl_comemorando : u >= 15.4 ? img.pl_chocado : u >= 12 ? img.pl_bravo : null;
+      if (pl) {
+        const u0 = u >= 17 ? 17 : u >= 15.4 ? 15.4 : 12;
+        const k = mola(u, u0, MOLA.geleia);
+        em(ctx, 870, 1530, k, k, 0.06, 1, () => imagemCentrada(ctx, pl, 0, 0, u >= 17 ? 270 : 220));
+      }
+      if (R.inflado) {
+        etiqueta(ctx, u, 9.6, 11.8, "nunca custou isso", 470, { destaque: "nunca" });
+        etiqueta(ctx, u, 12, 13.9, "maquiado", 470);
+      } else {
+        etiqueta(ctx, u, 9.6, 11.8, `o "de" é real`, 470, { destaque: "real" });
+        etiqueta(ctx, u, 12, 13.9, "e hoje?", 470);
+      }
+      etiqueta(ctx, u, 14, 15.4, "mas...", 470, { destaque: "mas..." });
+      etiqueta(ctx, u, 15.5, 17.9, "menor preço em 30 dias", 470, { destaque: "menor" });
+      // a finta congela: vinheta e "pausa"
+      if (congela) {
+        const k = prog(u, 14, 14.3);
+        ctx.fillStyle = `rgba(11,16,32,${0.35 * k})`;
+        ctx.fillRect(0, 0, W, H);
+        fonte(ctx, 800, 30, "Mono");
+        ctx.fillStyle = `rgba(255,255,255,${k})`;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        if (Math.floor(u * 2) % 2 === 0) {
+          ctx.fillRect(110, 1590, 14, 44);
+          ctx.fillRect(134, 1590, 14, 44);
+        }
+      }
+    }
+
+    function cenaVeredito(ctx, u) {
+      K.brilhosNoAr(ctx, u, C.amarelo);
+      K.marca(ctx, false);
+      K.linhaMascara(ctx, "desconto de verdade", W / 2, 430, 84, 800, "Display", C.tinta, mola(u, 18.3, MOLA.rapida), { marcaTexto: C.amarelo, kMarca: E.outCubic(prog(u, 18.5, 19.2)) });
+      const cardV = { x: 250, y: 540, w: 580, h: 470 };
+      K.cardProduto(ctx, cardV, u, mola(u, 18.1, MOLA.pulo), 0.02, prog(u, 19, 19.8), 1);
+      // preco conta ate o valor (contador desacelerando)
+      const kC = E.outExpo(prog(u, 18.6, 20));
+      const v = lerp(R.deLoja || R.referencia, R.preco, kC);
+      const am = 0.14 * balanco(u - 20, 2.2, 5);
+      em(ctx, W / 2, 1150, 1 + am, 1 - am, -0.02, clamp(prog(u, 18.5, 18.8) * 3), () => K.blocoPreco(ctx, kC >= 1 ? R.preco : Math.round(v), true));
+      // desconto real (contra o preco normal), honesto
+      const kR = mola(u, 20.4, MOLA.pulo);
+      em(ctx, W / 2, 1345, kR, kR, 0.03, 1, () => {
+        fonte(ctx, 800, 52, "Display");
+        const t = R.pctReal > 0 ? `-${R.pctReal}% de verdade` : "o menor preço do mês";
+        const w = ctx.measureText(t).width + 80;
+        caixa(ctx, -w / 2, -50, w, 100, 50, C.laranja, 8, 5);
+        ctx.fillStyle = C.branco;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(t, 0, 4);
+      });
+      if (R.inflado && R.pctLoja) {
+        const kL = mola(u, 21, MOLA.rapida);
+        K.linhaMascara(ctx, `(não ${R.pctLoja}% como a loja diz)`, W / 2, 1450, 40, 500, "Display", C.cinza, kL);
+      }
+      const kPl = mola(u, 19.2, MOLA.geleia);
+      if (img.pl_comemorando) em(ctx, 900, 760 + (1 - kPl) * 140, kPl, kPl, 0.1 + 0.06 * Math.sin(u * Math.PI), 1, () => imagemCentrada(ctx, img.pl_comemorando, 0, 0, 250));
+      K.pilulaLoja(ctx, W / 2, 1030, mola(u, 19.4, MOLA.pulo) * 0.9);
+    }
+
+    function cenaCta(ctx, u) {
+      K.brilhosNoAr(ctx, u, C.amarelo);
+      K.marca(ctx, true);
+      const kPl = mola(u, 23.8, MOLA.pulo);
+      if (img.pl_celular) em(ctx, W / 2, 690 + (1 - kPl) * 120, kPl * 0.9, kPl * 0.9, 0.04 * Math.sin(u * Math.PI), 1, () => imagemCentrada(ctx, img.pl_celular, 0, 0, 400));
+      K.linhaMascara(ctx, R.cta.linha1, W / 2, 1140, 84, 800, "Display", C.branco, mola(u, 24, MOLA.rapida));
+      K.linhaMascara(ctx, R.cta.destaque, W / 2, 1250, 84, 800, "Display", C.tinta, mola(u, 24.3, MOLA.rapida), { marcaTexto: C.amarelo, kMarca: E.outCubic(prog(u, 24.6, 25.2)) });
+      K.toque(ctx, u, 25.6, W / 2 + 230, 1262);
+      etiqueta(ctx, u, 26.4, 30, R.cta.envio, 1440, { claro: true, destaque: "raio-x", tam: 40 });
+    }
+
+    function amostras(t) {
+      const u = t / BEAT;
+      const rapido = [
+        [3.6, 4.1],
+        [7.7, 8.3],
+        [15.15, 15.7],
+        [17.7, 18.3],
+        [23.6, 24.2],
+        [29.2, 30],
+      ];
+      return rapido.some(([a, b]) => u >= a && u <= b) ? 8 : 1;
+    }
+
+    function desenhar(ctx, t) {
+      const u = t / BEAT;
+      ctx.save();
+      const tremer = (u0, amp) => {
+        if (u < u0) return;
+        const a = amp * Math.exp(-(u - u0) / 0.3);
+        if (a > 0.1) ctx.translate(a * ruido1(u * 24, 3), a * ruido1(u * 24, 12));
+      };
+      tremer(0.6, 8);
+      if (R.inflado) tremer(12.3, 22);
+      tremer(15.6, 10);
+      tremer(17.3, 26);
+      tremer(20, 10);
+      const empurra = (a, b, desA, desB, dir = "x") => {
+        const k = E.inOutExpo(prog(u, a, b));
+        const dx = dir === "x" ? W : 0;
+        const dy = dir === "y" ? H : 0;
+        ctx.save();
+        ctx.translate(-k * dx, -k * dy);
+        desA();
+        ctx.restore();
+        ctx.save();
+        ctx.translate((1 - k) * dx, (1 - k) * dy);
+        desB();
+        ctx.restore();
+      };
+      const A = () => {
+        fundoEscuro(ctx, u);
+        cenaGancho(ctx, u, false);
+      };
+      const S = () => {
+        fundoEscuro(ctx, u);
+        cenaScan(ctx, u);
+      };
+      const P = () => {
+        fundoEscuro(ctx, u);
+        cenaProva(ctx, u);
+      };
+      const V = () => {
+        K.fundo(ctx, u, false);
+        cenaVeredito(ctx, u);
+      };
+      const T = () => {
+        K.fundo(ctx, u, true);
+        cenaCta(ctx, u);
+      };
+      if (u < 3.7) A();
+      else if (u < 4) {
+        // corte em zoom: o card cresce e vira o scanner
+        const k = E.inOutExpo(prog(u, 3.7, 4));
+        ctx.save();
+        ctx.translate(W / 2, card.y + card.h / 2);
+        const z = zoomLog(1, 1.25, k);
+        ctx.scale(z, z);
+        ctx.translate(-W / 2, -(card.y + card.h / 2));
+        A();
+        ctx.restore();
+      } else if (u < 7.8) S();
+      else if (u < 8.3) empurra(7.8, 8.3, S, P);
+      else if (u < 17.8) P();
+      else if (u < 18.3) empurra(17.8, 18.3, P, V, "y");
+      else if (u < 23.7) V();
+      else if (u < 24.2) empurra(23.7, 24.2, V, T, "y");
+      else if (u < 29.3) T();
+      else empurra(29.3, 30, T, () => {
+        fundoEscuro(ctx, u);
+        cenaGancho(ctx, 3, true);
+      });
+      const claro = u >= 18.3 && u < 29.3;
+      if (u < 29.3) barra(ctx, u, claro && u < 24.2);
+      // flashes so nos dois momentos estruturais (maquiado e virada)
+      for (const [u0, a] of [
+        [R.inflado ? 12 : -9, 0.3],
+        [17, 0.45],
+      ]) {
+        if (u >= u0 && u < u0 + 0.3) {
+          ctx.fillStyle = `rgba(255,255,255,${a * (1 - prog(u, u0, u0 + 0.3))})`;
+          ctx.fillRect(-100, -100, W + 200, H + 200);
+        }
+      }
+      ctx.restore();
+    }
+    return { desenhar, amostras };
+  }
+
   // ---------- codificacao ----------
   function b64(u) {
     let s = "";
@@ -1407,7 +2047,7 @@
     const bctx = buf.getContext("2d", { alpha: false });
     ctx.imageSmoothingQuality = "high";
     bctx.imageSmoothingQuality = "high";
-    const cena = d.roteiro.modelo === "top3" ? criarCenaTop3(d, { img }) : criarCena(d, { img });
+    const cena = d.roteiro.modelo === "top3" ? criarCenaTop3(d, { img }) : d.roteiro.modelo === "raiox" ? criarCenaRaioX(d, { img }) : criarCena(d, { img });
     const total = Math.round(d.roteiro.segundos * FPS);
 
     // desfoque de movimento por acumulacao de sub-quadros onde ha pressa
