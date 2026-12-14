@@ -30,3 +30,9 @@ test("A/B alterna a voz por dia", () => {
   const amanha = new Date(d.getTime() + 86400_000);
   assert.notEqual(vozDoDia(d), vozDoDia(amanha));
 });
+
+test("no TikTok a voz chama para o doispila.me", async () => {
+  const { paraRede } = await import("../src/lib/reel-narracao.ts");
+  assert.equal(paraRede("[friendly] link no grupo do whats.", "tiktok"), "[friendly] digita aí doispila.me.");
+  assert.equal(paraRede("[friendly] link no grupo do whats.", "instagram"), "[friendly] link no grupo do whats.");
+});

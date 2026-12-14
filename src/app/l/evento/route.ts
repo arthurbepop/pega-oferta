@@ -12,7 +12,7 @@ const ORIGENS_PERMITIDAS = ["https://doispila.me", "https://www.doispila.me", "h
  */
 export async function POST(req: Request) {
   const origemHttp = req.headers.get("origin") || "";
-  const cors = ORIGENS_PERMITIDAS.includes(origemHttp) ? { "Access-Control-Allow-Origin": origemHttp } : {};
+  const cors: Record<string, string> = ORIGENS_PERMITIDAS.includes(origemHttp) ? { "Access-Control-Allow-Origin": origemHttp } : {};
   if (!ORIGENS_PERMITIDAS.includes(origemHttp) || ehRobo(req.headers.get("user-agent") || "")) {
     return new NextResponse(null, { status: 204, headers: cors });
   }

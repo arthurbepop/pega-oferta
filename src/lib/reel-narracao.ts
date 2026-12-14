@@ -15,6 +15,7 @@ import crypto from "node:crypto";
 import { chromium } from "playwright-core";
 import { localizarNavegador } from "./navegador-local";
 import type { AudioAac } from "./mp4-simples";
+import { serieDoReel } from "./reel-serie";
 import type { RoteiroRaioX, RoteiroReel, RoteiroShowNota, RoteiroTop3 } from "./reel-roteiro";
 
 type Roteiro = RoteiroReel | RoteiroTop3 | RoteiroRaioX | RoteiroShowNota;
@@ -163,10 +164,20 @@ function janela(r: Roteiro): { inicio: number; max: number } {
   return { inicio, max: Math.max(3, r.segundos - inicio - 0.6) };
 }
 
-export function escolherTexto(r: Roteiro): { texto: string; velocidade: number } | null {
+/** No TikTok o video termina com "doispila.me" sendo digitado: a voz chama para o site, nao para o whats. */
+export function paraRede(texto: string, rede?: string): string {
+  if (rede !== "tiktok") return texto;
+  return texto
+    .replace(/(o )?link de todos tá no grupo do whats/g, "os links tão no doispila.me")
+    .replace(/a resposta e o link tão no grupo do whats/g, "a resposta tá no doispila.me")
+    .replace(/(o )?link tá no grupo do whats/g, "digita aí doispila.me")
+    .replace(/link no grupo do whats/g, "digita aí doispila.me");
+}
+
+export function escolherTexto(r: Roteiro, rede = serieDoReel()?.rede): { texto: string; velocidade: number } | null {
   const { max } = janela(r);
   for (const velocidade of [1.05, 1.15]) {
-    for (const texto of opcoesDeNarracao(r)) if (segundosEstimados(texto, velocidade) <= max * 0.95) return { texto, velocidade };
+    for (const texto of opcoesDeNarracao(r).map((t) => paraRede(t, rede))) if (segundosEstimados(texto, velocidade) <= max * 0.95) return { texto, velocidade };
   }
   return null;
 }
@@ -351,7 +362,7 @@ export async function trilhaNarrada(
       if (m.erro === "longa") {
         // a voz saiu mais lenta que a estimativa: tenta a opcao mais curta, mais rapida
         const curtas = opcoesDeNarracao(r);
-        escolha = { texto: curtas[curtas.length - 1], velocidade: 1.15 };
+        escolha = { texto: paraRede(curtas[curtas.length - 1], serieDoReel()?.rede), velocidade: 1.15 };
         continue;
       }
       if (m.erro || !m.quadros?.length || !m.asc) return { audio: null, voz, motivo: `mixagem: ${m.erro || "sem áudio"}` };
