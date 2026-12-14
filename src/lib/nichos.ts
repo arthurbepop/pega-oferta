@@ -17,6 +17,8 @@ export interface Nicho {
    * Ex.: "placas-video" tem pai "tech"; escolher o subnicho liga as fontes de Tech.
    */
   pai?: string;
+  /** Fork: termos que tiram a oferta do nicho mesmo casando uma palavra (ex.: "sabao" com "perfume" no titulo). */
+  evita?: string[];
 }
 
 const promobit = (slug: string, nome: string): FonteNicho => ({
@@ -144,6 +146,12 @@ export const NICHOS: Nicho[] = [
       "hugo boss", "versace", "lattafa", "armaf", "jean paul gaultier", "giorgio armani", "lancome", "ralph lauren",
       "montblanc", "mont blanc", "invictus", "212 vip", "sauvage", "bleu de chanel", "malbec!", "kaiak!", "egeo!",
       "quasar!", "essencial natura", "al wataniah", "afnan", "maison alhambra",
+    ],
+    evita: [
+      "sabao", "lava roupa", "lava-roupa", "amaciante", "detergente", "lava loucas", "lava louca", "desinfetante",
+      "limpador", "multiuso", "agua sanitaria", "alvejante", "tira manchas", "odorizador", "aromatizador de ambiente",
+      "purificador de ar", "sabonete", "shampoo", "condicionador", "desodorante aerosol", "lencos umedecidos",
+      "racao", "areia para gato",
     ],
     fontes: [],
   },
@@ -278,19 +286,22 @@ function normalizar(texto: string): string {
     .replace(/[^a-z0-9+\-]+/g, " ")} `;
 }
 
+function regexDe(p: string): RegExp {
+  const inteira = p.endsWith("!");
+  const termo = normalizar(inteira ? p.slice(0, -1) : p).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(inteira ? ` ${termo} ` : ` ${termo}`);
+}
+
 const PADROES = NICHOS.map((n) => ({
   id: n.id,
-  testes: n.palavras.map((p) => {
-    const inteira = p.endsWith("!");
-    const termo = normalizar(inteira ? p.slice(0, -1) : p).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(inteira ? ` ${termo} ` : ` ${termo}`);
-  }),
+  testes: n.palavras.map(regexDe),
+  evita: (n.evita || []).map(regexDe),
 }));
 
 /** Descobre os nichos de uma oferta pelo titulo (pode ser mais de um). */
 export function classificarNichos(titulo: string): string[] {
   const t = normalizar(titulo);
-  return PADROES.filter((p) => p.testes.some((re) => re.test(t))).map((p) => p.id);
+  return PADROES.filter((p) => p.testes.some((re) => re.test(t)) && !p.evita.some((re) => re.test(t))).map((p) => p.id);
 }
 
 export function lerListaNichos(valor: string | null | undefined): string[] {
