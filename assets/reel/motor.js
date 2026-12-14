@@ -2540,7 +2540,9 @@
     ctx.imageSmoothingQuality = "high";
     bctx.imageSmoothingQuality = "high";
     const cena = d.roteiro.modelo === "top3" ? criarCenaTop3(d, { img }) : d.roteiro.modelo === "raiox" ? criarCenaRaioX(d, { img }) : d.roteiro.modelo === "shownota" ? criarCenaShowNota(d, { img }) : criarCena(d, { img });
-    const total = Math.round(d.roteiro.segundos * FPS);
+    // TikTok ganha um final mais longo (o endereco parado na tela pra dar tempo de ler)
+    const EXTRA = d.buscaFinal ? 2.5 : 0;
+    const total = Math.round((d.roteiro.segundos + EXTRA) * FPS);
 
     // selo da serie ("raio-x do preço #12") no alto, so no comeco: diz o que e e puxa o proximo episodio
     const seloSerie = (c, t) => {
@@ -2590,8 +2592,7 @@
     // fim do TikTok: o endereco sendo digitado numa barra de busca (la nao tem link clicavel)
     const fimBusca = (c, t) => {
       if (!d.buscaFinal) return;
-      const fim = d.roteiro.segundos;
-      const t0 = fim - 2.6;
+      const t0 = d.roteiro.segundos - 1.6;
       if (t < t0) return;
       const e = E.outCubic(prog(t, t0, t0 + 0.35));
       c.save();
@@ -2622,7 +2623,7 @@
       c.stroke();
       // digitando
       const txt = d.buscaFinal;
-      const n = Math.floor(clamp((t - (t0 + 0.45)) / 0.9) * txt.length);
+      const n = Math.floor(clamp((t - (t0 + 0.5)) / 1.4) * txt.length);
       const parte = txt.slice(0, n);
       c.textAlign = "left";
       c.font = "700 58px Mono";
@@ -2633,7 +2634,7 @@
       const digitou = n >= txt.length;
       if (!digitou || Math.floor((t - t0) * 2.5) % 2 === 0) c.fillRect(tx + wt + 6, y + 34, 5, h - 68);
       // botao de buscar
-      const ok = E.outCubic(prog(t, t0 + 1.5, t0 + 1.75));
+      const ok = E.outCubic(prog(t, t0 + 2.1, t0 + 2.35));
       c.fillStyle = C.amarelo;
       c.beginPath();
       c.arc(x + w - 64, y + h / 2, 46 * (0.85 + 0.15 * ok), 0, Math.PI * 2);
@@ -2651,7 +2652,8 @@
 
     // desfoque de movimento por acumulacao de sub-quadros onde ha pressa
     const quadro = (f) => {
-      const t0 = f / FPS;
+      const tr = f / FPS;
+      const t0 = Math.min(tr, d.roteiro.segundos - 1 / FPS);
       const n = cena.amostras(t0);
       if (n <= 1) {
         cena.desenhar(ctx, t0);
@@ -2663,8 +2665,8 @@
         }
         ctx.globalAlpha = 1;
       }
-      seloSerie(ctx, t0);
-      fimBusca(ctx, t0);
+      seloSerie(ctx, tr);
+      fimBusca(ctx, tr);
     };
 
     if (d.soQuadros) {

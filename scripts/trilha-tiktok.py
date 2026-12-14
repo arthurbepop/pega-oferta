@@ -1,4 +1,4 @@
-"""Versao TikTok das trilhas: digitacao de teclado de notebook nos 2,6 s finais
+"""Versao TikTok das trilhas: digitacao de teclado de notebook nos ~4 s finais
 (o "doispila.me" sendo digitado na barra de busca). Teclas geradas no Earshot."""
 import subprocess, sys, os
 import numpy as np
@@ -29,20 +29,25 @@ for nome, dur in TRILHAS.items():
     if not os.path.exists(entrada):
         continue
     a = decodificar(entrada)
-    total = max(len(a), int(dur * SR) + SR // 10)
+    EXTRA = 2.5
+    total = int((dur + EXTRA) * SR) + SR // 10
+    a = a[:total]
     if len(a) < total:
         a = np.vstack([a, np.zeros((total - len(a), 2), np.float32)])
-    t0 = dur - 2.6
+    t0 = dur - 1.6
     # musica abaixa um pouco para a digitacao aparecer
     i0 = int((t0 + 0.3) * SR)
     rampa = np.ones(len(a), np.float32)
     rampa[i0:] = 0.55
     rampa[i0 - 4800:i0] = np.linspace(1, 0.55, 4800)
     a *= rampa[:, None]
+    # musica some no fim do trecho extra
+    fim = int((dur + EXTRA - 0.6) * SR)
+    a[fim:] *= np.linspace(1, 0, len(a) - fim)[:, None]
     # uma tecla por letra (mesmo tempo do motor: 0.45 s + 0.9 s para o texto todo)
     n = len(TEXTO)
     for k in range(n):
-        t = t0 + 0.45 + (k / n) * 0.9 + rng.uniform(-0.012, 0.012)
+        t = t0 + 0.5 + (k / n) * 1.4 + rng.uniform(-0.012, 0.012)
         s = teclas[rng.integers(len(teclas))] * rng.uniform(0.75, 1.0) * 0.5
         pan = rng.uniform(-0.25, 0.25)
         i = int(t * SR)
@@ -50,7 +55,7 @@ for nome, dur in TRILHAS.items():
         a[i:j, 0] += s[: j - i] * (1 - pan)
         a[i:j, 1] += s[: j - i] * (1 + pan)
     # enter no botao de buscar
-    i = int((t0 + 1.5) * SR)
+    i = int((t0 + 2.1) * SR)
     j = min(len(a), i + len(enter))
     a[i:j] += (enter[: j - i] * 0.6)[:, None]
     a = np.clip(a, -0.98, 0.98).astype(np.float32)
