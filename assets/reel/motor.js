@@ -2587,6 +2587,68 @@
       c.restore();
     };
 
+    // fim do TikTok: o endereco sendo digitado numa barra de busca (la nao tem link clicavel)
+    const fimBusca = (c, t) => {
+      if (!d.buscaFinal) return;
+      const fim = d.roteiro.segundos;
+      const t0 = fim - 2.6;
+      if (t < t0) return;
+      const e = E.outCubic(prog(t, t0, t0 + 0.35));
+      c.save();
+      c.fillStyle = `rgba(10,10,14,${0.95 * e})`;
+      c.fillRect(0, 0, W, H);
+      const w = 880, h = 128, x = (W - w) / 2;
+      const y = 860 + (1 - e) * 60;
+      c.globalAlpha = e;
+      c.font = "600 44px Display";
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.fillStyle = "#fff";
+      c.fillText("entra no grupo de graça:", W / 2, y - 90);
+      c.shadowColor = "rgba(0,0,0,0.4)";
+      c.shadowBlur = 30;
+      c.fillStyle = "#fff";
+      c.beginPath();
+      c.roundRect(x, y, w, h, h / 2);
+      c.fill();
+      c.shadowBlur = 0;
+      // lupa
+      c.strokeStyle = "#8a8a8a";
+      c.lineWidth = 7;
+      c.beginPath();
+      c.arc(x + 74, y + h / 2 - 6, 20, 0, Math.PI * 2);
+      c.moveTo(x + 88, y + h / 2 + 8);
+      c.lineTo(x + 104, y + h / 2 + 24);
+      c.stroke();
+      // digitando
+      const txt = d.buscaFinal;
+      const n = Math.floor(clamp((t - (t0 + 0.45)) / 0.9) * txt.length);
+      const parte = txt.slice(0, n);
+      c.textAlign = "left";
+      c.font = "700 58px Mono";
+      c.fillStyle = "#111";
+      const tx = x + 138;
+      c.fillText(parte, tx, y + h / 2 + 3);
+      const wt = c.measureText(parte).width;
+      const digitou = n >= txt.length;
+      if (!digitou || Math.floor((t - t0) * 2.5) % 2 === 0) c.fillRect(tx + wt + 6, y + 34, 5, h - 68);
+      // botao de buscar
+      const ok = E.outCubic(prog(t, t0 + 1.5, t0 + 1.75));
+      c.fillStyle = C.amarelo;
+      c.beginPath();
+      c.arc(x + w - 64, y + h / 2, 46 * (0.85 + 0.15 * ok), 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = "#111";
+      c.font = "800 50px Mono";
+      c.textAlign = "center";
+      c.fillText("→", x + w - 64, y + h / 2 + 3);
+      c.globalAlpha = e * ok;
+      c.font = "500 38px Display";
+      c.fillStyle = "rgba(255,255,255,0.9)";
+      c.fillText("digita no navegador ↑", W / 2, y + h + 80);
+      c.restore();
+    };
+
     // desfoque de movimento por acumulacao de sub-quadros onde ha pressa
     const quadro = (f) => {
       const t0 = f / FPS;
@@ -2602,6 +2664,7 @@
         ctx.globalAlpha = 1;
       }
       seloSerie(ctx, t0);
+      fimBusca(ctx, t0);
     };
 
     if (d.soQuadros) {

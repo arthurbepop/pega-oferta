@@ -177,7 +177,7 @@ async function rodarMotor(dados: Record<string, unknown>, executavel?: string): 
     await pagina.goto("http://localhost/reel");
     await pagina.addScriptTag({ content: fs.readFileSync(arquivo("assets", "reel", "motor.js"), "utf8") });
     // selo da serie ("raio-x do preço #12"): o agendador define antes de gerar
-    const comSelo = { ...dados, selo: serieDoReel()?.selo || "" };
+    const comSelo = { ...dados, selo: serieDoReel()?.selo || "", buscaFinal: serieDoReel()?.rede === "tiktok" ? "doispila.me" : "" };
     return (await pagina.evaluate((d) => (window as unknown as { renderReel: (x: unknown) => Promise<unknown> }).renderReel(d), comSelo)) as Resultado;
   } finally {
     await navegador.close().catch(() => {});

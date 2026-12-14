@@ -124,6 +124,8 @@ export interface SerieDoReel {
   /** "raio-x do preço #12": vai no selo do video. */
   selo: string;
   pergunta: string;
+  /** Rede do video: no TikTok o fim mostra o endereco sendo digitado numa barra de busca. */
+  rede?: "instagram" | "tiktok";
 }
 
 export function montarSerie(modelo: ModeloReel, numero: number, tituloPrincipal: string): SerieDoReel {

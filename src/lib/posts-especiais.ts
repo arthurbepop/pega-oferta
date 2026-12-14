@@ -581,7 +581,7 @@ export async function tickPostsEspeciais(): Promise<string[]> {
           }
           let usadas = modelo === "top3" || modelo === "shownota" ? ofertas : modelo === "raiox" && raiox ? [raiox.oferta] : ofertas.slice(0, 1);
           let usado: ModeloReel = modelo === "raiox" && !raiox ? "adivinha" : modelo;
-          definirSerieDoReel(serie(usado, usadas[0]?.titulo || ""));
+          definirSerieDoReel({ ...serie(usado, usadas[0]?.titulo || ""), rede: a.rede });
           let r =
             modelo === "top3"
               ? await publicarReelTop3(a.canal, usadas, diaDoAno, undefined, a.rede)
@@ -595,7 +595,7 @@ export async function tickPostsEspeciais(): Promise<string[]> {
             notas.push(`reels ${a.nome} (${modelo}): ${r.detalhe}; tentando o adivinha`);
             usadas = ofertas.slice(0, 1);
             usado = "adivinha";
-            definirSerieDoReel(serie(usado, usadas[0]?.titulo || ""));
+            definirSerieDoReel({ ...serie(usado, usadas[0]?.titulo || ""), rede: a.rede });
             r = await publicarReel(a.canal, usadas[0], diaDoAno, undefined, a.rede);
           }
           if (r.ok) {
