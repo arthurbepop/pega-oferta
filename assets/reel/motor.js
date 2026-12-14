@@ -2605,7 +2605,7 @@
       c.textAlign = "center";
       c.textBaseline = "middle";
       c.fillStyle = "#fff";
-      c.fillText("entra no grupo de graça:", W / 2, y - 90);
+      c.fillText("entra no grupo, de graça:", W / 2, y - 90);
       c.shadowColor = "rgba(0,0,0,0.4)";
       c.shadowBlur = 30;
       c.fillStyle = "#fff";
@@ -2646,7 +2646,7 @@
       c.globalAlpha = e * ok;
       c.font = "500 38px Display";
       c.fillStyle = "rgba(255,255,255,0.9)";
-      c.fillText("digita no navegador ↑", W / 2, y + h + 80);
+      c.fillText("digita aí no navegador, a gente espera", W / 2, y + h + 80);
       c.restore();
     };
 
