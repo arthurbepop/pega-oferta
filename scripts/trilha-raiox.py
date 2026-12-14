@@ -12,15 +12,21 @@ from pathlib import Path
 import numpy as np
 
 SR = 48000
-# o gancho (0-2s) corre no ritmo; o resto anda 1,5x mais devagar para dar tempo de ler
-ESTICA = 1.5
+# gancho rapido; o meio (raio-x, prova, virada) 2,2x mais lento para ler; veredito e chamada 1,5x
+TRECHOS = [(0, 1.0), (2, 2.2), (9, 1.5)]  # (segundo no ritmo original, quanto mais lento); igual ao motor
 
 
 def T(seg):
-    return seg if seg <= 2 else 2 + (seg - 2) * ESTICA
+    out = 0.0
+    for i, (a, f) in enumerate(TRECHOS):
+        b = TRECHOS[i + 1][0] if i + 1 < len(TRECHOS) else 1e9
+        if seg <= a:
+            break
+        out += (min(seg, b) - a) * f
+    return out
 
 
-DUR = T(16.0)
+DUR = T(15.0)
 BEAT = 0.5
 N = int(SR * DUR)
 rng = np.random.default_rng(7)
@@ -250,10 +256,10 @@ for k in range(int((T(12) - T(8.5)) / BEAT)):
 por(pad([60, 64, 67, 72], T(12) - T(8.5), 0.05), T(8.5))
 
 # 12-15s: chamada (groove leve) e o riser de volta ao comeco
-compasso_groove(T(12), T(15), cheio=False, leve=True)
+compasso_groove(T(12), T(14.5), cheio=False, leve=True)
 linha_baixo(T(12), T(15), [36, 41])
 por(pad([60, 64, 67], T(15) - T(12), 0.04), T(12))
-por(riser(T(16) - T(15)), T(15), 0.8)
+por(riser(T(15) - T(14.3)), T(14.3), 0.8)
 
 # ---------- design de som (banco do earshot), nos mesmos instantes do motor ----------
 # Cada efeito e renderizado pelo earshot (MIT, sem rede) e posicionado pelo PICO que o ouvido escuta,

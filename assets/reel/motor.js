@@ -1509,7 +1509,7 @@
       ctx.textAlign = "left";
       ctx.fillStyle = claro ? C.tinta : C.branco;
       const seg = Math.floor(segDe(u));
-      ctx.fillText(`0:${String(seg).padStart(2, "0")} / 0:23`, x0, y + 46);
+      ctx.fillText(`0:${String(seg).padStart(2, "0")} / 0:26`, x0, y + 46);
       ctx.textAlign = "right";
       ctx.fillStyle = claro ? C.tinta : C.amarelo;
       ctx.fillText(atual[1], x1, y + 46);
@@ -1913,10 +1913,34 @@
       etiqueta(ctx, u, 26.4, 30, R.cta.envio, 1440, { claro: true, destaque: "raio-x", tam: 40 });
     }
 
-    // o gancho (0-2s) corre no ritmo; o resto anda 1,5x mais devagar para dar tempo de ler
-    const ESTICA = 1.5;
-    const uDe = (t) => (t <= 2 ? t / BEAT : 4 + (t - 2) / (BEAT * ESTICA));
-    const segDe = (u) => (u <= 4 ? u * BEAT : 2 + (u - 4) * BEAT * ESTICA);
+    // ritmo por trecho: gancho rapido, o meio (raio-x, prova, virada) bem mais lento para ler as etiquetas,
+    // veredito e chamada no meio-termo. [batida inicial, quanto mais lento]
+    const TRECHOS = [
+      [0, 1],
+      [4, 2.2],
+      [18, 1.5],
+    ];
+    const segDe = (u) => {
+      let s = 0;
+      for (let i = 0; i < TRECHOS.length; i++) {
+        const [a, f] = TRECHOS[i];
+        const b = i + 1 < TRECHOS.length ? TRECHOS[i + 1][0] : Infinity;
+        if (u <= a) break;
+        s += (Math.min(u, b) - a) * BEAT * f;
+      }
+      return s;
+    };
+    const uDe = (t) => {
+      let s = 0;
+      for (let i = 0; i < TRECHOS.length; i++) {
+        const [a, f] = TRECHOS[i];
+        const b = i + 1 < TRECHOS.length ? TRECHOS[i + 1][0] : Infinity;
+        const dur = (b - a) * BEAT * f;
+        if (t <= s + dur) return a + (t - s) / (BEAT * f);
+        s += dur;
+      }
+      return 0;
+    };
     function amostras(t) {
       const u = uDe(t);
       const rapido = [
