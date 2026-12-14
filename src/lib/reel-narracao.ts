@@ -148,12 +148,12 @@ export function opcoesDeNarracao(r: Roteiro): string[] {
   }
   const a = r as RoteiroReel;
   const nome = nomeFalado(a.titulo);
-  const fim = a.prova.tipo === "cupom" ? "[playful] usa o cupom da tela e corre." : "[playful] corre, que esse preço não dura.";
+  const fim = a.prova.tipo === "cupom" ? "[excited] usa o cupom da tela e corre!" : "[excited] corre, que esse preço não dura!";
   const abre = a.prova.tipo === "cupom" ? "[curious] adivinha o que tem cupom hoje?" : a.pct > 0 ? `[curious] adivinha o que caiu ${porExtenso(a.pct)} por cento hoje?` : "[curious] adivinha o achado de hoje?";
   const opcoes: string[] = [];
-  if (a.precoAntigo) opcoes.push(`${abre} ${nome}. de ${valorFalado(a.precoAntigo)}, por ${valorFalado(a.preco)}. ${fim} [friendly] o link tá no grupo do whats.`);
-  opcoes.push(`${abre} ${nome}, por ${valorFalado(a.preco)}. ${fim} [friendly] link no grupo do whats.`);
-  opcoes.push(`${abre} ${nome}, por ${valorFalado(a.preco)}. [friendly] link no grupo do whats.`);
+  if (a.precoAntigo) opcoes.push(`${abre} [excited] ${nome}! de ${valorFalado(a.precoAntigo)}, por ${valorFalado(a.preco)}. ${fim} [friendly] o link tá no grupo do whats.`);
+  opcoes.push(`${abre} [excited] ${nome}, por ${valorFalado(a.preco)}! ${fim} [friendly] link no grupo do whats.`);
+  opcoes.push(`${abre} [excited] ${nome}, por ${valorFalado(a.preco)}! [friendly] link no grupo do whats.`);
   return opcoes;
 }
 
@@ -179,12 +179,15 @@ function pastaCache(): string {
   return dir;
 }
 
+/** Mais animada: estabilidade baixa e estilo alto (a 0.4/0.25 a entonacao ficou contida). */
+const AJUSTES_VOZ = { stability: 0.3, similarity_boost: 0.75, style: 0.45, use_speaker_boost: true };
+
 async function falar(texto: string, voz: NomeVoz, velocidade: number): Promise<Buffer> {
   const chave = (process.env.ELEVENLABS_API_KEY || "").trim();
   if (!chave) throw new Error("sem ELEVENLABS_API_KEY");
   const modelo = (process.env.ELEVENLABS_MODEL_ID || "eleven_v4").trim();
   const id = idDaVoz(voz);
-  const hash = crypto.createHash("sha1").update([modelo, id, velocidade, texto].join("|")).digest("hex").slice(0, 16);
+  const hash = crypto.createHash("sha1").update([modelo, id, velocidade, JSON.stringify(AJUSTES_VOZ), texto].join("|")).digest("hex").slice(0, 16);
   const cache = path.join(pastaCache(), `${voz}-${hash}.mp3`);
   if (fs.existsSync(cache)) return fs.readFileSync(cache);
   const resp = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${id}?output_format=mp3_44100_128`, {
@@ -194,7 +197,7 @@ async function falar(texto: string, voz: NomeVoz, velocidade: number): Promise<B
       text: texto,
       model_id: modelo,
       language_code: "pt",
-      voice_settings: { stability: 0.4, similarity_boost: 0.75, style: 0.25, use_speaker_boost: true, speed: velocidade },
+      voice_settings: { ...AJUSTES_VOZ, speed: velocidade },
     }),
     signal: AbortSignal.timeout(60_000),
   });
@@ -238,9 +241,23 @@ async function mixar(trilhaAdts: Buffer, vozMp3: Buffer, inicio: number, maxVoz:
         const sM = ctx.createBufferSource();
         sM.buffer = musica;
         sM.connect(gM);
-        // voz: um pouco de presenca, sem estourar
+        // voz: nivela o volume (a Celina sai ~2 dB mais baixa que o Paulo, e as duas
+        // bem abaixo da trilha): leva o RMS das partes faladas a -16 dBFS; o limitador segura os picos
+        let soma = 0;
+        let n = 0;
+        for (let c = 0; c < voz.numberOfChannels; c++) {
+          const dados = voz.getChannelData(c);
+          for (let i = 0; i < dados.length; i++) {
+            const x = dados[i];
+            if (Math.abs(x) > 0.02) {
+              soma += x * x;
+              n++;
+            }
+          }
+        }
+        const rmsDb = n ? 10 * Math.log10(soma / n) : -20;
         const gV = ctx.createGain();
-        gV.gain.value = 1.15;
+        gV.gain.value = Math.min(8, Math.max(0.5, Math.pow(10, (-16 - rmsDb) / 20)));
         const sV = ctx.createBufferSource();
         sV.buffer = voz;
         sV.connect(gV);
