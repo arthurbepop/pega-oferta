@@ -219,33 +219,92 @@ def linha_baixo(t0, t1, raizes):
         j += 1
 
 
-# ---------- musica: loop real CC0 (Openverse / freesound, josefpres, 120 BPM) ----------
-# Toca no tempo real (120 BPM) por baixo de tudo; some na finta (so relogio e drone) e volta no carimbo.
-_mp3 = Path(__file__).resolve().parent.parent / "assets" / "reel" / "musica" / "josefpres-bass-loops-002-120bpm.mp3"
-_pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", str(_mp3), "-f", "f32le", "-ac", "2", "-ar", str(SR), "-"], capture_output=True, check=True).stdout
-loop = np.frombuffer(_pcm, dtype="<f4").astype(float).reshape(-1, 2)[: int(16.0 * SR)]
-cama2 = np.tile(loop, (int(np.ceil(N / len(loop))) + 1, 1))[:N]
-# abre a cama no estereo (o loop vem quase mono): lado = diferenca atrasada 12 ms (Haas)
-_d = int(0.012 * SR)
-_mid = cama2.mean(axis=1)
-_lado = np.zeros(N)
-_lado[_d:] = _mid[:-_d] * 0.35
-cama = _mid
-ganho = np.ones(N) * 0.55
-f1, f2 = int(T(7) * SR), int(T(8.5) * SR)
-ganho[f1:f2] = 0.0
-ganho[f1 - int(0.15 * SR) : f1] = np.linspace(0.55, 0.0, int(0.15 * SR))
-ganho[f2:] = 0.62  # o drop volta um pouco mais forte
-cama = cama * ganho
-L += cama + _lado * ganho
-Rr += cama - _lado * ganho
+# ---------- musica ----------
+# MUSICA=sintetica (feita em codigo, segue a estrutura do video) ou o nome de um arquivo em assets/reel/musica
+import os
 
-# a finta: relogio e drone no silencio
-for k in range(int((T(8.5) - T(7)) / 0.25)):
-    por(relogio(), T(7) + 0.05 + k * 0.25)
-t = t_(T(8.5) - T(7))
-por(np.sin(2 * np.pi * hz(33) * t) * np.minimum(1, t / 0.2) * 0.18, T(7))
-por(riser(T(15) - T(14.3)), T(14.3), 0.6)
+MUSICA = os.environ.get("MUSICA", "sintetica")
+if MUSICA == "sintetica":
+    # 0-2s: gancho esparso (pulso grave + chimbal), tensao
+    for k in range(4):
+        por(baixo(33, 0.4), k * BEAT, 0.9)
+        por(hat(), k * BEAT + 0.25, 0.7)
+    por(pad([57, 60, 64], 2.0, 0.05), 0)
+
+    # 2-4s: scanner (bumbo abafado + arpejo)
+    b = 2.0
+    while b < T(4) - 1e-6:
+        por(lowpass(kick(0.8), 300), b)
+        b += BEAT
+    arp = [57, 60, 64, 69, 64, 60, 57, 60]
+    for k in range(int((T(4) - 2) / 0.125)):
+        por(pluck(arp[k % 8] + 12, 0.2, 2200), 2 + k * 0.125, 0.8, pan=0.2 if k % 2 else -0.2)
+    por(pad([45, 52, 57], T(4) - 2, 0.05), 2)
+
+    # 4-7s: prova (groove cheio)
+    compasso_groove(T(4), T(7))
+    linha_baixo(T(4), T(7), [33, 33, 29, 31])
+    por(pad([57, 60, 64], T(7) - T(4), 0.045), T(4))
+
+    # 7-8,5s: a finta. Musica some: so relogio e drone
+    for k in range(int((T(8.5) - T(7)) / 0.25)):
+        por(relogio(), T(7) + 0.05 + k * 0.25)
+    t = t_(T(8.5) - T(7))
+    por(np.sin(2 * np.pi * hz(33) * t) * np.minimum(1, t / 0.2) * 0.18, T(7))
+
+    # 8,5-12s: veredito (drop maior, brilhante)
+    compasso_groove(T(8.5), T(12))
+    linha_baixo(T(8.5), T(12), [36, 36, 41, 43])
+    for k in range(int((T(12) - T(8.5)) / BEAT)):
+        acorde = [[60, 64, 67], [60, 64, 67], [65, 69, 72], [67, 71, 74]][(k // 2) % 4]
+        for n in acorde:
+            por(pluck(n + 12, 0.3, 4000), T(8.5) + k * BEAT + 0.25, 0.7)
+    por(pad([60, 64, 67, 72], T(12) - T(8.5), 0.05), T(8.5))
+
+    # 12-15s: chamada (groove leve) e o riser de volta ao comeco
+    compasso_groove(T(12), T(14.5), cheio=False, leve=True)
+    linha_baixo(T(12), T(15), [36, 41])
+    por(pad([60, 64, 67], T(15) - T(12), 0.04), T(12))
+    por(riser(T(15) - T(14.3)), T(14.3), 0.8)
+
+    # abre a musica no estereo (Haas 12 ms), como pediu a critica do earshot
+    _m = (L + Rr) / 2
+    _d = int(0.012 * SR)
+    _lado = np.zeros(N)
+    _lado[_d:] = _m[:-_d] * 0.35
+    L[:] = _m + _lado
+    Rr[:] = _m - _lado
+else:
+    # ---------- musica: loop real CC0 (Openverse / freesound, josefpres, 120 BPM) ----------
+    # Toca no tempo real (120 BPM) por baixo de tudo; some na finta (so relogio e drone) e volta no carimbo.
+    _mp3 = Path(__file__).resolve().parent.parent / "assets" / "reel" / "musica" / MUSICA
+    _pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", str(_mp3), "-f", "f32le", "-ac", "2", "-ar", str(SR), "-"], capture_output=True, check=True).stdout
+    loop = np.frombuffer(_pcm, dtype="<f4").astype(float).reshape(-1, 2)
+    if len(loop) < N:  # loop curto (16s, 8 compassos): repete inteiro
+        loop = loop[: int(16.0 * SR)]
+    cama2 = np.tile(loop, (int(np.ceil(N / len(loop))) + 1, 1))[:N]
+    # abre a cama no estereo (o loop vem quase mono): lado = diferenca atrasada 12 ms (Haas)
+    _d = int(0.012 * SR)
+    _mid = cama2.mean(axis=1)
+    _lado = np.zeros(N)
+    _lado[_d:] = _mid[:-_d] * 0.35
+    cama = _mid
+    ganho = np.ones(N) * 0.55
+    f1, f2 = int(T(7) * SR), int(T(8.5) * SR)
+    ganho[f1:f2] = 0.0
+    ganho[f1 - int(0.15 * SR) : f1] = np.linspace(0.55, 0.0, int(0.15 * SR))
+    ganho[f2:] = 0.62  # o drop volta um pouco mais forte
+    cama = cama * ganho
+    L += cama + _lado * ganho
+    Rr += cama - _lado * ganho
+
+    # a finta: relogio e drone no silencio
+    for k in range(int((T(8.5) - T(7)) / 0.25)):
+        por(relogio(), T(7) + 0.05 + k * 0.25)
+    t = t_(T(8.5) - T(7))
+    por(np.sin(2 * np.pi * hz(33) * t) * np.minimum(1, t / 0.2) * 0.18, T(7))
+    por(riser(T(15) - T(14.3)), T(14.3), 0.6)
+
 
 # ---------- design de som (banco do earshot), nos mesmos instantes do motor ----------
 # Cada efeito e renderizado pelo earshot (MIT, sem rede) e posicionado pelo PICO que o ouvido escuta,
@@ -340,7 +399,7 @@ saida = Path(__file__).resolve().parent.parent / "assets" / "reel" / "trilha-rai
 proc = subprocess.run(
     [
         "ffmpeg", "-v", "error", "-y", "-f", "s16le", "-ar", str(SR), "-ac", "2", "-i", "-",
-        "-af", "loudnorm=I=-14:TP=-1.5:LRA=9",
+        "-af", os.environ.get("EQ", "") + "loudnorm=I=-14:TP=-1.5:LRA=9",
         "-ar", str(SR), "-c:a", "aac", "-b:a", "192k", "-f", "adts", str(saida),
     ],
     input=pcm,
