@@ -76,6 +76,9 @@ async function fotoDoProduto(url: string, pronta?: Buffer): Promise<string> {
   }
 }
 
+/** Fonte pincelada dos numeros grandes (preco, desconto, podio). Vazio = JetBrains Mono. */
+const FONTE_NUMEROS = process.env.REEL_FONTE_NUMEROS ?? "fraunces-soft-latin-800-normal.woff";
+
 function fontes() {
   const f = (nome: string, arq: string, peso: string, estilo = "normal") => {
     const b = lerSeExiste(arquivo("assets", "fontes", arq));
@@ -86,6 +89,7 @@ function fontes() {
     f("Display", "inter-tight-latin-500-normal.woff", "500"),
     f("Mono", "jetbrains-mono-latin-800-normal.woff", "800"),
     f("Mono", "jetbrains-mono-latin-500-normal.woff", "500"),
+    FONTE_NUMEROS ? f("Numeros", FONTE_NUMEROS, "100 900") : null,
   ].filter(Boolean);
 }
 

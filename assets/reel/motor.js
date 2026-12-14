@@ -17,6 +17,10 @@
   const H = 1920;
   const FPS = 30;
   const BEAT = 0.5;
+  /** Familia dos numeros grandes (preco, desconto, podio): "Numeros" quando a fonte pincelada vem, senao Mono. */
+  let NUM = "Mono";
+  /** "chapado" (cor solida, padrao) ou "figurinha" (miolo branco, contorno e sombra). */
+  let ESTILO_NUM = "chapado";
   const C = {
     papel: "#f8f6f0",
     branco: "#ffffff",
@@ -128,10 +132,31 @@
   function fonte(ctx, peso, tam, familia) {
     ctx.font = `${peso} ${tam}px ${familia}`;
     try {
-      ctx.letterSpacing = familia === "Display" ? `${(-0.025 * tam).toFixed(1)}px` : `${(-0.03 * tam).toFixed(1)}px`;
+      ctx.letterSpacing = familia === "Display" ? `${(-0.025 * tam).toFixed(1)}px` : familia === "Numeros" ? `${((ESTILO_NUM === "figurinha" ? 0.05 : 0) * tam).toFixed(1)}px` : `${(-0.03 * tam).toFixed(1)}px`;
     } catch {
       /* navegador sem letterSpacing: segue sem */
     }
+  }
+  /** Numero grande: na fonte pincelada vira figurinha (sombra deslocada, contorno tinta, miolo branco). */
+  function numero(ctx, txt, x, y, tam, cor) {
+    if (NUM !== "Numeros" || ESTILO_NUM !== "figurinha") {
+      ctx.fillStyle = cor;
+      ctx.fillText(txt, x, y);
+      return;
+    }
+    const sombra = Math.max(3, tam * 0.06);
+    ctx.save();
+    ctx.lineJoin = "round";
+    ctx.miterLimit = 2;
+    ctx.lineWidth = tam * 0.13;
+    ctx.strokeStyle = C.tinta;
+    ctx.fillStyle = C.tinta;
+    ctx.strokeText(txt, x + sombra, y + sombra);
+    ctx.fillText(txt, x + sombra, y + sombra);
+    ctx.strokeText(txt, x, y);
+    ctx.fillStyle = C.branco;
+    ctx.fillText(txt, x, y);
+    ctx.restore();
   }
   function quebrarLinhas(ctx, texto, largura, maxLinhas) {
     const palavras = texto.split(/\s+/).filter(Boolean);
@@ -410,15 +435,14 @@
     function pilulaDesconto(ctx, cx, cy, sx, sy, rot, kBrilho = -1) {
       if (!R.pct) return;
       em(ctx, cx, cy, sx, sy, rot, 1, () => {
-        fonte(ctx, 800, 100, "Mono");
+        fonte(ctx, 800, 100, NUM);
         const txt = `-${R.pct}%`;
         const w = ctx.measureText(txt).width + 80;
         const h = 150;
         caixa(ctx, -w / 2, -h / 2, w, h, 75, C.laranja, 11, 6);
-        ctx.fillStyle = C.branco;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(txt, 0, 6);
+        numero(ctx, txt, 0, 6, 100, C.branco);
         if (kBrilho > 0 && kBrilho < 1) {
           ctx.save();
           rr(ctx, -w / 2 + 3, -h / 2 + 3, w - 6, h - 6, 72);
@@ -529,29 +553,28 @@
     /** Preco grande: "R$" pequeno no alto, inteiro enorme, centavos sobrescritos. */
     function blocoPreco(ctx, valor, comCaixa, aperto = 0) {
       const p = typeof valor === "number" ? partesPreco(valor) : valor;
-      fonte(ctx, 800, 66, "Mono");
+      fonte(ctx, 800, 66, NUM);
       const wRs = ctx.measureText("R$").width;
-      fonte(ctx, 800, 168, "Mono");
+      fonte(ctx, 800, 168, NUM);
       const wInt = ctx.measureText(p.inteiro).width;
-      fonte(ctx, 800, 72, "Mono");
+      fonte(ctx, 800, 72, NUM);
       const wCent = p.centavos ? ctx.measureText(`,${p.centavos}`).width : 0;
-      const gap = 18;
+      const gap = NUM === "Numeros" && ESTILO_NUM === "figurinha" ? 30 : 18;
       const total = wRs + gap + wInt + (p.centavos ? gap / 2 + wCent : 0);
       if (aperto) ctx.translate(0, 10 * aperto);
       if (comCaixa) caixa(ctx, -total / 2 - 46, -112, total + 92, 214, 28, C.amarelo, 14 - 10 * aperto, 6);
       let x = -total / 2;
-      ctx.fillStyle = C.tinta;
       ctx.textBaseline = "alphabetic";
       ctx.textAlign = "left";
-      fonte(ctx, 800, 66, "Mono");
-      ctx.fillText("R$", x, -14);
+      fonte(ctx, 800, 66, NUM);
+      numero(ctx, "R$", x, -14, 66, C.tinta);
       x += wRs + gap;
-      fonte(ctx, 800, 168, "Mono");
-      ctx.fillText(p.inteiro, x, 62);
+      fonte(ctx, 800, 168, NUM);
+      numero(ctx, p.inteiro, x, 62, 168, C.tinta);
       x += wInt + gap / 2;
       if (p.centavos) {
-        fonte(ctx, 800, 72, "Mono");
-        ctx.fillText(`,${p.centavos}`, x, -6);
+        fonte(ctx, 800, 72, NUM);
+        numero(ctx, `,${p.centavos}`, x, -6, 72, C.tinta);
       }
     }
 
@@ -1089,11 +1112,10 @@
         const h = b.h * kb;
         if (h < 2) return;
         caixa(ctx, b.x, base - h, b.w, h, 18, b.pos === 0 ? C.amarelo : b.pos === 1 ? C.branco : C.laranja, 10, 6);
-        fonte(ctx, 800, 110, "Mono");
-        ctx.fillStyle = b.pos === 2 ? C.branco : C.tinta;
+        fonte(ctx, 800, 110, NUM);
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(String(b.pos + 1), b.x + b.w / 2, base - h + 90);
+        numero(ctx, String(b.pos + 1), b.x + b.w / 2, base - h + 90, 110, b.pos === 2 ? C.branco : C.tinta);
         // cartinha com "?" pulando em cima de cada bloco
         const pulo = Math.abs(Math.sin((u + j * 0.33) * Math.PI)) * -22;
         em(ctx, b.x + b.w / 2, base - h - 110 + pulo, kb, kb, (j - 1) * 0.06, 1, () => {
@@ -1369,6 +1391,8 @@
   }
 
   window.renderReel = async function renderReel(d) {
+    NUM = d.fontes.some((f) => f.nome === "Numeros") ? "Numeros" : "Mono";
+    ESTILO_NUM = d.estiloNumeros === "figurinha" ? "figurinha" : "chapado";
     for (const f of d.fontes) {
       const face = new FontFace(f.nome, `url(${f.url})`, { weight: f.peso, style: f.estilo || "normal" });
       await face.load();
