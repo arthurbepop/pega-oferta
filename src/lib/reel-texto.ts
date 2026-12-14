@@ -93,3 +93,27 @@ export function legendaTop3(ofertas: OfertaReel[], semente: number): string {
   ];
   return linhas.join("\n").replace(/[—–]/g, ",").slice(0, 2200);
 }
+
+/** Legenda do Reels "raio-x do preco": a busca primeiro, depois a prova em poucas linhas. */
+export function legendaRaioX(o: OfertaReel, prova: { referencia: number; inflado: boolean }, semente: number): string {
+  const antigo = o.preco_antigo && o.preco_antigo > o.preco ? o.preco_antigo : null;
+  const loja = LOJAS[o.loja] || o.loja;
+  const produto = tituloCurto(o.titulo);
+  const real = Math.max(0, Math.round((1 - o.preco / prova.referencia) * 100));
+  const linhas = [
+    `${produto} em promoção${loja ? ` na ${loja}` : ""}: o desconto é de verdade?`,
+    "",
+    "passamos no raio-x do preço 🔎",
+    antigo && prova.inflado
+      ? `a loja diz que era ${reais(antigo)}, mas nos últimos 30 dias ele custou em torno de ${reais(prova.referencia)}.`
+      : `o preço normal dele nos últimos 30 dias foi ${reais(prova.referencia)}.`,
+    `hoje: ${reais(o.preco)}, o menor preço do mês${real > 0 ? ` (${real}% abaixo do normal)` : ""}.`,
+    "",
+    FECHOS[Math.abs(semente) % FECHOS.length],
+    "o link tá no grupo do whats do dois pila, que você acha no link da bio 📲",
+    "segue pra ver o raio-x de amanhã 👀",
+    "",
+    ["#achadinhos", "#promoção", "#ofertasdodia", "#precobaixo", hashtagDaLoja(o.loja)].filter(Boolean).slice(0, 5).join(" "),
+  ];
+  return linhas.join("\n").replace(/[—–]/g, ",").slice(0, 2200);
+}

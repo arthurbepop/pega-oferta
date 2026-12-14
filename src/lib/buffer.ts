@@ -5,8 +5,9 @@
  */
 import { getDb, type Oferta } from "./db";
 import { gerarArteStory } from "./arte-story";
-import { gerarReel, gerarReelTop3, type VideoReel } from "./reel-video";
-import { legendaReel, legendaTop3, type OfertaReel } from "./reel-texto";
+import { gerarReel, gerarReelRaioX, gerarReelTop3, type VideoReel } from "./reel-video";
+import { legendaRaioX, legendaReel, legendaTop3, type OfertaReel } from "./reel-texto";
+import type { ProvaRaioX } from "./reel-roteiro";
 import { legendaInstagram, textoParaRede, threadThreads, threadX, TOPICO_THREADS, type OfertaTexto } from "./texto-redes";
 import { gerarArteApresentacao, gerarArteFeedInstagram } from "./arte-achado";
 import { APRESENTACAO_THREADS, LEGENDA_APRESENTACAO_INSTAGRAM, LIMITE_TEXTO, precisaApresentacao, validarTextoApresentacao } from "./apresentacao-redes";
@@ -825,6 +826,17 @@ export async function publicarReelTop3(
   esperar: (ms: number) => Promise<void> = (ms) => new Promise((ok) => setTimeout(ok, ms))
 ): Promise<{ ok: boolean; detalhe: string }> {
   return publicarVideoReel(canalId, () => gerarReelTop3(ofertas), legendaTop3(ofertas, semente), "top-3-do-dia.mp4", esperar);
+}
+
+/** Reels "raio-x do preco" (so com prova do historico: ver raiox.ts). */
+export async function publicarReelRaioX(
+  canalId: string,
+  oferta: OfertaReel & { imagem_url: string },
+  prova: ProvaRaioX,
+  semente: number,
+  esperar: (ms: number) => Promise<void> = (ms) => new Promise((ok) => setTimeout(ok, ms))
+): Promise<{ ok: boolean; detalhe: string }> {
+  return publicarVideoReel(canalId, () => gerarReelRaioX(oferta, prova), legendaRaioX(oferta, prova, semente), "raio-x-do-preco.mp4", esperar);
 }
 
 async function publicarVideoReel(

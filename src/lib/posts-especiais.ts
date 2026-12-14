@@ -6,7 +6,8 @@
  */
 import { getConfigOperacao, getDb, type Conexao } from "./db";
 import { enviarParaConexao, fotoConfiavel, inicioDoDiaISO, PREFIXO_TELEGRAM, whatsComCodigo } from "./disparador";
-import { PREFIXO_BUFFER, publicarChamadaGrupo, publicarReel, publicarReelTop3, publicarSequenciaX } from "./buffer";
+import { PREFIXO_BUFFER, publicarChamadaGrupo, publicarReel, publicarReelRaioX, publicarReelTop3, publicarSequenciaX } from "./buffer";
+import { ofertaParaRaioX } from "./raiox";
 import { gerarReel, gerarReelTop3 } from "./reel-video";
 import { cabecalhosWhatsapp } from "./segredo-interno";
 import { notaOferta, type DadosNota } from "./nota-oferta";
@@ -357,9 +358,13 @@ export function ofertasDoDiaParaReel(usados: string[] = lerConfigPostsEspeciais(
   return saida.sort((a, b) => (ordem.get(a.id) ?? 0) - (ordem.get(b.id) ?? 0));
 }
 
-/** Modelo do Reels do dia: "top 3" na quarta e no domingo (se houver 3 ofertas), senao o "adivinha". */
-export function modeloDoReel(semana: number, ofertasDisponiveis: number): "top3" | "adivinha" {
-  return (semana === 3 || semana === 0) && ofertasDisponiveis >= 3 ? "top3" : "adivinha";
+/**
+ * Modelo do Reels do dia: "top 3" na quarta e no domingo (se houver 3 ofertas); nos outros dias o
+ * "raio-x" quando alguma oferta tem prova do historico (menor preco do mes); senao o "adivinha".
+ */
+export function modeloDoReel(semana: number, ofertasDisponiveis: number, temRaioX = false): "top3" | "raiox" | "adivinha" {
+  if ((semana === 3 || semana === 0) && ofertasDisponiveis >= 3) return "top3";
+  return temRaioX ? "raiox" : "adivinha";
 }
 
 export const VERSAO_AMOSTRA_REEL = "motion-v8-top3";
@@ -549,10 +554,16 @@ export async function tickPostsEspeciais(): Promise<string[]> {
             notas.push(`reels ${d.nome}: pulado (nenhuma oferta com foto hoje)`);
             continue;
           }
-          const modelo = modeloDoReel(semana, ofertas.length);
-          const usadas = modelo === "top3" ? ofertas : ofertas.slice(0, 1);
+          const raiox = ofertaParaRaioX(ofertas);
+          const modelo = modeloDoReel(semana, ofertas.length, Boolean(raiox));
+          const usadas = modelo === "top3" ? ofertas : modelo === "raiox" && raiox ? [raiox.oferta] : ofertas.slice(0, 1);
           const canal = d.jid.slice(PREFIXO_BUFFER.length);
-          const r = modelo === "top3" ? await publicarReelTop3(canal, usadas, diaDoAno) : await publicarReel(canal, usadas[0], diaDoAno);
+          const r =
+            modelo === "top3"
+              ? await publicarReelTop3(canal, usadas, diaDoAno)
+              : modelo === "raiox" && raiox
+                ? await publicarReelRaioX(canal, raiox.oferta, raiox.prova, diaDoAno)
+                : await publicarReel(canal, usadas[0], diaDoAno);
           if (r.ok) {
             const atual = lerConfigPostsEspeciais();
             gravar({ ...atual, reels_usados: [...usadas.map((o) => o.hash_dedup || o.id), ...atual.reels_usados].slice(0, 30) });
