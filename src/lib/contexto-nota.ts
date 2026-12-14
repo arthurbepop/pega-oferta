@@ -77,11 +77,51 @@ export function historicoDaAvaliacao(a: AvaliacaoPreco): AnalisePreco {
   };
 }
 
+/**
+ * Teto de desconto "normal" por nicho, para a regra de transicao (lib/nota-oferta). Acima disso o
+ * "de" costuma ser inflado (auditoria de 13/12/2026: desconto informado mediano de 43% em perfumes,
+ * 38% em beleza, 41% em moda, 35% em tech, 26% em casa).
+ */
+export const TETO_TRANSICAO: Record<string, number> = {
+  perfumes: 35,
+  beleza: 35,
+  moda: 40,
+  tech: 35,
+  casa: 30,
+  mercado: 30,
+  games: 35,
+  acessorios: 40,
+};
+export const TETO_TRANSICAO_PADRAO = 35;
+
+export function tetoDoNicho(nichos: string | null | undefined): number {
+  const lista = (nichos || "").split(",").map((n) => n.trim()).filter(Boolean);
+  const tetos = lista.map((n) => TETO_TRANSICAO[n]).filter((n): n is number => typeof n === "number");
+  return tetos.length ? Math.min(...tetos) : TETO_TRANSICAO_PADRAO;
+}
+
+let cacheTransicao: { em: number; ativa: boolean } | null = null;
+/** A transicao vale enquanto nao houver nenhuma leitura de mercado nas ultimas 24 h. */
+export function transicaoAtiva(): boolean {
+  if (cacheTransicao && Date.now() - cacheTransicao.em < 5 * 60_000) return cacheTransicao.ativa;
+  let ativa = true;
+  try {
+    const desde = new Date(Date.now() - 24 * 3_600_000).toISOString();
+    const r = getDb().prepare("SELECT 1 FROM mercado_snap WHERE status = 'ok' AND checado_em >= ? LIMIT 1").get(desde);
+    ativa = !r;
+  } catch {
+    ativa = true;
+  }
+  cacheTransicao = { em: Date.now(), ativa };
+  return ativa;
+}
+
 export function contextoDaNota(o: OfertaComContexto): ContextoNota {
   const avaliacao = avaliacaoDaOferta(o);
   return {
     avaliacao,
     historico: historicoDaAvaliacao(avaliacao),
     comissao: comissaoEstimada(o),
+    transicao: { ativa: transicaoAtiva(), teto: tetoDoNicho(o.nichos) },
   };
 }

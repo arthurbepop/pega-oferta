@@ -27,6 +27,8 @@ export interface ContextoNota {
   comissao: Comissao;
   /** Avaliacao do preco com referencia verificada (lib/referencia-preco). Com ela, vale a nota v2. */
   avaliacao?: AvaliacaoPreco;
+  /** Regra de transicao enquanto o monitor de precos nao tem leitura de mercado (ver notaV2). */
+  transicao?: { ativa: boolean; teto: number };
 }
 
 export interface Nota {
@@ -65,7 +67,7 @@ function tituloClaro(titulo: string): boolean {
 }
 
 export function notaOferta(o: DadosNota, contexto?: ContextoNota): Nota {
-  if (contexto?.avaliacao) return notaV2(o, contexto.avaliacao, contexto.comissao);
+  if (contexto?.avaliacao) return notaV2(o, contexto.avaliacao, contexto.comissao, contexto.transicao);
   if (contexto) return notaComContexto(o, contexto);
   const desconto = descontoDaOferta(o);
   const neutro = descontoDesconhecido(o);
@@ -135,12 +137,28 @@ export const TETO_SEM_VERIFICACAO = 20;
 export const TETO_SEM_REQUISITO = 30;
 export const TETO_MAQUIADO = 20;
 
-export function notaV2(o: DadosNota, a: AvaliacaoPreco, comissao: Comissao): Nota {
+/**
+ * Regra de transicao (decisao do dono em 13/12/2026, opcao B): enquanto o monitor de precos nao
+ * consegue ler o mercado (app do ML em revisao), oferta sem verificacao pode passar nas redes se a
+ * loja for grande e o desconto informado estiver dentro do normal do nicho (teto). Desconto acima
+ * do teto e justamente o suspeito de "de" inflado: continua limitado. Desliga sozinha quando o
+ * monitor volta a ter leitura de mercado.
+ */
+export const PESO_TRANSICAO = 0.9;
+const LOJAS_TRANSICAO = new Set(["amazon", "mercadolivre", "magalu", "kabum"]);
+
+export function notaV2(o: DadosNota, a: AvaliacaoPreco, comissao: Comissao, transicao?: { ativa: boolean; teto: number }): Nota {
   const verificado = a.confianca === "alta" || a.confianca === "media";
   let pontosDesconto = 0;
   let nomeDesconto = "Desconto (só o informado pela loja)";
+  const emTransicao =
+    !verificado && transicao?.ativa && LOJAS_TRANSICAO.has(o.loja) && a.desconto_informado > 0 && a.desconto_informado <= transicao.teto;
   if (a.acima_do_normal) {
     nomeDesconto = "Acima do preço normal";
+  } else if (emTransicao) {
+    // Dentro da faixa plausivel do nicho, a escala vai ate o teto (perto do teto = desconto forte)
+    pontosDesconto = Math.round((Math.min(a.desconto_informado, transicao!.teto) / transicao!.teto) * 50 * PESO_TRANSICAO);
+    nomeDesconto = `Desconto informado plausível (transição, até ${transicao!.teto}%)`;
   } else if (verificado && a.desconto_verificado !== null) {
     const peso = a.confianca === "alta" ? 1 : 0.9;
     pontosDesconto = Math.round((Math.min(a.desconto_verificado, DESCONTO_CHEIO_V2) / DESCONTO_CHEIO_V2) * 50 * peso);

@@ -102,3 +102,16 @@ test("cruzamento com o catalogo do ML: conservador com modelo e tamanho", async 
   assert.equal(mesmoProduto("Mouse Gamer Logitech G203 Lightsync RGB 8000 DPI", "Mouse Gamer Logitech G203 Lightsync"), true);
   assert.equal(mesmoProduto("Kit 2 Desodorante Rexona Clinical 150ml", "Desodorante Rexona Clinical 150 ml"), false, "kit nao e unidade");
 });
+
+test("transicao (opcao B): sem leitura de mercado, desconto plausivel do nicho passa; acima do teto nao", () => {
+  const a = avaliarPreco({ preco: 70, de: 100, obs: [], mercado: null, agora: AGORA });
+  const o = oferta({ preco: 70, preco_antigo: 100, cupom: "X", loja: "amazon" });
+  const com = notaV2(o, a, comissao(30), { ativa: true, teto: 35 });
+  assert.ok(com.nota >= 60, `30% plausivel na transicao: ${com.nota}`);
+  const sem = notaV2(o, a, comissao(30), { ativa: false, teto: 35 });
+  assert.ok(sem.nota < 60, `sem transicao continua barrado: ${sem.nota}`);
+  const inflado = avaliarPreco({ preco: 50, de: 100, obs: [], mercado: null, agora: AGORA });
+  assert.ok(notaV2(oferta({ preco: 50, preco_antigo: 100, cupom: "X", loja: "amazon" }), inflado, comissao(30), { ativa: true, teto: 35 }).nota < 60, "50% passa do teto: suspeito");
+  const shopee = notaV2(oferta({ preco: 70, preco_antigo: 100, cupom: "X", loja: "shopee" }), a, comissao(30), { ativa: true, teto: 35 });
+  assert.ok(shopee.nota < 60, "so loja grande");
+});
