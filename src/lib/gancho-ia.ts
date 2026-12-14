@@ -11,9 +11,20 @@
 import fs from "node:fs";
 import path from "node:path";
 import { getDb } from "./db";
-import { categoriaDoGancho, GANCHOS_GERAIS } from "./ganchos";
+import {
+  CATEGORIAS_GANCHO,
+  categoriaDoGancho,
+  escolherGancho,
+  GANCHOS_COMUNIDADE,
+  GANCHOS_CORRE,
+  GANCHOS_DE_EPOCA,
+  GANCHOS_GERAIS,
+  PERFIS_PERFUME,
+  referenciaDoPerfume,
+  VIBES_PERFUME,
+} from "./ganchos";
 
-const TIMEOUT_MS = 9_000;
+const TIMEOUT_MS = 20_000;
 const ESPERA_OFERTA_MS = 15 * 60_000;
 const ESPERA_GERAL_MS = 10 * 60_000;
 const MAX_CHARS = 70;
@@ -49,25 +60,68 @@ export function ganchoIAGuardado(titulo: string, preco: number): string | null {
   }
 }
 
-export function montarPromptGancho(titulo: string, exemplos: string[], evitar: string[]): string {
+/**
+ * Contexto fixo da marca: TODO o banco de ganchos do dois pila (as ~840 frases, por categoria),
+ * as referencias de perfume e a voz. Vem primeiro e igual em toda chamada, para o Gemini
+ * reaproveitar (cache implicito) e escrever a partir do que ja construimos, sem inventar voz.
+ */
+let contextoFixo = "";
+export function contextoDaMarca(): string {
+  if (contextoFixo) return contextoFixo;
+  const linhas: string[] = [
+    "# dois pila: guia de voz dos ganchos",
+    "canal de promoções (tech, perfumes, acessórios, casa, fitness) no telegram, whatsapp, x, threads e instagram.",
+    "quem escreve: jovem gaúcho, gamer, que fala como gente de verdade no grupo dos amigos, não como propaganda.",
+    "tudo em letra minúscula (estilo enjoei). frase curta. gíria leve e gaúcha na medida (bah, tri, tchê), sem exagero.",
+    "o gancho é a primeira linha do post: fica em cima do nome do produto e do preço, que vêm depois.",
+    "ele fala de quem usa e do que o produto resolve, com identificação, curiosidade ou uma piada rápida.",
+    "",
+    "# banco completo de ganchos do dois pila, por categoria de produto (é a referência de voz e qualidade)",
+  ];
+  for (const c of CATEGORIAS_GANCHO) {
+    linhas.push(`## ${c.id}`);
+    for (const f of c.frases) linhas.push(`- ${f}`);
+  }
+  linhas.push("## gerais (qualquer produto)", ...GANCHOS_GERAIS.map((f) => `- ${f}`));
+  linhas.push("## comunidade (piadas internas do canal)", ...GANCHOS_COMUNIDADE.map((f) => `- ${f}`));
+  linhas.push("## produto do momento (hype)", ...GANCHOS_CORRE.map((f) => `- ${f}`));
+  linhas.push("## datas de presente, por mês");
+  for (const [mes, fs] of Object.entries(GANCHOS_DE_EPOCA)) linhas.push(`- mês ${mes}: ${fs.join(" | ")}`);
+  linhas.push("", "# perfumes: referências famosas (vibe) e perfis de cheiro que o canal usa");
+  for (const v of VIBES_PERFUME) linhas.push(`- ${v.palavras.join(" ")} → ${v.vibe} ${v.emoji}`);
+  for (const p of PERFIS_PERFUME) linhas.push(`- ${p.palavras.join(" ")} → ${p.perfil} ${p.emoji}`);
+  contextoFixo = linhas.join("\n");
+  return contextoFixo;
+}
+
+export function montarPromptGancho(titulo: string, evitar: string[], agora: Date = new Date()): string {
+  const categoria = categoriaDoGancho(titulo);
+  const ref = referenciaDoPerfume(titulo);
+  const doBanco = escolherGancho(titulo, agora);
+  const mes = agora.getMonth() + 1;
   return [
-    "Você escreve a PRIMEIRA LINHA (o gancho) de um post de oferta do dois pila, canal de promoções no Telegram, WhatsApp, X e Instagram.",
-    "Quem escreve é um jovem gaúcho, gamer, que fala como gente de verdade, não como propaganda. Tudo em letra minúscula, como a enjoei.",
-    "O gancho faz a pessoa parar de rolar a tela: cria curiosidade, identificação ou uma piada rápida ligada ao produto e a quem usa.",
-    "Ele aparece em cima do nome do produto e do preço (que já vêm depois), então não precisa repetir o nome nem falar o preço.",
-    `Produto: ${titulo}`,
-    "Ganchos do dois pila que funcionam (mesmo estilo, não copie):",
-    ...exemplos.map((e) => `- ${e}`),
-    evitar.length ? `Não use estes, que saíram há pouco: ${evitar.join(" | ")}` : "",
-    "Regras obrigatórias:",
-    `- No máximo ${MAX_CHARS} caracteres, português do Brasil informal, tudo minúsculo.`,
-    "- NÃO escreva preço, R$, porcentagem, desconto em número, data, link nem nome de loja.",
-    "- Números só se fizerem parte do nome do produto (ex.: ps5, rtx 5070).",
-    "- NÃO prometa o que não dá para saber (ex.: 'menor preço da história', 'última unidade').",
-    "- NÃO use travessão, hífen solto nem aspas. Termine com exatamente 1 emoji que combine.",
-    'Responda só com JSON: {"ganchos": ["opção 1", "opção 2", "opção 3"]}, da melhor para a pior.',
+    contextoDaMarca(),
+    "",
+    "# tarefa",
+    "escreva o gancho desta oferta. use o banco acima como referência de voz, ritmo e humor: pode se inspirar e recombinar ideias, mas escreva algo específico para este produto, no mesmo nível ou melhor que o banco.",
+    "se nada melhor surgir, é melhor ficar perto do banco do que inventar uma fala que o canal não diria.",
+    `produto: ${titulo}`,
+    categoria ? `categoria no banco: ${categoria.id}` : "categoria no banco: nenhuma específica (use os gerais como base)",
+    ref.vibe ? `perfume inspirado em: ${ref.vibe}` : "",
+    ref.perfil ? `perfil do cheiro: ${ref.perfil}` : "",
+    `mês atual: ${mes}`,
+    `gancho que o banco escolheria hoje: ${doBanco}`,
+    evitar.length ? `não repita estes, que saíram há pouco: ${evitar.join(" | ")}` : "",
+    "",
+    "# regras obrigatórias",
+    `- no máximo ${MAX_CHARS} caracteres, português do brasil informal, tudo minúsculo.`,
+    "- não escreva preço, r$, porcentagem, desconto em número, data, link nem nome de loja.",
+    "- números só se fizerem parte do nome do produto (ex.: ps5, rtx 5070).",
+    "- não afirme nada que não esteja no nome do produto ou no banco (sem inventar especificação, prêmio, promessa ou 'menor preço da história').",
+    "- não use travessão, hífen solto nem aspas. termine com 1 emoji que combine, como no banco.",
+    'responda só com json: {"ganchos": ["opção 1", "opção 2", "opção 3"]}, da melhor para a pior.',
   ]
-    .filter(Boolean)
+    .filter((l) => l !== "")
     .join("\n");
 }
 
@@ -149,15 +203,13 @@ export async function prepararGanchoIA(titulo: string, preco: number, recentes: 
     const agora = Date.now();
     if (agora < pausaAte || agora - (falhasPorOferta.get(chave) || 0) < ESPERA_OFERTA_MS) return null;
 
-    const categoria = categoriaDoGancho(titulo);
-    const exemplos = [...(categoria?.frases || []).slice(0, 10), ...GANCHOS_GERAIS.slice(0, 6)].slice(0, 14);
     const evitar = [...recentes].slice(-12);
     const modelo = modeloGemini();
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
       method: "POST",
       signal: AbortSignal.timeout(TIMEOUT_MS),
       headers: { "Content-Type": "application/json", "x-goog-api-key": chaveApi },
-      body: JSON.stringify(corpoGemini(montarPromptGancho(titulo, exemplos, evitar), modelo)),
+      body: JSON.stringify(corpoGemini(montarPromptGancho(titulo, evitar), modelo)),
     });
     if (!res.ok) {
       const corpo = (await res.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 240);

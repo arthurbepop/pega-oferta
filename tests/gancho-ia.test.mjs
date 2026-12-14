@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validarGancho, corpoGemini, chaveDoGancho, montarPromptGancho } from "../src/lib/gancho-ia.ts";
+import { validarGancho, corpoGemini, chaveDoGancho, montarPromptGancho, contextoDaMarca } from "../src/lib/gancho-ia.ts";
+import { totalDeGanchos, GANCHOS_GERAIS, CATEGORIAS_GANCHO } from "../src/lib/ganchos.ts";
 
 test("trava do gancho: barra preco, loja, numero inventado, aspas e travessao", () => {
   const t = "Console PlayStation 5 Slim Digital";
@@ -20,10 +21,15 @@ test("pro nao recebe thinkingBudget 0 (dava erro 400); flash recebe", () => {
   assert.deepEqual(corpoGemini("x", "gemini-2.5-flash").generationConfig.thinkingConfig, { thinkingBudget: 0 });
 });
 
-test("chave e prompt", () => {
+test("contexto leva o banco inteiro de ganchos e o prompt junta produto e regras", () => {
+  const ctx = contextoDaMarca();
+  for (const c of CATEGORIAS_GANCHO) for (const f of c.frases) assert.ok(ctx.includes(f), f);
+  for (const f of GANCHOS_GERAIS) assert.ok(ctx.includes(f));
+  assert.ok(totalDeGanchos() > 500);
   assert.equal(chaveDoGancho("Fone JBL Tune 520!", 199.9), "fone jbl tune 520|200");
-  const p = montarPromptGancho("Fone JBL", ["som que abafa o ônibus 🎧"], ["achado do dia 🔎"]);
-  assert.match(p, /primeira linha/i);
-  assert.match(p, /som que abafa/);
+  const p = montarPromptGancho("Fone JBL Tune 520", ["achado do dia 🔎"]);
+  assert.ok(p.startsWith(ctx));
+  assert.match(p, /produto: Fone JBL/);
+  assert.match(p, /gancho que o banco escolheria hoje/);
   assert.match(p, /achado do dia/);
 });
