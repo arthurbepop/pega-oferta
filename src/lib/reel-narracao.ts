@@ -1,0 +1,352 @@
+/**
+ * Narracao dos Reels com voz da ElevenLabs (Celina, Paulo e Roberta).
+ *
+ * Fluxo: texto falado montado do roteiro -> TTS (cache em dados/cache-voz, para o mesmo Reels
+ * no Instagram e no TikTok gastar credito uma vez so) -> mixagem com a trilha original no
+ * Chrome/Edge do PC (decodeAudioData + OfflineAudioContext + AudioEncoder AAC), com a trilha
+ * abaixando enquanto a voz fala. Sem ffmpeg.
+ *
+ * Qualquer falha (sem chave, sem credito, narracao longa demais, navegador sem AAC) devolve
+ * null e o Reels sai so com a trilha, como antes.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { chromium } from "playwright-core";
+import { localizarNavegador } from "./navegador-local";
+import type { AudioAac } from "./mp4-simples";
+import type { RoteiroRaioX, RoteiroReel, RoteiroShowNota, RoteiroTop3 } from "./reel-roteiro";
+
+type Roteiro = RoteiroReel | RoteiroTop3 | RoteiroRaioX | RoteiroShowNota;
+
+export type NomeVoz = "celina" | "roberta" | "paulo";
+
+const VOZES_PADRAO: Record<NomeVoz, string> = {
+  celina: "oOGHmureaquK8vYEBdgu",
+  roberta: "RGymW84CSmfVugnA5tvA",
+  paulo: "o1OFbwdvCgUIEgO4HfqF",
+};
+
+function idDaVoz(nome: NomeVoz): string {
+  return (process.env[`ELEVENLABS_VOICE_${nome.toUpperCase()}`] || VOZES_PADRAO[nome]).trim();
+}
+
+/**
+ * Teste A/B: alterna as vozes por dia (o mesmo dia usa a mesma voz em todos os Reels,
+ * assim a comparacao no TikTok fica por dia). ELEVENLABS_VOZES_AB="celina,paulo" por padrao.
+ */
+export function vozDoDia(data = new Date()): NomeVoz {
+  const lista = (process.env.ELEVENLABS_VOZES_AB || "celina,paulo")
+    .split(",")
+    .map((v) => v.trim().toLowerCase())
+    .filter((v): v is NomeVoz => v in VOZES_PADRAO);
+  const vozes: NomeVoz[] = lista.length ? lista : ["celina"];
+  const diaSp = Math.floor((data.getTime() - 3 * 3600_000) / 86400_000);
+  return vozes[diaSp % vozes.length];
+}
+
+// ---------- numeros falados ----------
+
+const UNID = ["zero", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze", "doze", "treze", "quatorze", "quinze", "dezesseis", "dezessete", "dezoito", "dezenove"];
+const DEZ = ["", "", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa"];
+const CEM = ["", "cento", "duzentos", "trezentos", "quatrocentos", "quinhentos", "seiscentos", "setecentos", "oitocentos", "novecentos"];
+
+function ate999(n: number): string {
+  if (n === 0) return "";
+  if (n === 100) return "cem";
+  const c = Math.floor(n / 100);
+  const r = n % 100;
+  const partes: string[] = [];
+  if (c) partes.push(CEM[c]);
+  if (r) partes.push(r < 20 ? UNID[r] : DEZ[Math.floor(r / 10)] + (r % 10 ? ` e ${UNID[r % 10]}` : ""));
+  return partes.join(" e ");
+}
+
+/** 1 a 999.999 por extenso ("mil e duzentos", "dois mil quatrocentos e noventa e nove"). */
+export function porExtenso(n: number): string {
+  n = Math.round(Math.abs(n));
+  if (n === 0) return "zero";
+  const mil = Math.floor(n / 1000);
+  const resto = n % 1000;
+  const m = mil ? (mil === 1 ? "mil" : `${ate999(mil)} mil`) : "";
+  if (!resto) return m;
+  const r = ate999(resto);
+  if (!m) return r;
+  return resto < 100 || resto % 100 === 0 ? `${m} e ${r}` : `${m} ${r}`;
+}
+
+/** R$ 799,90 -> "setecentos e noventa e nove e noventa"; R$ 800 -> "oitocentos reais". */
+export function valorFalado(v: number): string {
+  const reais = Math.floor(v + 1e-6);
+  const cent = Math.round((v - reais) * 100);
+  if (!cent) return `${porExtenso(reais)} ${reais === 1 ? "real" : "reais"}`;
+  return `${porExtenso(reais)} e ${porExtenso(cent)}`;
+}
+
+/**
+ * Nome bom de ouvir: sem codigo de modelo ("27gs60f") nem o numero solto que vem logo depois
+ * dele, e com no maximo 5 palavras. "rtx 4060" fica (numero que nao segue um codigo).
+ */
+export function nomeFalado(t: string): string {
+  const palavras = t.replace(/\s*[-|/,]\s*/g, " ").replace(/\s+/g, " ").trim().split(" ");
+  const saida: string[] = [];
+  let anteriorCortado = false;
+  for (const p of palavras) {
+    const codigo = /\d/.test(p) && /[a-z]/i.test(p) && p.length > 4;
+    const numeroDepoisDeCodigo = /^\d+$/.test(p) && anteriorCortado;
+    if (codigo || numeroDepoisDeCodigo) {
+      anteriorCortado = true;
+      continue;
+    }
+    anteriorCortado = false;
+    saida.push(p);
+  }
+  return saida.slice(0, 5).join(" ");
+}
+
+// ---------- texto da narracao (tom da enjoei: minusculas, direto, com humor) ----------
+
+/** ~14 caracteres falados por segundo na velocidade 1.0 (sem contar as tags). */
+export function segundosEstimados(texto: string, velocidade = 1): number {
+  const falado = texto.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim();
+  return falado.length / 14 / velocidade;
+}
+
+/** Opcoes da mais completa para a mais curta; fica a primeira que cabe no video. */
+export function opcoesDeNarracao(r: Roteiro): string[] {
+  const modelo = "modelo" in r ? r.modelo : "adivinha";
+  if (modelo === "top3") {
+    return [
+      "[excited] os três achados mais fortes de hoje, todos conferidos. [playful] salva esse vídeo pra não perder, [friendly] e o link de todos tá no grupo do whats.",
+      "[excited] os três achados de hoje, conferidos. [friendly] o link tá no grupo do whats.",
+    ];
+  }
+  if (modelo === "shownota") {
+    const s = r as RoteiroShowNota;
+    const top = s.itens[0];
+    return [
+      `[curious] qual oferta leva a maior nota hoje? [playful] a gente deu nota pra três achados. [excited] a campeã tirou ${porExtenso(top.nota)}: ${nomeFalado(top.titulo)}, por ${valorFalado(top.preco)}. [friendly] o link tá no grupo do whats.`,
+      `[curious] qual oferta leva a maior nota hoje? [excited] a campeã tirou ${porExtenso(top.nota)}: ${nomeFalado(top.titulo)}. [friendly] link no grupo do whats.`,
+      `[curious] qual oferta leva a maior nota hoje? [friendly] a resposta e o link tão no grupo do whats.`,
+    ];
+  }
+  if (modelo === "raiox") {
+    const x = r as RoteiroRaioX;
+    const nome = nomeFalado(x.titulo);
+    const dias = `${porExtenso(x.dias)} dias`;
+    const real = `${porExtenso(x.pctReal)} por cento`;
+    if (x.inflado) {
+      return [
+        `[curious] esse desconto é de verdade? ${nome}, na ${x.loja}. a loja diz ${porExtenso(x.pctLoja)} por cento off. [skeptical] mas a gente olhou ${dias} de preço, e o normal dele é ${valorFalado(x.referencia)}. [confident] hoje tá ${valorFalado(x.preco)}: ${real} abaixo do normal, o menor preço do mês. [friendly] o link tá no grupo do whats, e amanhã tem outro raio-x.`,
+        `[curious] esse desconto é de verdade? [skeptical] a loja exagerou no "de", mas a gente olhou ${dias} de preço. [confident] hoje tá ${real} abaixo do normal, o menor do mês. [friendly] link no grupo do whats.`,
+      ];
+    }
+    return [
+      `[curious] bom demais pra ser verdade? ${nome}, por ${valorFalado(x.preco)}. [confident] a gente olhou ${dias} de preço, e o normal dele é ${valorFalado(x.referencia)}. hoje tá ${real} abaixo, o menor preço do mês. [friendly] o link tá no grupo do whats, e amanhã tem outro raio-x.`,
+      `[curious] bom demais pra ser verdade? [confident] a gente olhou ${dias} de preço: hoje tá ${real} abaixo do normal, o menor do mês. [friendly] link no grupo do whats.`,
+    ];
+  }
+  const a = r as RoteiroReel;
+  const nome = nomeFalado(a.titulo);
+  const fim = a.prova.tipo === "cupom" ? "[playful] usa o cupom da tela e corre." : "[playful] corre, que esse preço não dura.";
+  const abre = a.prova.tipo === "cupom" ? "[curious] adivinha o que tem cupom hoje?" : a.pct > 0 ? `[curious] adivinha o que caiu ${porExtenso(a.pct)} por cento hoje?` : "[curious] adivinha o achado de hoje?";
+  const opcoes: string[] = [];
+  if (a.precoAntigo) opcoes.push(`${abre} ${nome}. de ${valorFalado(a.precoAntigo)}, por ${valorFalado(a.preco)}. ${fim} [friendly] o link tá no grupo do whats.`);
+  opcoes.push(`${abre} ${nome}, por ${valorFalado(a.preco)}. ${fim} [friendly] link no grupo do whats.`);
+  opcoes.push(`${abre} ${nome}, por ${valorFalado(a.preco)}. [friendly] link no grupo do whats.`);
+  return opcoes;
+}
+
+/** Onde a voz comeca e quanto tempo ela pode durar (deixa respiro no fim do video). */
+function janela(r: Roteiro): { inicio: number; max: number } {
+  const inicio = 0.25;
+  return { inicio, max: Math.max(3, r.segundos - inicio - 0.6) };
+}
+
+export function escolherTexto(r: Roteiro): { texto: string; velocidade: number } | null {
+  const { max } = janela(r);
+  for (const velocidade of [1.05, 1.15]) {
+    for (const texto of opcoesDeNarracao(r)) if (segundosEstimados(texto, velocidade) <= max * 0.95) return { texto, velocidade };
+  }
+  return null;
+}
+
+// ---------- ElevenLabs ----------
+
+function pastaCache(): string {
+  const dir = path.join(process.env.PEGA_DADOS_DIR || path.join(process.cwd(), "dados"), "cache-voz");
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+async function falar(texto: string, voz: NomeVoz, velocidade: number): Promise<Buffer> {
+  const chave = (process.env.ELEVENLABS_API_KEY || "").trim();
+  if (!chave) throw new Error("sem ELEVENLABS_API_KEY");
+  const modelo = (process.env.ELEVENLABS_MODEL_ID || "eleven_v4").trim();
+  const id = idDaVoz(voz);
+  const hash = crypto.createHash("sha1").update([modelo, id, velocidade, texto].join("|")).digest("hex").slice(0, 16);
+  const cache = path.join(pastaCache(), `${voz}-${hash}.mp3`);
+  if (fs.existsSync(cache)) return fs.readFileSync(cache);
+  const resp = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${id}?output_format=mp3_44100_128`, {
+    method: "POST",
+    headers: { "xi-api-key": chave, "content-type": "application/json", accept: "audio/mpeg" },
+    body: JSON.stringify({
+      text: texto,
+      model_id: modelo,
+      language_code: "pt",
+      voice_settings: { stability: 0.4, similarity_boost: 0.75, style: 0.25, use_speaker_boost: true, speed: velocidade },
+    }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!resp.ok) throw new Error(`ElevenLabs ${resp.status}: ${(await resp.text()).slice(0, 160)}`);
+  const mp3 = Buffer.from(await resp.arrayBuffer());
+  if (mp3.length < 1000) throw new Error("ElevenLabs devolveu audio vazio");
+  fs.writeFileSync(cache, mp3);
+  // cache nao cresce para sempre: fica com os 200 mais recentes
+  const arquivos = fs.readdirSync(pastaCache()).map((f) => ({ f, t: fs.statSync(path.join(pastaCache(), f)).mtimeMs })).sort((x, y) => y.t - x.t);
+  for (const { f } of arquivos.slice(200)) fs.rmSync(path.join(pastaCache(), f), { force: true });
+  return mp3;
+}
+
+// ---------- mixagem no navegador ----------
+
+type SaidaMix = { erro?: string; voz?: number; asc?: string; quadros?: string[]; taxa?: number; canais?: number };
+
+async function mixar(trilhaAdts: Buffer, vozMp3: Buffer, inicio: number, maxVoz: number, segundos: number, executavel?: string): Promise<SaidaMix> {
+  const navegador = await chromium.launch({ executablePath: executavel || localizarNavegador(), headless: true });
+  try {
+    const pagina = await navegador.newPage();
+    await pagina.route("http://localhost/**", (r) => r.fulfill({ contentType: "text/html", body: "<!doctype html><title>mix</title>" }));
+    await pagina.goto("http://localhost/mix");
+    return (await pagina.evaluate(
+      async (d) => {
+        const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer;
+        const TAXA = 48000;
+        const ctxDecod = new OfflineAudioContext(2, TAXA, TAXA);
+        const [musica, voz] = await Promise.all([ctxDecod.decodeAudioData(bytes(d.trilha)), ctxDecod.decodeAudioData(bytes(d.voz))]);
+        if (voz.duration > d.maxVoz) return { erro: "longa", voz: voz.duration };
+        const dur = Math.max(musica.duration, d.segundos);
+        const ctx = new OfflineAudioContext(2, Math.ceil(dur * TAXA), TAXA);
+        const fimVoz = d.inicio + voz.duration;
+        // trilha: abaixa para 28% enquanto a voz fala e volta no fim
+        const gM = ctx.createGain();
+        gM.gain.setValueAtTime(1, 0);
+        gM.gain.setValueAtTime(1, Math.max(0, d.inicio - 0.2));
+        gM.gain.linearRampToValueAtTime(0.28, d.inicio + 0.05);
+        gM.gain.setValueAtTime(0.28, fimVoz);
+        gM.gain.linearRampToValueAtTime(1, fimVoz + 0.4);
+        const sM = ctx.createBufferSource();
+        sM.buffer = musica;
+        sM.connect(gM);
+        // voz: um pouco de presenca, sem estourar
+        const gV = ctx.createGain();
+        gV.gain.value = 1.15;
+        const sV = ctx.createBufferSource();
+        sV.buffer = voz;
+        sV.connect(gV);
+        const limitador = ctx.createDynamicsCompressor();
+        limitador.threshold.value = -3;
+        limitador.knee.value = 0;
+        limitador.ratio.value = 20;
+        limitador.attack.value = 0.002;
+        limitador.release.value = 0.1;
+        gM.connect(limitador);
+        gV.connect(limitador);
+        limitador.connect(ctx.destination);
+        sM.start(0);
+        sV.start(d.inicio);
+        const mix = await ctx.startRendering();
+
+        const AE = (window as unknown as { AudioEncoder?: typeof AudioEncoder }).AudioEncoder;
+        if (!AE) return { erro: "navegador sem AudioEncoder" };
+        const cfg = { codec: "mp4a.40.2", sampleRate: TAXA, numberOfChannels: 2, bitrate: 192_000 };
+        const suporte = await AE.isConfigSupported(cfg);
+        if (!suporte.supported) return { erro: "navegador sem AAC" };
+        const quadros: string[] = [];
+        let asc = "";
+        const b64 = (u: Uint8Array) => {
+          let s = "";
+          for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]);
+          return btoa(s);
+        };
+        let falha = "";
+        const enc = new AE({
+          output: (chunk, meta) => {
+            const u = new Uint8Array(chunk.byteLength);
+            chunk.copyTo(u);
+            quadros.push(b64(u));
+            const desc = meta?.decoderConfig?.description;
+            if (desc && !asc) asc = b64(new Uint8Array(desc instanceof ArrayBuffer ? desc : (desc as ArrayBufferView).buffer));
+          },
+          error: (e) => (falha = String(e)),
+        });
+        enc.configure(cfg);
+        const L = mix.getChannelData(0);
+        const R = mix.getChannelData(1);
+        const BLOCO = 1024;
+        for (let i = 0; i < mix.length; i += BLOCO) {
+          const n = Math.min(BLOCO, mix.length - i);
+          const planar = new Float32Array(n * 2);
+          planar.set(L.subarray(i, i + n), 0);
+          planar.set(R.subarray(i, i + n), n);
+          enc.encode(new AudioData({ format: "f32-planar", sampleRate: TAXA, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round((i / TAXA) * 1e6), data: planar }));
+        }
+        await enc.flush();
+        enc.close();
+        if (falha) return { erro: falha };
+        if (!asc) asc = b64(new Uint8Array([0x11, 0x90])); // AAC-LC, 48 kHz, estereo
+        return { voz: voz.duration, asc, quadros, taxa: TAXA, canais: 2 };
+      },
+      { trilha: trilhaAdts.toString("base64"), voz: vozMp3.toString("base64"), inicio, maxVoz, segundos }
+    )) as SaidaMix;
+  } finally {
+    await navegador.close().catch(() => {});
+  }
+}
+
+function registrarVoz(linha: Record<string, unknown>): void {
+  try {
+    fs.appendFileSync(path.join(pastaCache(), "..", "reels-voz.jsonl"), JSON.stringify({ quando: new Date().toISOString(), ...linha }) + "\n");
+  } catch {
+    // registro e so para o teste A/B; nunca derruba o Reels
+  }
+}
+
+/**
+ * Trilha com narracao. null = segue so com a trilha (motivo em `motivo`).
+ */
+export async function trilhaNarrada(
+  r: Roteiro,
+  trilhaAdts: Buffer,
+  opcoes: { executavel?: string; voz?: NomeVoz } = {}
+): Promise<{ audio: AudioAac | null; voz?: NomeVoz; texto?: string; motivo?: string }> {
+  if (process.env.ELEVENLABS_DESLIGADO === "1") return { audio: null, motivo: "narração desligada" };
+  if (!(process.env.ELEVENLABS_API_KEY || "").trim()) return { audio: null, motivo: "sem chave da ElevenLabs" };
+  const modelo = "modelo" in r ? r.modelo : "adivinha";
+  const voz = opcoes.voz || vozDoDia();
+  const { inicio, max } = janela(r);
+  try {
+    let escolha = escolherTexto(r);
+    if (!escolha) return { audio: null, motivo: "narração não cabe no vídeo" };
+    for (let tentativa = 0; tentativa < 2; tentativa++) {
+      const mp3 = await falar(escolha.texto, voz, escolha.velocidade);
+      const m = await mixar(trilhaAdts, mp3, inicio, max, r.segundos, opcoes.executavel);
+      if (m.erro === "longa") {
+        // a voz saiu mais lenta que a estimativa: tenta a opcao mais curta, mais rapida
+        const curtas = opcoesDeNarracao(r);
+        escolha = { texto: curtas[curtas.length - 1], velocidade: 1.15 };
+        continue;
+      }
+      if (m.erro || !m.quadros?.length || !m.asc) return { audio: null, voz, motivo: `mixagem: ${m.erro || "sem áudio"}` };
+      registrarVoz({ modelo, voz, segundosVoz: Number((m.voz || 0).toFixed(2)), texto: escolha.texto });
+      return {
+        audio: { asc: Buffer.from(m.asc, "base64"), quadros: m.quadros.map((q) => Buffer.from(q, "base64")), taxa: m.taxa || 48000, canais: m.canais || 2 },
+        voz,
+        texto: escolha.texto,
+      };
+    }
+    return { audio: null, voz, motivo: "narração ficou longa demais" };
+  } catch (e) {
+    return { audio: null, voz, motivo: e instanceof Error ? e.message : "falha na narração" };
+  }
+}
