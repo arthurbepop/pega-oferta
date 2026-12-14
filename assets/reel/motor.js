@@ -21,6 +21,11 @@
   let NUM = "Mono";
   /** "chapado" (cor solida, padrao) ou "figurinha" (miolo branco, contorno e sombra). */
   let ESTILO_NUM = "chapado";
+  /** Critica automatica: avisos do desenho (texto cortado) e medidas dos quadros (tela vazia). */
+  let AVISOS = [];
+  const aviso = (txt) => {
+    if (!AVISOS.includes(txt) && AVISOS.length < 20) AVISOS.push(txt);
+  };
   const C = {
     papel: "#f8f6f0",
     branco: "#ffffff",
@@ -172,6 +177,7 @@
     }
     if (atual) linhas.push(atual);
     if (linhas.length > maxLinhas) {
+      aviso(`texto cortado: ${texto.slice(0, 60)}`);
       const cortadas = linhas.slice(0, maxLinhas);
       cortadas[maxLinhas - 1] = cortadas[maxLinhas - 1].replace(/\s+(de|da|do|das|dos|com|e|para|pra|em|no|na|\+|-)$/i, "");
       return cortadas;
@@ -2039,6 +2045,463 @@
     return { desenhar, amostras };
   }
 
+  // ---------- modelo "show da nota" (~21s): game show das notas do dois pila ----------
+  // 0-2s   gancho: palco, 3 silhuetas misteriosas, "qual oferta leva a maior nota hoje?"
+  // 2-7s   3o lugar: iris revela o produto, anel de nota enche, vai pro placar
+  // 7-12s  2o lugar: idem
+  // 12-14s suspense: rufar de tambor, a ultima silhueta treme
+  // 14-18s vencedor: revela, nota cheia, medalha de ouro, por que ganhou (partes da nota), aplausos
+  // 18-21s chamada: link no grupo + "segue: amanha tem outro show"
+  function criarCenaShowNota(d, rec) {
+    const R = d.roteiro;
+    const img = rec.img;
+    const itens = R.itens; // 1o lugar primeiro
+    const kits = itens.map((it, i) =>
+      criarCena(
+        { roteiro: { ...it, gancho: ["", ""], prova: { tipo: "urgencia", linha: "", selo: "corre" }, seloGancho: "achadao", cta: {} } },
+        { img: { ...img, foto: img[`foto${i}`], logo: img[`logo${i}`] } }
+      ).kit
+    );
+    const K = kits[0];
+    const ESC = "#0b1020";
+    const ENTRADA = [
+      { i: 2, u0: 4, u1: 10 },
+      { i: 1, u0: 10, u1: 16 },
+    ];
+    const TRECHOS = [
+      [0, 1],
+      [4, 1.6],
+      [18, 1.3],
+      [24, 1.25],
+    ];
+    const segDe = (u) => {
+      let s = 0;
+      for (let i = 0; i < TRECHOS.length; i++) {
+        const [a, f] = TRECHOS[i];
+        const b = i + 1 < TRECHOS.length ? TRECHOS[i + 1][0] : Infinity;
+        if (u <= a) break;
+        s += (Math.min(u, b) - a) * BEAT * f;
+      }
+      return s;
+    };
+    const uDe = (t) => {
+      let s = 0;
+      for (let i = 0; i < TRECHOS.length; i++) {
+        const [a, f] = TRECHOS[i];
+        const b = i + 1 < TRECHOS.length ? TRECHOS[i + 1][0] : Infinity;
+        const dur = (b - a) * BEAT * f;
+        if (t <= s + dur) return a + (t - s) / (BEAT * f);
+        s += dur;
+      }
+      return 0;
+    };
+    const TOTAL = Math.round(segDe(30));
+
+    const palco = new OffscreenCanvas(W, H);
+    {
+      const g = palco.getContext("2d");
+      const grad = g.createLinearGradient(0, 0, 0, H);
+      grad.addColorStop(0, "#101a3a");
+      grad.addColorStop(0.7, ESC);
+      grad.addColorStop(1, "#060912");
+      g.fillStyle = grad;
+      g.fillRect(0, 0, W, H);
+      // piso do palco com reflexo
+      g.fillStyle = "rgba(255,255,255,0.04)";
+      g.beginPath();
+      g.ellipse(W / 2, 1480, 620, 120, 0, 0, TAU);
+      g.fill();
+      const rnd = mulberry32(91);
+      for (let i = 0; i < 5000; i++) {
+        g.fillStyle = rnd() < 0.5 ? "rgba(255,255,255,0.025)" : "rgba(0,0,0,0.25)";
+        g.fillRect(rnd() * W, rnd() * H, 2, 2);
+      }
+    }
+    function fundoPalco(ctx, u, alvoX = W / 2) {
+      ctx.drawImage(palco, 0, 0);
+      // canhoes de luz balancando, convergindo no alvo
+      for (let k = 0; k < 2; k++) {
+        const ox = k === 0 ? 120 : W - 120;
+        const balanco = 0.08 * Math.sin(u * Math.PI * 0.5 + k * 2);
+        const ang = Math.atan2(1300, alvoX - ox) + balanco;
+        ctx.save();
+        ctx.translate(ox, -40);
+        ctx.rotate(ang - Math.PI / 2);
+        const g = ctx.createLinearGradient(0, 0, 0, 1700);
+        g.addColorStop(0, "rgba(255,214,0,0.28)");
+        g.addColorStop(1, "rgba(255,214,0,0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(-30, 0);
+        ctx.lineTo(30, 0);
+        ctx.lineTo(260, 1700);
+        ctx.lineTo(-260, 1700);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    function etiqueta(ctx, u, u0, u1, txt, y, { destaque = "", claro = false, tam = 50 } = {}) {
+      if (u < u0 - 0.05 || u > u1 + 0.3) return;
+      const k = mola(u, u0, MOLA.pulo);
+      const sai = E.inCubic(prog(u, u1, u1 + 0.25));
+      fonte(ctx, 800, tam, "Mono");
+      const partes = destaque ? txt.split(destaque) : [txt];
+      const wTxt = ctx.measureText(txt.toUpperCase()).width;
+      const w = wTxt + 64;
+      em(ctx, W / 2, y + sai * 20, k * (1 - sai * 0.3), k, 0, 1 - sai, () => {
+        caixa(ctx, -w / 2, -tam * 0.88, w, tam * 1.76, 14, claro ? C.branco : C.tinta, 0, 0);
+        let x = -wTxt / 2;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        partes.forEach((p, i) => {
+          const s = p.toUpperCase();
+          ctx.fillStyle = claro ? C.tinta : C.branco;
+          ctx.fillText(s, x, 4);
+          x += ctx.measureText(s).width;
+          if (i < partes.length - 1) {
+            const d2 = destaque.toUpperCase();
+            const wd = ctx.measureText(d2).width;
+            rr(ctx, x - 6, -tam * 0.6, wd + 12, tam * 1.24, 8);
+            ctx.fillStyle = C.amarelo;
+            ctx.fill();
+            ctx.fillStyle = C.tinta;
+            ctx.fillText(d2, x, 4);
+            x += wd;
+          }
+        });
+      });
+    }
+    const CAPS = [
+      [0, "GANCHO"],
+      [4, "3º LUGAR"],
+      [10, "2º LUGAR"],
+      [16, "SUSPENSE"],
+      [18, "CAMPEÃ"],
+    ];
+    function barra(ctx, u) {
+      const x0 = 110;
+      const x1 = W - 110;
+      const y = 1740;
+      ctx.fillStyle = "rgba(255,255,255,0.18)";
+      ctx.fillRect(x0, y, x1 - x0, 6);
+      ctx.fillStyle = C.amarelo;
+      ctx.fillRect(x0, y, (x1 - x0) * clamp(u / 24), 6);
+      let atual = CAPS[0];
+      for (const c of CAPS) if (u >= c[0]) atual = c;
+      for (const c of CAPS) {
+        const x = x0 + (x1 - x0) * (c[0] / 24);
+        ctx.beginPath();
+        ctx.arc(x, y + 3, c === atual ? 11 : 6, 0, TAU);
+        ctx.fillStyle = u >= c[0] ? C.amarelo : "#3a4256";
+        ctx.fill();
+      }
+      fonte(ctx, 800, 28, "Mono");
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "left";
+      ctx.fillStyle = C.branco;
+      ctx.fillText(`0:${String(Math.floor(segDe(u))).padStart(2, "0")} / 0:${TOTAL}`, x0, y + 46);
+      ctx.textAlign = "right";
+      ctx.fillStyle = C.amarelo;
+      ctx.fillText(atual[1], x1, y + 46);
+    }
+    const corDaNota = (n) => (n >= 80 ? C.amarelo : n >= 60 ? "#5eead4" : C.laranja);
+    /** Anel de nota: enche de 0 ate a nota, numero contando no meio. */
+    function anel(ctx, cx, cy, r, nota, k, esc = 1) {
+      const v = Math.round(nota * E.outCubic(k));
+      em(ctx, cx, cy, esc, esc, 0, 1, () => {
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 26, 0, TAU);
+        ctx.fillStyle = C.tinta;
+        ctx.fill();
+        ctx.lineWidth = 22;
+        ctx.lineCap = "round";
+        ctx.strokeStyle = "rgba(255,255,255,0.12)";
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, TAU);
+        ctx.stroke();
+        if (v > 0) {
+          ctx.strokeStyle = corDaNota(nota);
+          ctx.beginPath();
+          ctx.arc(0, 0, r, -Math.PI / 2, -Math.PI / 2 + (TAU * v) / 100);
+          ctx.stroke();
+        }
+        fonte(ctx, 800, r * 0.95, NUM);
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        numero(ctx, String(v), 0, 6, r * 0.95, C.branco);
+        fonte(ctx, 800, 26, "Mono");
+        ctx.fillStyle = "rgba(255,255,255,0.75)";
+        ctx.fillText("NOTA", 0, r * 0.62);
+      });
+    }
+    /** Ficha do placar (canto de cima) com foto miniatura e nota. */
+    function ficha(ctx, i, x, y, k) {
+      if (k <= 0) return;
+      const it = itens[i];
+      em(ctx, x, y, k * 0.78, k * 0.78, 0, 1, () => {
+        caixa(ctx, -150, -62, 300, 124, 26, C.branco, 6, 4);
+        const f = img[`foto${i}`];
+        if (f) imagemCentrada(ctx, f, -88, 0, 96);
+        fonte(ctx, 800, 56, NUM);
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        numero(ctx, String(it.nota), 62, 6, 56, C.tinta);
+        ctx.beginPath();
+        ctx.arc(62, 44, 6, 0, TAU);
+        ctx.fillStyle = corDaNota(it.nota);
+        ctx.fill();
+      });
+    }
+    const card = { x: 230, y: 560, w: 620, h: 560 };
+    const POS_FICHA = [null, { x: W - 140, y: 300 }, { x: W - 390, y: 300 }];
+
+    function nomeEPreco(ctx, i, u, u0) {
+      const it = itens[i];
+      const k = mola(u, u0, MOLA.rapida);
+      fonte(ctx, 800, 48, "Display");
+      const linhas = quebrarLinhas(ctx, it.titulo, 860, 2);
+      em(ctx, W / 2, 1185 + (1 - k) * 30, 1, 1, 0, clamp(k * 2), () => {
+        ctx.fillStyle = C.branco;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        linhas.forEach((l, j) => ctx.fillText(l, 0, j * 58));
+      });
+    }
+
+    function revelacao(ctx, u, e, ehVencedor) {
+      const i = e.i;
+      const kit = kits[i];
+      const it = itens[i];
+      const kRev = E.inOutCubic(prog(u, e.u0 + 0.2, e.u0 + 1.4));
+      const vai = ehVencedor ? 0 : E.inOutExpo(prog(u, e.u1 - 1.2, e.u1 - 0.1));
+      const entra = mola(u, e.u0 - 0.5, MOLA.pulo);
+      // card vai encolhendo ate a ficha do placar
+      const alvo = POS_FICHA[i] || { x: W / 2, y: 330 };
+      const cx = lerp(W / 2, alvo.x, vai);
+      const cy = lerp(card.y + card.h / 2, alvo.y, vai);
+      const esc = lerp(1, 0.2, vai) * entra;
+      if (vai < 0.98) {
+        ctx.save();
+        ctx.translate(cx - (card.x + card.w / 2), cy - (card.y + card.h / 2));
+        ctx.translate(card.x + card.w / 2, card.y + card.h / 2);
+        ctx.scale(esc, esc);
+        ctx.translate(-(card.x + card.w / 2), -(card.y + card.h / 2));
+        kit.cardProduto(ctx, card, u, 1, ehVencedor ? 0.02 * Math.sin(u * Math.PI) : -0.02, prog(u, e.u0 + 1.4, e.u0 + 2.2), kRev);
+        ctx.restore();
+      }
+      if (vai > 0) return;
+      if (u > e.u0 + 1) nomeEPreco(ctx, i, u, e.u0 + 1);
+      // preco
+      const kP = mola(u, e.u0 + 1.5, MOLA.pulo);
+      if (kP > 0) em(ctx, W / 2 + (ehVencedor ? 0 : -170), 1380, kP * 0.62, kP * 0.62, -0.02, 1, () => kit.blocoPreco(ctx, it.preco, true));
+      // anel
+      const kA = prog(u, e.u0 + 2, e.u0 + (ehVencedor ? 3.6 : 3.2));
+      const kAe = mola(u, e.u0 + 1.8, MOLA.pulo);
+      if (kAe > 0) anel(ctx, ehVencedor ? W / 2 + 300 : W / 2 + 250, ehVencedor ? 600 : 1380, ehVencedor ? 120 : 92, it.nota, kA, kAe);
+    }
+
+    function cenaGancho(ctx, u, parado) {
+      const uu = parado ? 3 : u;
+      fundoPalco(ctx, uu);
+      K.marca(ctx, true);
+      K.linhaMascara(ctx, R.gancho[0], W / 2, 450, 88, 800, "Display", C.branco, 1);
+      K.linhaMascara(ctx, R.gancho[1], W / 2, 560, 88, 800, "Display", C.tinta, 1, { marcaTexto: C.amarelo });
+      // 3 silhuetas misteriosas pulando no ritmo
+      [2, 1, 0].forEach((i, j) => {
+        const k = parado ? 1 : Math.max(0.35, mola(uu, -0.25 + j * 0.15, MOLA.pulo));
+        const pulo = parado ? 0 : -18 * Math.max(0, Math.sin((uu - j * 0.33) * Math.PI));
+        const r = { x: 90 + j * 310, y: 760 + pulo, w: 280, h: 300 };
+        ctx.save();
+        ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
+        ctx.scale(k, k);
+        ctx.translate(-(r.x + r.w / 2), -(r.y + r.h / 2));
+        kits[i].cardProduto(ctx, r, uu, 1, (j - 1) * 0.06, -1, 0);
+        ctx.restore();
+        fonte(ctx, 800, 110, NUM);
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        numero(ctx, "?", r.x + r.w / 2, r.y + r.h + 70, 110, C.amarelo);
+      });
+      const kPl = parado ? 1 : mola(uu, 1.2, MOLA.geleia);
+      if (img.pl_apontando) em(ctx, W / 2, 1400 + (1 - kPl) * 200, kPl, kPl, 0, 1, () => imagemCentrada(ctx, img.pl_apontando, 0, 0, 300));
+      etiqueta(ctx, uu, parado ? -1 : 2.2, 3.8, "nota de 0 a 100", 1620, { destaque: "0 a 100" });
+    }
+
+    function cenaRodada(ctx, u) {
+      const atual = u < ENTRADA[0].u1 - 0.05 ? ENTRADA[0] : ENTRADA[1];
+      fundoPalco(ctx, u);
+      K.marca(ctx, true);
+      // placar: fichas das notas ja reveladas
+      for (const e of ENTRADA) {
+        if (u >= e.u1 - 0.1) ficha(ctx, e.i, POS_FICHA[e.i].x, POS_FICHA[e.i].y, mola(u, e.u1 - 0.1, MOLA.pulo));
+      }
+      if (u < ENTRADA[0].u1) revelacao(ctx, u, ENTRADA[0], false);
+      if (u >= ENTRADA[1].u0 - 0.5) revelacao(ctx, u, ENTRADA[1], false);
+      const lugar = atual.i === 2 ? "3º lugar" : "2º lugar";
+      etiqueta(ctx, u, atual.u0, atual.u0 + 2.4, lugar, 470, { destaque: lugar.split(" ")[0] });
+      const it = itens[atual.i];
+      etiqueta(ctx, u, atual.u0 + 3.2, atual.u1 - 1.2, `nota ${it.nota}`, 470, { destaque: String(it.nota) });
+      const kPl = mola(u, atual.u0 + 3.2, MOLA.geleia);
+      const pl = it.nota >= 60 ? img.pl_joinha : img.pl_entediado;
+      if (pl && u < atual.u1 - 1.2) em(ctx, 940, 1590, kPl, kPl, -0.06, 1, () => imagemCentrada(ctx, pl, 0, 0, 190));
+    }
+
+    function cenaSuspense(ctx, u) {
+      fundoPalco(ctx, u);
+      K.marca(ctx, true);
+      for (const e of ENTRADA) ficha(ctx, e.i, POS_FICHA[e.i].x, POS_FICHA[e.i].y, 1);
+      const tremor = 8 * prog(u, 16, 18) * Math.sin(u * 60);
+      const k = mola(u, 15.9, MOLA.pulo);
+      ctx.save();
+      ctx.translate(tremor, 0);
+      kits[0].cardProduto(ctx, card, u, k * (1 + 0.04 * prog(u, 16, 18)), 0.02 * Math.sin(u * 30) * prog(u, 16, 18), -1, 0);
+      ctx.restore();
+      etiqueta(ctx, u, 16.1, 17.9, "e a maior nota vai para...", 470, { destaque: "maior" });
+      const kPl = mola(u, 16.3, MOLA.geleia);
+      if (img.pl_surpreso) em(ctx, 880, 1440, kPl, kPl, 0.06, 1, () => imagemCentrada(ctx, img.pl_surpreso, 0, 0, 240));
+      // vinheta apertando
+      const v = 0.45 * prog(u, 16, 18);
+      const g = ctx.createRadialGradient(W / 2, H * 0.45, 300, W / 2, H * 0.45, 1100);
+      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(1, `rgba(0,0,0,${v})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    function confete(ctx, u, u0) {
+      if (u < u0) return;
+      const t = (u - u0) * BEAT;
+      for (let i = 0; i < 70; i++) {
+        const r = mulberry32(300 + i);
+        const x = r() * W + Math.sin(t * 3 + i) * 40;
+        const y = -60 + (r() * 0.6 + 0.6) * 900 * t - 400 * r() + 80;
+        if (y > H) continue;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(t * (3 + r() * 6) + i);
+        ctx.fillStyle = [C.amarelo, C.laranja, C.azul, C.branco][i % 4];
+        ctx.fillRect(-9, -5, 18, 10);
+        ctx.restore();
+      }
+    }
+
+    function cenaVencedor(ctx, u) {
+      fundoPalco(ctx, u);
+      K.marca(ctx, true);
+      for (const e of ENTRADA) ficha(ctx, e.i, POS_FICHA[e.i].x, POS_FICHA[e.i].y, 1);
+      revelacao(ctx, u, { i: 0, u0: 18, u1: 24 }, true);
+      // medalha de ouro e trofeu
+      const kM = mola(u, 20.4, MOLA.pulo);
+      if (img.medalha_ouro && kM > 0) em(ctx, 250, 620, kM, kM, -0.15 + 0.05 * Math.sin(u * Math.PI), 1, () => imagemCentrada(ctx, img.medalha_ouro, 0, 0, 200));
+      // por que ganhou: as 3 partes que mais pontuaram
+      const partes = (itens[0].partes || []).slice(0, 3);
+      partes.forEach((p, j) => {
+        const k = mola(u, 21 + j * 0.45, MOLA.rapida);
+        if (k <= 0) return;
+        const y = 1500 + j * 66;
+        em(ctx, W / 2 + (1 - k) * 60, y, 1, 1, 0, clamp(k * 2), () => {
+          caixa(ctx, -400, -26, 800, 52, 14, "rgba(255,255,255,0.08)", 0, 0);
+          fonte(ctx, 800, 30, "Mono");
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = C.branco;
+          ctx.fillText(p.nome.toUpperCase().slice(0, 26), -380, 2);
+          const kb = E.outCubic(prog(u, 21.2 + j * 0.45, 22.2 + j * 0.45));
+          rr(ctx, 100, -12, 220, 24, 12);
+          ctx.fillStyle = "rgba(255,255,255,0.15)";
+          ctx.fill();
+          rr(ctx, 100, -12, Math.max(24, 220 * (p.pontos / p.max) * kb), 24, 12);
+          ctx.fillStyle = C.amarelo;
+          ctx.fill();
+          ctx.textAlign = "right";
+          ctx.fillStyle = C.branco;
+          ctx.fillText(`${Math.round(p.pontos * kb)}/${p.max}`, 390, 2);
+        });
+      });
+      etiqueta(ctx, u, 18.2, 20.2, "campeã do dia", 470, { destaque: "campeã" });
+      const kPl = mola(u, 19.6, MOLA.geleia);
+      if (img.pl_comemorando) em(ctx, 965, 965, kPl * 0.72, kPl * 0.72, 0.1 + 0.06 * Math.sin(u * Math.PI), 1, () => imagemCentrada(ctx, img.pl_comemorando, 0, 0, 260));
+      confete(ctx, u, 18.1);
+    }
+
+    function cenaCta(ctx, u) {
+      K.brilhosNoAr(ctx, u, C.amarelo);
+      K.marca(ctx, true);
+      const kPl = mola(u, 23.8, MOLA.pulo);
+      if (img.pl_celular) em(ctx, W / 2, 690 + (1 - kPl) * 120, kPl * 0.9, kPl * 0.9, 0.04 * Math.sin(u * Math.PI), 1, () => imagemCentrada(ctx, img.pl_celular, 0, 0, 400));
+      K.linhaMascara(ctx, R.cta.linha1, W / 2, 1140, 84, 800, "Display", C.branco, mola(u, 24, MOLA.rapida));
+      K.linhaMascara(ctx, R.cta.destaque, W / 2, 1250, 84, 800, "Display", C.tinta, mola(u, 24.3, MOLA.rapida), { marcaTexto: C.amarelo, kMarca: E.outCubic(prog(u, 24.6, 25.2)) });
+      K.toque(ctx, u, 25.6, W / 2 + 230, 1262);
+      etiqueta(ctx, u, 26.4, 30, R.cta.envio, 1440, { claro: true, destaque: "show", tam: 40 });
+    }
+
+    function amostras(t) {
+      const u = uDe(t);
+      const rapido = [
+        [3.6, 4.1],
+        [8.8, 9.9],
+        [14.8, 15.9],
+        [17.8, 18.4],
+        [23.6, 24.2],
+        [29.2, 30],
+      ];
+      return rapido.some(([a, b]) => u >= a && u <= b) ? 8 : 1;
+    }
+
+    function desenhar(ctx, t) {
+      const u = uDe(t);
+      ctx.save();
+      const tremer = (u0, amp) => {
+        if (u < u0) return;
+        const a = amp * Math.exp(-(u - u0) / 0.3);
+        if (a > 0.1) ctx.translate(a * ruido1(u * 24, 3), a * ruido1(u * 24, 12));
+      };
+      tremer(18.2, 24);
+      tremer(20.4, 10);
+      const empurra = (a, b, desA, desB) => {
+        const k = E.inOutExpo(prog(u, a, b));
+        ctx.save();
+        ctx.translate(0, -k * H);
+        desA();
+        ctx.restore();
+        ctx.save();
+        ctx.translate(0, (1 - k) * H);
+        desB();
+        ctx.restore();
+      };
+      const T = () => {
+        K.fundo(ctx, u, true);
+        cenaCta(ctx, u);
+      };
+      if (u < 4) cenaGancho(ctx, u, false);
+      else if (u < 16) cenaRodada(ctx, u);
+      else if (u < 18) cenaSuspense(ctx, u);
+      else if (u < 23.7) cenaVencedor(ctx, u);
+      else if (u < 24.2) empurra(23.7, 24.2, () => cenaVencedor(ctx, u), T);
+      else if (u < 29.3) T();
+      else {
+        const k = E.inOutExpo(prog(u, 29.3, 30));
+        ctx.save();
+        ctx.translate(-k * W, 0);
+        T();
+        ctx.restore();
+        ctx.save();
+        ctx.translate((1 - k) * W, 0);
+        cenaGancho(ctx, 3, true);
+        ctx.restore();
+      }
+      if (u < 23.7) barra(ctx, u);
+      // flash so na revelacao da campea
+      if (u >= 18.2 && u < 18.5) {
+        ctx.fillStyle = `rgba(255,255,255,${0.45 * (1 - prog(u, 18.2, 18.5))})`;
+        ctx.fillRect(-100, -100, W + 200, H + 200);
+      }
+      ctx.restore();
+    }
+    return { desenhar, amostras };
+  }
+
   // ---------- codificacao ----------
   function b64(u) {
     let s = "";
@@ -2059,6 +2522,7 @@
   }
 
   window.renderReel = async function renderReel(d) {
+    AVISOS = [];
     NUM = d.fontes.some((f) => f.nome === "Numeros") ? "Numeros" : "Mono";
     ESTILO_NUM = d.estiloNumeros === "figurinha" ? "figurinha" : "chapado";
     for (const f of d.fontes) {
@@ -2075,7 +2539,7 @@
     const bctx = buf.getContext("2d", { alpha: false });
     ctx.imageSmoothingQuality = "high";
     bctx.imageSmoothingQuality = "high";
-    const cena = d.roteiro.modelo === "top3" ? criarCenaTop3(d, { img }) : d.roteiro.modelo === "raiox" ? criarCenaRaioX(d, { img }) : criarCena(d, { img });
+    const cena = d.roteiro.modelo === "top3" ? criarCenaTop3(d, { img }) : d.roteiro.modelo === "raiox" ? criarCenaRaioX(d, { img }) : d.roteiro.modelo === "shownota" ? criarCenaShowNota(d, { img }) : criarCena(d, { img });
     const total = Math.round(d.roteiro.segundos * FPS);
 
     // desfoque de movimento por acumulacao de sub-quadros onde ha pressa
@@ -2128,8 +2592,26 @@
       },
     });
     enc.configure({ codec, width: W, height: H, bitrate: 12_000_000, framerate: FPS, latencyMode: "quality", avc: { format: "avc" } });
+    // quadros medidos: o primeiro (gancho), a capa e um a cada 2s
+    const capa = Math.round(((d.roteiro.capaMs || 0) / 1000) * FPS);
+    const medidas = [];
+    const medir = (f) => {
+      const im = ctx.getImageData(0, 0, W, H).data;
+      let n = 0;
+      let soma = 0;
+      let soma2 = 0;
+      for (let i = 0; i < im.length; i += 4 * 97) {
+        const l = 0.3 * im[i] + 0.59 * im[i + 1] + 0.11 * im[i + 2];
+        soma += l;
+        soma2 += l * l;
+        n++;
+      }
+      const media = soma / n;
+      medidas.push({ t: +(f / FPS).toFixed(2), desvio: +Math.sqrt(Math.max(0, soma2 / n - media * media)).toFixed(1) });
+    };
     for (let f = 0; f < total; f++) {
       quadro(f);
+      if (f === 0 || f === capa || f % (FPS * 2) === 0) medir(f);
       const vf = new VideoFrame(canvas, { timestamp: Math.round((f * 1e6) / FPS), duration: Math.round(1e6 / FPS) });
       enc.encode(vf, { keyFrame: f % FPS === 0 });
       vf.close();
@@ -2140,6 +2622,6 @@
     enc.close();
     if (falha) return { erro: falha };
     for (let i = 1; i < quadros.length; i++) if (quadros[i].ts <= quadros[i - 1].ts) return { erro: "codificador gerou quadros fora de ordem" };
-    return { codec, avcC, quadros: quadros.map((q) => ({ b64: q.b64, chave: q.chave })) };
+    return { codec, avcC, quadros: quadros.map((q) => ({ b64: q.b64, chave: q.chave })), critica: { avisos: AVISOS, medidas } };
   };
 })();

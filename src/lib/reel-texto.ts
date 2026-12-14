@@ -117,3 +117,24 @@ export function legendaRaioX(o: OfertaReel, prova: { referencia: number; inflado
   ];
   return linhas.join("\n").replace(/[—–]/g, ",").slice(0, 2200);
 }
+
+/** Legenda do Reels "show da nota": a busca primeiro, depois o placar. */
+export function legendaShowNota(ofertas: Array<OfertaReel & { nota: number }>, semente: number): string {
+  const ord = [...ofertas.slice(0, 3)].sort((a, b) => b.nota - a.nota);
+  const linha = (o: OfertaReel & { nota: number }, i: number) => `${["🥇", "🥈", "🥉"][i]} ${tituloCurto(o.titulo, 60)}: nota ${o.nota}, ${reais(o.preco)}`;
+  const lojas = [...new Set(ord.map((o) => hashtagDaLoja(o.loja)).filter(Boolean))].slice(0, 2);
+  const linhas = [
+    "promoções de hoje: qual oferta leva a maior nota do dois pila? 🎤",
+    "",
+    "a nota vai de 0 a 100 e soma desconto conferido, preço do mês, loja e se vale a pena.",
+    "",
+    ...ord.map(linha),
+    "",
+    FECHOS[Math.abs(semente) % FECHOS.length],
+    "os links estão no grupo do whats do dois pila, que você acha no link da bio 📲",
+    "segue: amanhã tem outro show 👀",
+    "",
+    ["#achadinhos", "#promoção", "#ofertasdodia", ...lojas].slice(0, 5).join(" "),
+  ];
+  return linhas.join("\n").replace(/[—–]/g, ",").slice(0, 2200);
+}

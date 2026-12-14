@@ -248,3 +248,67 @@ export function montarRoteiroRaioX(o: OfertaRoteiro, p: ProvaRaioX): RoteiroRaio
     capaMs: 19_300,
   };
 }
+
+// ---------- modelo "show da nota" (~21s): game show das notas do dois pila ----------
+
+export interface ItemShowNota {
+  titulo: string;
+  loja: string;
+  preco: number;
+  precoAntigo: number | null;
+  pct: number;
+  nota: number;
+  /** As partes da nota que mais pontuaram (para o "por que ganhou"). */
+  partes: Array<{ nome: string; pontos: number; max: number }>;
+}
+
+export interface RoteiroShowNota {
+  modelo: "shownota";
+  segundos: number;
+  bpm: number;
+  gancho: [string, string];
+  /** Do 1o ao 3o lugar (maior nota primeiro). */
+  itens: ItemShowNota[];
+  cta: { linha1: string; destaque: string; envio: string };
+  capaMs: number;
+}
+
+export const SEGUNDOS_SHOWNOTA = 20.9;
+
+/** Nome curto das partes da nota para a tela (as do sistema sao longas). */
+export function nomeDaParte(nome: string): string {
+  const n = nome.toLowerCase();
+  if (n.includes("desconto")) return "desconto";
+  if (n.includes("posi") || n.includes("preço") || n.includes("preco")) return "preço do mês";
+  if (n.includes("loja")) return "loja";
+  if (n.includes("comiss")) return "vale a pena";
+  if (n.includes("cupom")) return "cupom";
+  return n.slice(0, 22);
+}
+
+export function montarRoteiroShowNota(ofertas: Array<OfertaRoteiro & { nota: number; partes?: Array<{ nome: string; pontos: number; max: number }> }>): RoteiroShowNota {
+  if (ofertas.length < 3) throw new Error("Show da nota precisa de 3 ofertas.");
+  const tres = [...ofertas.slice(0, 3)].sort((a, b) => b.nota - a.nota);
+  return {
+    modelo: "shownota",
+    segundos: SEGUNDOS_SHOWNOTA,
+    bpm: BPM,
+    gancho: ["qual oferta leva", "a maior nota hoje?"],
+    itens: tres.map((o) => ({
+      titulo: nomeCurto(o.titulo),
+      loja: nomeLoja(o.loja),
+      preco: o.preco,
+      precoAntigo: o.preco_antigo && o.preco_antigo > o.preco ? o.preco_antigo : null,
+      pct: descontoReal(o),
+      nota: Math.max(0, Math.min(100, Math.round(o.nota))),
+      partes: (o.partes || [])
+        .filter((p) => p.max > 0 && p.pontos > 0)
+        .sort((a, b) => b.pontos / b.max - a.pontos / a.max || b.pontos - a.pontos)
+        .slice(0, 3)
+        .map((p) => ({ nome: nomeDaParte(p.nome), pontos: Math.round(p.pontos), max: p.max })),
+    })),
+    cta: { linha1: "o link tá no", destaque: "grupo do whats", envio: "segue: amanhã tem outro show" },
+    // capa: a campea revelada com a nota cheia e a medalha
+    capaMs: 15_600,
+  };
+}

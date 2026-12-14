@@ -5,9 +5,10 @@
  */
 import { getDb, type Oferta } from "./db";
 import { gerarArteStory } from "./arte-story";
-import { gerarReel, gerarReelRaioX, gerarReelTop3, type VideoReel } from "./reel-video";
-import { legendaRaioX, legendaReel, legendaTop3, type OfertaReel } from "./reel-texto";
+import { gerarReel, gerarReelRaioX, gerarReelShowNota, gerarReelTop3, type VideoReel } from "./reel-video";
+import { legendaRaioX, legendaReel, legendaShowNota, legendaTop3, type OfertaReel } from "./reel-texto";
 import type { ProvaRaioX } from "./reel-roteiro";
+import { criticarReel, registrarCritica } from "./reel-critica";
 import { legendaInstagram, textoParaRede, threadThreads, threadX, TOPICO_THREADS, type OfertaTexto } from "./texto-redes";
 import { gerarArteApresentacao, gerarArteFeedInstagram } from "./arte-achado";
 import { APRESENTACAO_THREADS, LEGENDA_APRESENTACAO_INSTAGRAM, LIMITE_TEXTO, precisaApresentacao, validarTextoApresentacao } from "./apresentacao-redes";
@@ -828,6 +829,16 @@ export async function publicarReelTop3(
   return publicarVideoReel(canalId, () => gerarReelTop3(ofertas), legendaTop3(ofertas, semente), "top-3-do-dia.mp4", esperar);
 }
 
+/** Reels "show da nota": 3 ofertas reveladas da menor para a maior nota. */
+export async function publicarReelShowNota(
+  canalId: string,
+  ofertas: Array<OfertaReel & { imagem_url: string; nota: number; partes?: Array<{ nome: string; pontos: number; max: number }> }>,
+  semente: number,
+  esperar: (ms: number) => Promise<void> = (ms) => new Promise((ok) => setTimeout(ok, ms))
+): Promise<{ ok: boolean; detalhe: string }> {
+  return publicarVideoReel(canalId, () => gerarReelShowNota(ofertas), legendaShowNota(ofertas, semente), "show-da-nota.mp4", esperar);
+}
+
 /** Reels "raio-x do preco" (so com prova do historico: ver raiox.ts). */
 export async function publicarReelRaioX(
   canalId: string,
@@ -851,6 +862,10 @@ async function publicarVideoReel(
     if (!cota.ok) return { ok: false, detalhe: `sem cota no Buffer hoje (${cota.motivo})` };
     const conta = await contaDoCanal(canalId);
     const reel = await gerar();
+    // Critica automatica: video com problema grave nao sai (o agendador tenta outro modelo)
+    const critica = criticarReel(reel);
+    registrarCritica("modelo" in reel.roteiro ? String(reel.roteiro.modelo) : "adivinha", critica);
+    if (!critica.aprovado) return { ok: false, detalhe: `crítica reprovou: ${critica.graves.join("; ")}` };
     const id = await subirArquivo(conta, reel.mp4, nomeArquivo);
     const input = {
       channelId: canalId,

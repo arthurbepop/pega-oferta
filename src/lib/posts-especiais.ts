@@ -6,7 +6,7 @@
  */
 import { getConfigOperacao, getDb, type Conexao } from "./db";
 import { enviarParaConexao, fotoConfiavel, inicioDoDiaISO, PREFIXO_TELEGRAM, whatsComCodigo } from "./disparador";
-import { PREFIXO_BUFFER, publicarChamadaGrupo, publicarReel, publicarReelRaioX, publicarReelTop3, publicarSequenciaX } from "./buffer";
+import { PREFIXO_BUFFER, publicarChamadaGrupo, publicarReel, publicarReelRaioX, publicarReelShowNota, publicarReelTop3, publicarSequenciaX } from "./buffer";
 import { ofertaParaRaioX } from "./raiox";
 import { gerarReel, gerarReelTop3 } from "./reel-video";
 import { cabecalhosWhatsapp } from "./segredo-interno";
@@ -332,12 +332,15 @@ export function ofertasDoDiaParaReel(usados: string[] = lerConfigPostsEspeciais(
     .all(inicioDoDiaISO()) as unknown as Array<DadosNota & { id: string; titulo: string; loja: string; preco: number; preco_antigo: number | null; desconto_pct: number | null; cupom: string | null; imagem_url: string; hash_dedup: string; criado_em: string; nichos: string | null }>;
   const ordenadas = linhas
     .filter((o) => !usados.includes(o.hash_dedup || o.id))
-    .map((o) => ({ o, foto: fotoConfiavel(o), nota: notaOferta(o, contextoDaNota(o)).nota }))
+    .map((o) => {
+      const n = notaOferta(o, contextoDaNota(o));
+      return { o, foto: fotoConfiavel(o), nota: n.nota, partes: n.partes };
+    })
     .filter((x) => x.foto)
     .sort((a, b) => b.nota - a.nota);
   const vistos = new Set<string>();
   const nichos = new Set<string>();
-  const saida: Array<(typeof linhas)[number] & { imagem_url: string }> = [];
+  const saida: Array<(typeof linhas)[number] & { imagem_url: string; nota: number; partes: Array<{ nome: string; pontos: number; max: number }> }> = [];
   const chaveDe = (t: string) => t.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(/\s+/).slice(0, 4).join(" ");
   const nichoDe = (o: { nichos?: string | null }) => (o.nichos || "").split(",")[0].trim();
   // 1a passada: um produto por nicho (o top 3 fica variado); 2a: completa com os melhores
@@ -350,7 +353,7 @@ export function ofertasDoDiaParaReel(usados: string[] = lerConfigPostsEspeciais(
       if (soNichoNovo && nicho && nichos.has(nicho)) continue;
       vistos.add(chave);
       if (nicho) nichos.add(nicho);
-      saida.push({ ...x.o, imagem_url: x.foto as string });
+      saida.push({ ...x.o, imagem_url: x.foto as string, nota: x.nota, partes: x.partes });
     }
   }
   // de volta na ordem da nota (1o lugar = melhor nota)
@@ -362,9 +365,12 @@ export function ofertasDoDiaParaReel(usados: string[] = lerConfigPostsEspeciais(
  * Modelo do Reels do dia: "top 3" na quarta e no domingo (se houver 3 ofertas); nos outros dias o
  * "raio-x" quando alguma oferta tem prova do historico (menor preco do mes); senao o "adivinha".
  */
-export function modeloDoReel(semana: number, ofertasDisponiveis: number, temRaioX = false): "top3" | "raiox" | "adivinha" {
+export function modeloDoReel(semana: number, ofertasDisponiveis: number, temRaioX = false): "top3" | "raiox" | "shownota" | "adivinha" {
   if ((semana === 3 || semana === 0) && ofertasDisponiveis >= 3) return "top3";
-  return temRaioX ? "raiox" : "adivinha";
+  if (temRaioX) return "raiox";
+  // show da nota na terca, quinta e sabado (precisa de 3 ofertas); nos outros dias o "adivinha"
+  if ((semana === 2 || semana === 4 || semana === 6) && ofertasDisponiveis >= 3) return "shownota";
+  return "adivinha";
 }
 
 export const VERSAO_AMOSTRA_REEL = "motion-v8-top3";
@@ -556,14 +562,22 @@ export async function tickPostsEspeciais(): Promise<string[]> {
           }
           const raiox = ofertaParaRaioX(ofertas);
           const modelo = modeloDoReel(semana, ofertas.length, Boolean(raiox));
-          const usadas = modelo === "top3" ? ofertas : modelo === "raiox" && raiox ? [raiox.oferta] : ofertas.slice(0, 1);
+          let usadas = modelo === "top3" || modelo === "shownota" ? ofertas : modelo === "raiox" && raiox ? [raiox.oferta] : ofertas.slice(0, 1);
           const canal = d.jid.slice(PREFIXO_BUFFER.length);
-          const r =
+          let r =
             modelo === "top3"
               ? await publicarReelTop3(canal, usadas, diaDoAno)
-              : modelo === "raiox" && raiox
-                ? await publicarReelRaioX(canal, raiox.oferta, raiox.prova, diaDoAno)
-                : await publicarReel(canal, usadas[0], diaDoAno);
+              : modelo === "shownota"
+                ? await publicarReelShowNota(canal, usadas, diaDoAno)
+                : modelo === "raiox" && raiox
+                  ? await publicarReelRaioX(canal, raiox.oferta, raiox.prova, diaDoAno)
+                  : await publicarReel(canal, usadas[0], diaDoAno);
+          // a critica automatica segurou o video: tenta o modelo simples com a melhor oferta
+          if (!r.ok && /crítica reprovou/.test(r.detalhe) && modelo !== "adivinha") {
+            notas.push(`reels ${d.nome} (${modelo}): ${r.detalhe}; tentando o adivinha`);
+            usadas = ofertas.slice(0, 1);
+            r = await publicarReel(canal, usadas[0], diaDoAno);
+          }
           if (r.ok) {
             const atual = lerConfigPostsEspeciais();
             gravar({ ...atual, reels_usados: [...usadas.map((o) => o.hash_dedup || o.id), ...atual.reels_usados].slice(0, 30) });
