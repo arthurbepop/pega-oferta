@@ -126,6 +126,12 @@ export async function dadosDePrecoML(url: string): Promise<Record<string, unknow
  */
 let ultimoStatus = 0;
 let semAppAte = 0;
+let erroToken = "";
+
+/** Ultimo erro ao pedir o token do app (vazio = sem app ou token ok). Sem segredo no texto. */
+export function erroTokenML(): string {
+  return erroToken;
+}
 
 /** Ultimo HTTP status da API do ML (0 = nenhuma chamada ainda ou erro de rede). */
 export function ultimoStatusML(): number {
@@ -141,8 +147,10 @@ export async function getML(caminho: string): Promise<Record<string, unknown> | 
   let t: string | null = null;
   try {
     t = await tokenML();
-  } catch {
+    erroToken = "";
+  } catch (err) {
     t = null;
+    erroToken = (err instanceof Error ? err.message : String(err)).slice(0, 160);
   }
   // Sem app configurado, tenta a API publica; se o ML exigir login (401/403), espera 6 h
   if (!t && Date.now() < semAppAte) return null;

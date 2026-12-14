@@ -18,7 +18,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { getDb } from "./db";
-import { getML, mlDisponivel, ultimoStatusML } from "./ml-api";
+import { appMLConfigurado, erroTokenML, getML, mlDisponivel, ultimoStatusML } from "./ml-api";
 import { chaveDoProduto, mesmoProduto, tipoDaChave } from "./produto-chave";
 import { avaliarPreco, type ObsPreco, type SnapMercado, type TipoObs } from "./referencia-preco";
 
@@ -351,7 +351,9 @@ export async function tickMonitorPrecos(): Promise<string[]> {
       }
     }
     corrigidas = corrigirDeInfladoRecentes();
-    gravarSituacao({ novas, conferidos, corrigidas, erros, status_api_ml: ultimoStatusML(), notas: notas.slice(0, 5) });
+    gravarSituacao({ novas, conferidos, corrigidas, erros, status_api_ml: ultimoStatusML(),
+      app_ml_cadastrado: Boolean(appMLConfigurado().client_id && appMLConfigurado().tem_secret),
+      erro_token_ml: erroTokenML(), notas: notas.slice(0, 5) });
   } finally {
     rodando = false;
   }
