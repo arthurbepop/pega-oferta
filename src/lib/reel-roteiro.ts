@@ -179,7 +179,7 @@ export function montarRoteiroTop3(ofertas: OfertaRoteiro[]): RoteiroTop3 {
   };
 }
 
-// ---------- modelo "raio-x do preco" (16s): o loop da dopamina ----------
+// ---------- modelo "raio-x do preco" (23s): o loop da dopamina ----------
 
 /** O que o historico robusto provou sobre a oferta (vem de referencia-preco / monitor-precos). */
 export interface ProvaRaioX {
@@ -215,7 +215,7 @@ export interface RoteiroRaioX {
   capaMs: number;
 }
 
-export const SEGUNDOS_RAIOX = 16;
+export const SEGUNDOS_RAIOX = 23;
 
 /**
  * So vale fazer o raio-x quando a historia tem final verdadeiro: hoje e o menor preco em 30 dias
@@ -245,6 +245,6 @@ export function montarRoteiroRaioX(o: OfertaRoteiro, p: ProvaRaioX): RoteiroRaio
     leituras: p.leituras,
     cta: { linha1: "o link tá no", destaque: "grupo do whats", envio: "segue: amanhã tem outro raio-x" },
     // capa: o veredito (carimbo + preco), no centro seguro
-    capaMs: 10_600,
+    capaMs: 14_900,
   };
 }

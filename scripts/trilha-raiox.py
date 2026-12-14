@@ -12,7 +12,15 @@ from pathlib import Path
 import numpy as np
 
 SR = 48000
-DUR = 16.0
+# o gancho (0-2s) corre no ritmo; o resto anda 1,5x mais devagar para dar tempo de ler
+ESTICA = 1.5
+
+
+def T(seg):
+    return seg if seg <= 2 else 2 + (seg - 2) * ESTICA
+
+
+DUR = T(16.0)
 BEAT = 0.5
 N = int(SR * DUR)
 rng = np.random.default_rng(7)
@@ -212,38 +220,40 @@ for k in range(4):
 por(pad([57, 60, 64], 2.0, 0.05), 0)
 
 # 2-4s: scanner (bumbo abafado + arpejo)
-for k in range(4):
-    por(lowpass(kick(0.8), 300), 2 + k * BEAT)
+b = 2.0
+while b < T(4) - 1e-6:
+    por(lowpass(kick(0.8), 300), b)
+    b += BEAT
 arp = [57, 60, 64, 69, 64, 60, 57, 60]
-for k in range(16):
+for k in range(int((T(4) - 2) / 0.125)):
     por(pluck(arp[k % 8] + 12, 0.2, 2200), 2 + k * 0.125, 0.8, pan=0.2 if k % 2 else -0.2)
-por(pad([45, 52, 57], 2.0, 0.05), 2)
+por(pad([45, 52, 57], T(4) - 2, 0.05), 2)
 
 # 4-7s: prova (groove cheio)
-compasso_groove(4, 7)
-linha_baixo(4, 7, [33, 33, 29, 31])
-por(pad([57, 60, 64], 3.0, 0.045), 4)
+compasso_groove(T(4), T(7))
+linha_baixo(T(4), T(7), [33, 33, 29, 31])
+por(pad([57, 60, 64], T(7) - T(4), 0.045), T(4))
 
 # 7-8,5s: a finta. Musica some: so relogio e drone
-for k in range(6):
-    por(relogio(), 7.05 + k * 0.25)
-t = t_(1.5)
-por(np.sin(2 * np.pi * hz(33) * t) * np.minimum(1, t / 0.2) * 0.18, 7.0)
+for k in range(int((T(8.5) - T(7)) / 0.25)):
+    por(relogio(), T(7) + 0.05 + k * 0.25)
+t = t_(T(8.5) - T(7))
+por(np.sin(2 * np.pi * hz(33) * t) * np.minimum(1, t / 0.2) * 0.18, T(7))
 
 # 8,5-12s: veredito (drop maior, brilhante)
-compasso_groove(8.5, 12)
-linha_baixo(8.5, 12, [36, 36, 41, 43])
-for k in range(7):
+compasso_groove(T(8.5), T(12))
+linha_baixo(T(8.5), T(12), [36, 36, 41, 43])
+for k in range(int((T(12) - T(8.5)) / BEAT)):
     acorde = [[60, 64, 67], [60, 64, 67], [65, 69, 72], [67, 71, 74]][(k // 2) % 4]
     for n in acorde:
-        por(pluck(n + 12, 0.3, 4000), 8.5 + k * BEAT + 0.25, 0.7)
-por(pad([60, 64, 67, 72], 3.5, 0.05), 8.5)
+        por(pluck(n + 12, 0.3, 4000), T(8.5) + k * BEAT + 0.25, 0.7)
+por(pad([60, 64, 67, 72], T(12) - T(8.5), 0.05), T(8.5))
 
-# 12-15s: chamada (groove leve) e 15-16s riser de volta ao comeco
-compasso_groove(12, 15, cheio=False, leve=True)
-linha_baixo(12, 15, [36, 41])
-por(pad([60, 64, 67], 3.0, 0.04), 12)
-por(riser(1.0), 15.0, 0.8)
+# 12-15s: chamada (groove leve) e o riser de volta ao comeco
+compasso_groove(T(12), T(15), cheio=False, leve=True)
+linha_baixo(T(12), T(15), [36, 41])
+por(pad([60, 64, 67], T(15) - T(12), 0.04), T(12))
+por(riser(T(16) - T(15)), T(15), 0.8)
 
 # ---------- design de som (banco do earshot), nos mesmos instantes do motor ----------
 # Cada efeito e renderizado pelo earshot (MIT, sem rede) e posicionado pelo PICO que o ouvido escuta,
@@ -279,6 +289,7 @@ def banco(som, ganho=1.0, **knobs):
 
 
 def efeito(som, t_pico, ganho=1.0, pan=0.0, **knobs):
+    t_pico = T(t_pico)
     x, pico = banco(som, ganho, **knobs)
     t0 = t_pico - pico
     if t0 < 0:

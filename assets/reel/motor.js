@@ -1508,8 +1508,8 @@
       ctx.textBaseline = "middle";
       ctx.textAlign = "left";
       ctx.fillStyle = claro ? C.tinta : C.branco;
-      const seg = Math.floor(u / 2);
-      ctx.fillText(`0:${String(seg).padStart(2, "0")} / 0:16`, x0, y + 46);
+      const seg = Math.floor(segDe(u));
+      ctx.fillText(`0:${String(seg).padStart(2, "0")} / 0:23`, x0, y + 46);
       ctx.textAlign = "right";
       ctx.fillStyle = claro ? C.tinta : C.amarelo;
       ctx.fillText(atual[1], x1, y + 46);
@@ -1913,8 +1913,12 @@
       etiqueta(ctx, u, 26.4, 30, R.cta.envio, 1440, { claro: true, destaque: "raio-x", tam: 40 });
     }
 
+    // o gancho (0-2s) corre no ritmo; o resto anda 1,5x mais devagar para dar tempo de ler
+    const ESTICA = 1.5;
+    const uDe = (t) => (t <= 2 ? t / BEAT : 4 + (t - 2) / (BEAT * ESTICA));
+    const segDe = (u) => (u <= 4 ? u * BEAT : 2 + (u - 4) * BEAT * ESTICA);
     function amostras(t) {
-      const u = t / BEAT;
+      const u = uDe(t);
       const rapido = [
         [3.6, 4.1],
         [7.7, 8.3],
@@ -1927,7 +1931,7 @@
     }
 
     function desenhar(ctx, t) {
-      const u = t / BEAT;
+      const u = uDe(t);
       ctx.save();
       const tremer = (u0, amp) => {
         if (u < u0) return;
