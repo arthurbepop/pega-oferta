@@ -148,6 +148,14 @@ const AJUSTES: Array<{ chave: string; aplicar: () => void }> = [
     },
   },
   {
+    // 14/12/2026: o Threads saiu (posts apagados, zero engajamento) e o TikTok entrou no Buffer.
+    // Desliga os destinos do Threads; o TikTok recebe so os Reels (posts-especiais, tiktok_canal)
+    chave: "threads_desligado_2026_12_14",
+    aplicar: () => {
+      getDb().prepare("UPDATE grupos_auto SET ativo = 0 WHERE instancia = 'threads'").run();
+    },
+  },
+  {
     // 13/12/2026: o Threads removeu posts por spam (volume alto). Ofertas no Threads com
     // espaco de 2h30 entre elas (o teto de 6 por dia fica em lib/instagram-criterio)
     chave: "threads_150min_2026_12_13",

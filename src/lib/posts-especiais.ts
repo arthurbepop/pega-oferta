@@ -52,6 +52,8 @@ export interface ConfigPostsEspeciais {
   reels_usados: string[];
   /** Controle interno: versao do Reels ja conferida no PC (gera uma amostra sem postar). */
   reels_amostra: string;
+  /** Canal do TikTok no Buffer (os Reels saem nele tambem). Vazio = desligado. */
+  tiktok_canal: string;
   /** Controle interno: "<tipo>:<horario>:<jid>" -> dia (YYYY-MM-DD) em que ja saiu. */
   feitos: Record<string, string>;
 }
@@ -72,6 +74,7 @@ const PADRAO: ConfigPostsEspeciais = {
   reels_hora: "20:00",
   reels_usados: [],
   reels_amostra: "",
+  tiktok_canal: "6b2031f7b77058c040c0931c",
   feitos: {},
 };
 
@@ -305,7 +308,7 @@ function desistir(chave: string, dia: string): boolean {
 /** Redes do Buffer que recebem a chamada para o grupo (a rede fica no campo instancia). */
 export function destinosDaChamada(): Destino[] {
   return getDb()
-    .prepare("SELECT jid, nome, instancia FROM grupos_auto WHERE ativo = 1 AND jid LIKE 'buffer:%' AND instancia IN ('twitter', 'threads', 'instagram') ORDER BY nome")
+    .prepare("SELECT jid, nome, instancia FROM grupos_auto WHERE ativo = 1 AND jid LIKE 'buffer:%' AND instancia IN ('twitter', 'instagram') ORDER BY nome")
     .all() as unknown as Destino[];
 }
 
@@ -546,45 +549,51 @@ export async function tickPostsEspeciais(): Promise<string[]> {
     if (cfg.reels_ligado && cfg.reels_amostra !== VERSAO_AMOSTRA_REEL) {
       notas.push(`reels amostra: ${await gerarAmostraReel()}`);
     }
-    // Reels do achado do dia no Instagram, 1 vez por dia
+    // Reels do dia no Instagram e no TikTok, 1 vez por dia (o mesmo modelo e as mesmas ofertas nas duas redes)
     if (cfg.reels_ligado) {
       const desde = minuto - minutoDe(cfg.reels_hora);
       if (desde >= 0 && desde <= TOLERANCIA_MIN) {
         const { diaDoAno, semana } = agoraNoFuso();
-        for (const d of destinosDaChamada().filter((x) => x.instancia === "instagram")) {
-          const chave = `reels:${cfg.reels_hora}:${d.jid}`;
-          if (lerConfigPostsEspeciais().feitos[chave] === dia) continue;
-          const ofertas = ofertasDoDiaParaReel();
+        const alvos = [
+          ...destinosDaChamada()
+            .filter((x) => x.instancia === "instagram")
+            .map((x) => ({ nome: x.nome, canal: x.jid.slice(PREFIXO_BUFFER.length), rede: "instagram" as const, chave: `reels:${cfg.reels_hora}:${x.jid}` })),
+          ...(cfg.tiktok_canal ? [{ nome: "tiktok", canal: cfg.tiktok_canal, rede: "tiktok" as const, chave: `reels:${cfg.reels_hora}:tiktok:${cfg.tiktok_canal}` }] : []),
+        ].filter((x) => lerConfigPostsEspeciais().feitos[x.chave] !== dia);
+        // ofertas e modelo escolhidos uma vez: as duas redes recebem o mesmo Reels
+        const ofertas = alvos.length ? ofertasDoDiaParaReel() : [];
+        const raiox = ofertas.length ? ofertaParaRaioX(ofertas) : null;
+        const modelo = modeloDoReel(semana, ofertas.length, Boolean(raiox));
+        let usadasNoDia: string[] = [];
+        for (const a of alvos) {
           if (!ofertas.length) {
-            marcarFeito(chave, dia);
-            notas.push(`reels ${d.nome}: pulado (nenhuma oferta com foto hoje)`);
+            marcarFeito(a.chave, dia);
+            notas.push(`reels ${a.nome}: pulado (nenhuma oferta com foto hoje)`);
             continue;
           }
-          const raiox = ofertaParaRaioX(ofertas);
-          const modelo = modeloDoReel(semana, ofertas.length, Boolean(raiox));
           let usadas = modelo === "top3" || modelo === "shownota" ? ofertas : modelo === "raiox" && raiox ? [raiox.oferta] : ofertas.slice(0, 1);
-          const canal = d.jid.slice(PREFIXO_BUFFER.length);
           let r =
             modelo === "top3"
-              ? await publicarReelTop3(canal, usadas, diaDoAno)
+              ? await publicarReelTop3(a.canal, usadas, diaDoAno, undefined, a.rede)
               : modelo === "shownota"
-                ? await publicarReelShowNota(canal, usadas, diaDoAno)
+                ? await publicarReelShowNota(a.canal, usadas, diaDoAno, undefined, a.rede)
                 : modelo === "raiox" && raiox
-                  ? await publicarReelRaioX(canal, raiox.oferta, raiox.prova, diaDoAno)
-                  : await publicarReel(canal, usadas[0], diaDoAno);
+                  ? await publicarReelRaioX(a.canal, raiox.oferta, raiox.prova, diaDoAno, undefined, a.rede)
+                  : await publicarReel(a.canal, usadas[0], diaDoAno, undefined, a.rede);
           // a critica automatica segurou o video: tenta o modelo simples com a melhor oferta
           if (!r.ok && /crítica reprovou/.test(r.detalhe) && modelo !== "adivinha") {
-            notas.push(`reels ${d.nome} (${modelo}): ${r.detalhe}; tentando o adivinha`);
+            notas.push(`reels ${a.nome} (${modelo}): ${r.detalhe}; tentando o adivinha`);
             usadas = ofertas.slice(0, 1);
-            r = await publicarReel(canal, usadas[0], diaDoAno);
+            r = await publicarReel(a.canal, usadas[0], diaDoAno, undefined, a.rede);
           }
-          if (r.ok) {
-            const atual = lerConfigPostsEspeciais();
-            gravar({ ...atual, reels_usados: [...usadas.map((o) => o.hash_dedup || o.id), ...atual.reels_usados].slice(0, 30) });
-          }
+          if (r.ok) usadasNoDia = [...new Set([...usadasNoDia, ...usadas.map((o) => o.hash_dedup || o.id)])];
           const semCota = !r.ok && /sem cota/.test(r.detalhe);
-          if (r.ok || semCota || desistir(chave, dia)) marcarFeito(chave, dia);
-          notas.push(`reels ${d.nome} (${modelo}): ${r.ok ? "ok" : r.detalhe}`);
+          if (r.ok || semCota || desistir(a.chave, dia)) marcarFeito(a.chave, dia);
+          notas.push(`reels ${a.nome} (${modelo}): ${r.ok ? "ok" : r.detalhe}`);
+        }
+        if (usadasNoDia.length) {
+          const atual = lerConfigPostsEspeciais();
+          gravar({ ...atual, reels_usados: [...usadasNoDia, ...atual.reels_usados].slice(0, 30) });
         }
       }
     }

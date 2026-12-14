@@ -31,7 +31,7 @@ test("textos na voz do dois pila: minusculas, sem travessao, cabem no X, link ce
   assert.notEqual(chamadaDoDia(1), chamadaDoDia(2), "gira por dia");
 });
 
-test("chamada vai so para X, Threads e Instagram ativos e vem ligada por padrao as 18h", () => {
+test("chamada vai so para X e Instagram ativos (Threads saiu) e vem ligada por padrao as 18h", () => {
   const db = getDb();
   const agora = new Date().toISOString();
   const ins = db.prepare(
@@ -44,7 +44,7 @@ test("chamada vai so para X, Threads e Instagram ativos e vem ligada por padrao 
   ins.run("buffer:li1", "LinkedIn", "linkedin", 1, agora);
   ins.run("buffer:x2", "X desligado", "twitter", 0, agora);
   ins.run("120363@g.us", "grupo whats", "principal", 1, agora);
-  assert.deepEqual(destinosDaChamada().map((d) => d.jid).sort(), ["buffer:ig1", "buffer:th1", "buffer:x1"]);
+  assert.deepEqual(destinosDaChamada().map((d) => d.jid).sort(), ["buffer:ig1", "buffer:x1"]);
   const cfg = lerConfigPostsEspeciais();
   assert.equal(cfg.chamada_ligado, true);
   assert.equal(cfg.chamada_hora, "18:00");

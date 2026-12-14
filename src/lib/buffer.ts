@@ -463,7 +463,7 @@ async function criarPost(conta: ContaBuffer, input: Record<string, unknown>, ond
     const d = await graphql<ResultadoPost>(conta.chave, CRIAR_POST, { input });
     const p = d.createPost?.post;
     if (!p) return { ok: false, detalhe: d.createPost?.message || `O Buffer não aceitou o ${onde}.` };
-    if (p.status === "error") return { ok: false, detalhe: `O Buffer aceitou, mas o Instagram recusou o ${onde}.` };
+    if (p.status === "error") return { ok: false, detalhe: `O Buffer aceitou, mas a rede recusou o ${onde}.` };
     return { ok: true, detalhe: "" };
   } catch (e) {
     return { ok: false, detalhe: e instanceof Error ? e.message : `Falha no ${onde}.` };
@@ -814,9 +814,10 @@ export async function publicarReel(
   canalId: string,
   oferta: OfertaReel & { imagem_url: string },
   semente: number,
-  esperar: (ms: number) => Promise<void> = (ms) => new Promise((ok) => setTimeout(ok, ms))
+  esperar: (ms: number) => Promise<void> = (ms) => new Promise((ok) => setTimeout(ok, ms)),
+  rede: "instagram" | "tiktok" = "instagram"
 ): Promise<{ ok: boolean; detalhe: string }> {
-  return publicarVideoReel(canalId, () => gerarReel(oferta, semente), legendaReel(oferta, semente), "achado-do-dia.mp4", esperar);
+  return publicarVideoReel(canalId, () => gerarReel(oferta, semente), legendaReel(oferta, semente), "achado-do-dia.mp4", esperar, rede);
 }
 
 /** Reels "top 3 do dia" (as ofertas vem do 1o ao 3o lugar). */
@@ -824,9 +825,10 @@ export async function publicarReelTop3(
   canalId: string,
   ofertas: Array<OfertaReel & { imagem_url: string }>,
   semente: number,
-  esperar: (ms: number) => Promise<void> = (ms) => new Promise((ok) => setTimeout(ok, ms))
+  esperar: (ms: number) => Promise<void> = (ms) => new Promise((ok) => setTimeout(ok, ms)),
+  rede: "instagram" | "tiktok" = "instagram"
 ): Promise<{ ok: boolean; detalhe: string }> {
-  return publicarVideoReel(canalId, () => gerarReelTop3(ofertas), legendaTop3(ofertas, semente), "top-3-do-dia.mp4", esperar);
+  return publicarVideoReel(canalId, () => gerarReelTop3(ofertas), legendaTop3(ofertas, semente), "top-3-do-dia.mp4", esperar, rede);
 }
 
 /** Reels "show da nota": 3 ofertas reveladas da menor para a maior nota. */
@@ -834,9 +836,10 @@ export async function publicarReelShowNota(
   canalId: string,
   ofertas: Array<OfertaReel & { imagem_url: string; nota: number; partes?: Array<{ nome: string; pontos: number; max: number }> }>,
   semente: number,
-  esperar: (ms: number) => Promise<void> = (ms) => new Promise((ok) => setTimeout(ok, ms))
+  esperar: (ms: number) => Promise<void> = (ms) => new Promise((ok) => setTimeout(ok, ms)),
+  rede: "instagram" | "tiktok" = "instagram"
 ): Promise<{ ok: boolean; detalhe: string }> {
-  return publicarVideoReel(canalId, () => gerarReelShowNota(ofertas), legendaShowNota(ofertas, semente), "show-da-nota.mp4", esperar);
+  return publicarVideoReel(canalId, () => gerarReelShowNota(ofertas), legendaShowNota(ofertas, semente), "show-da-nota.mp4", esperar, rede);
 }
 
 /** Reels "raio-x do preco" (so com prova do historico: ver raiox.ts). */
@@ -845,9 +848,21 @@ export async function publicarReelRaioX(
   oferta: OfertaReel & { imagem_url: string },
   prova: ProvaRaioX,
   semente: number,
-  esperar: (ms: number) => Promise<void> = (ms) => new Promise((ok) => setTimeout(ok, ms))
+  esperar: (ms: number) => Promise<void> = (ms) => new Promise((ok) => setTimeout(ok, ms)),
+  rede: "instagram" | "tiktok" = "instagram"
 ): Promise<{ ok: boolean; detalhe: string }> {
-  return publicarVideoReel(canalId, () => gerarReelRaioX(oferta, prova), legendaRaioX(oferta, prova, semente), "raio-x-do-preco.mp4", esperar);
+  return publicarVideoReel(canalId, () => gerarReelRaioX(oferta, prova), legendaRaioX(oferta, prova, semente), "raio-x-do-preco.mp4", esperar, rede);
+}
+
+/** Legenda do TikTok: sem quebras de linha (a API junta tudo), em ate 2.200 caracteres. */
+export function legendaParaTikTok(legenda: string): string {
+  return legenda
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .slice(0, 2200);
 }
 
 async function publicarVideoReel(
@@ -855,10 +870,11 @@ async function publicarVideoReel(
   gerar: () => Promise<VideoReel>,
   legenda: string,
   nomeArquivo: string,
-  esperar: (ms: number) => Promise<void>
+  esperar: (ms: number) => Promise<void>,
+  rede: "instagram" | "tiktok" = "instagram"
 ): Promise<{ ok: boolean; detalhe: string }> {
   try {
-    const cota = cotaLiberaCanal(canalId, "instagram");
+    const cota = cotaLiberaCanal(canalId, rede);
     if (!cota.ok) return { ok: false, detalhe: `sem cota no Buffer hoje (${cota.motivo})` };
     const conta = await contaDoCanal(canalId);
     const reel = await gerar();
@@ -871,10 +887,14 @@ async function publicarVideoReel(
       channelId: canalId,
       schedulingType: "automatic",
       mode: "shareNow",
-      text: legenda,
+      // TikTok pela API nao aceita quebra de linha: a legenda vira um paragrafo so
+      text: rede === "tiktok" ? legendaParaTikTok(legenda) : legenda,
       // capa: o quadro escolhido pelo roteiro (preco revelado, ou o resumo do top 3)
       assets: [{ video: { id, metadata: { thumbnailOffset: reel.roteiro.capaMs } } }],
-      metadata: { instagram: { type: "reel", shouldShareToFeed: true } },
+      metadata:
+        rede === "tiktok"
+          ? { tiktok: { isAiGenerated: false } }
+          : { instagram: { type: "reel", shouldShareToFeed: true } },
     };
     let r = { ok: false, detalhe: "" };
     for (let tentativa = 0; tentativa < 8; tentativa++) {
