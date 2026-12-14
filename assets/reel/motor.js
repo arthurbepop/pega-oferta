@@ -1509,7 +1509,7 @@
       ctx.textAlign = "left";
       ctx.fillStyle = claro ? C.tinta : C.branco;
       const seg = Math.floor(segDe(u));
-      ctx.fillText(`0:${String(seg).padStart(2, "0")} / 0:26`, x0, y + 46);
+      ctx.fillText(`0:${String(seg).padStart(2, "0")} / 0:25`, x0, y + 46);
       ctx.textAlign = "right";
       ctx.fillStyle = claro ? C.tinta : C.amarelo;
       ctx.fillText(atual[1], x1, y + 46);
@@ -1918,7 +1918,7 @@
     const TRECHOS = [
       [0, 1],
       [4, 2.2],
-      [18, 1.5],
+      [18, 1.25],
     ];
     const segDe = (u) => {
       let s = 0;

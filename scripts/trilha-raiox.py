@@ -13,7 +13,7 @@ import numpy as np
 
 SR = 48000
 # gancho rapido; o meio (raio-x, prova, virada) 2,2x mais lento para ler; veredito e chamada 1,5x
-TRECHOS = [(0, 1.0), (2, 2.2), (9, 1.5)]  # (segundo no ritmo original, quanto mais lento); igual ao motor
+TRECHOS = [(0, 1.0), (2, 2.2), (9, 1.25)]  # (segundo no ritmo original, quanto mais lento); igual ao motor
 
 
 def T(seg):
@@ -219,47 +219,33 @@ def linha_baixo(t0, t1, raizes):
         j += 1
 
 
-# 0-2s: gancho esparso (pulso grave + chimbal), tensao
-for k in range(4):
-    por(baixo(33, 0.4), k * BEAT, 0.9)
-    por(hat(), k * BEAT + 0.25, 0.7)
-por(pad([57, 60, 64], 2.0, 0.05), 0)
+# ---------- musica: loop real CC0 (Openverse / freesound, josefpres, 120 BPM) ----------
+# Toca no tempo real (120 BPM) por baixo de tudo; some na finta (so relogio e drone) e volta no carimbo.
+_mp3 = Path(__file__).resolve().parent.parent / "assets" / "reel" / "musica" / "josefpres-bass-loops-002-120bpm.mp3"
+_pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", str(_mp3), "-f", "f32le", "-ac", "2", "-ar", str(SR), "-"], capture_output=True, check=True).stdout
+loop = np.frombuffer(_pcm, dtype="<f4").astype(float).reshape(-1, 2)[: int(16.0 * SR)]
+cama2 = np.tile(loop, (int(np.ceil(N / len(loop))) + 1, 1))[:N]
+# abre a cama no estereo (o loop vem quase mono): lado = diferenca atrasada 12 ms (Haas)
+_d = int(0.012 * SR)
+_mid = cama2.mean(axis=1)
+_lado = np.zeros(N)
+_lado[_d:] = _mid[:-_d] * 0.35
+cama = _mid
+ganho = np.ones(N) * 0.55
+f1, f2 = int(T(7) * SR), int(T(8.5) * SR)
+ganho[f1:f2] = 0.0
+ganho[f1 - int(0.15 * SR) : f1] = np.linspace(0.55, 0.0, int(0.15 * SR))
+ganho[f2:] = 0.62  # o drop volta um pouco mais forte
+cama = cama * ganho
+L += cama + _lado * ganho
+Rr += cama - _lado * ganho
 
-# 2-4s: scanner (bumbo abafado + arpejo)
-b = 2.0
-while b < T(4) - 1e-6:
-    por(lowpass(kick(0.8), 300), b)
-    b += BEAT
-arp = [57, 60, 64, 69, 64, 60, 57, 60]
-for k in range(int((T(4) - 2) / 0.125)):
-    por(pluck(arp[k % 8] + 12, 0.2, 2200), 2 + k * 0.125, 0.8, pan=0.2 if k % 2 else -0.2)
-por(pad([45, 52, 57], T(4) - 2, 0.05), 2)
-
-# 4-7s: prova (groove cheio)
-compasso_groove(T(4), T(7))
-linha_baixo(T(4), T(7), [33, 33, 29, 31])
-por(pad([57, 60, 64], T(7) - T(4), 0.045), T(4))
-
-# 7-8,5s: a finta. Musica some: so relogio e drone
+# a finta: relogio e drone no silencio
 for k in range(int((T(8.5) - T(7)) / 0.25)):
     por(relogio(), T(7) + 0.05 + k * 0.25)
 t = t_(T(8.5) - T(7))
 por(np.sin(2 * np.pi * hz(33) * t) * np.minimum(1, t / 0.2) * 0.18, T(7))
-
-# 8,5-12s: veredito (drop maior, brilhante)
-compasso_groove(T(8.5), T(12))
-linha_baixo(T(8.5), T(12), [36, 36, 41, 43])
-for k in range(int((T(12) - T(8.5)) / BEAT)):
-    acorde = [[60, 64, 67], [60, 64, 67], [65, 69, 72], [67, 71, 74]][(k // 2) % 4]
-    for n in acorde:
-        por(pluck(n + 12, 0.3, 4000), T(8.5) + k * BEAT + 0.25, 0.7)
-por(pad([60, 64, 67, 72], T(12) - T(8.5), 0.05), T(8.5))
-
-# 12-15s: chamada (groove leve) e o riser de volta ao comeco
-compasso_groove(T(12), T(14.5), cheio=False, leve=True)
-linha_baixo(T(12), T(15), [36, 41])
-por(pad([60, 64, 67], T(15) - T(12), 0.04), T(12))
-por(riser(T(15) - T(14.3)), T(14.3), 0.8)
+por(riser(T(15) - T(14.3)), T(14.3), 0.6)
 
 # ---------- design de som (banco do earshot), nos mesmos instantes do motor ----------
 # Cada efeito e renderizado pelo earshot (MIT, sem rede) e posicionado pelo PICO que o ouvido escuta,
@@ -304,8 +290,6 @@ def efeito(som, t_pico, ganho=1.0, pan=0.0, **knobs):
     por(x, t0, 1.0, pan)
 
 
-L *= 0.7
-Rr *= 0.7
 efeito("pro_impact/short", 0.0, 0.55)
 efeito("cut_hit/punch", 0.3, 0.8)  # -41% bate
 efeito("pro_typing_key/soft", 0.7, 0.5)
@@ -316,15 +300,15 @@ efeito("whoosh_fast/tight", 2.0, 0.7)  # zoom para o scanner
 for k in range(6):
     efeito("pro_hover_tick/ping", 2.1 + k * 0.33, 0.35, pan=0.3 if k % 2 else -0.3)
 efeito("pro_typing_run/standard", 2.9, 0.4)  # leitura sendo digitada
-efeito("whoosh_fast/whip", 4.0, 0.8)  # chicote para o grafico
+efeito("whoosh_fast/whip", 4.0, 0.8, pan=-0.5)  # chicote para o grafico
 for k, n in enumerate(["C6", "D6", "E6", "G6", "A6", "C7"]):
     efeito("mallet/celesta", 4.35 + k * 0.2, 0.3, pitch=n)  # linha desenhando
-efeito("swish/blade", 4.6, 0.45)  # "de" da loja
+efeito("swish/blade", 4.6, 0.45, pan=0.4)  # "de" da loja
 efeito("cut_hit/punch", 6.0, 1.0)  # MAQUIADO: tapa do carimbo
 efeito("pro_impact/deep", 6.0, 0.8)
 efeito("downlifter/tape", 7.0, 0.7)  # "mas..." a fita para
 efeito("pro_glitch/framelock", 7.05, 0.35)
-efeito("pro_zip/down_warm", 7.6, 0.6)  # hoje despenca
+efeito("pro_zip/down_warm", 7.6, 0.6, pan=0.35)  # hoje despenca
 efeito("pro_sub_drop/quick", 7.65, 0.6)
 efeito("pro_notify/ding_1822", 7.85, 0.5)
 efeito("reverse_swell/cymbal", 8.5, 0.5)  # suga ate o carimbo
@@ -339,7 +323,7 @@ efeito("whoosh_big/thump_airy", 12.05, 0.6)  # sobe para a chamada
 efeito("pro_tap/glass", 12.8, 0.7)  # toque
 efeito("pro_notify/ding_2296", 12.9, 0.45)
 efeito("ui_pop/soft", 13.2, 0.45)
-efeito("whoosh_fast/sleeve", 14.9, 0.7)  # volta ao comeco
+efeito("whoosh_fast/sleeve", 14.9, 0.7, pan=-0.5)  # volta ao comeco
 shutil.rmtree(_tmp, ignore_errors=True)
 
 # ---------- master ----------
