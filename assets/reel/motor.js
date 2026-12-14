@@ -815,7 +815,7 @@
               ctx.fillStyle = C.cinza;
               ctx.textAlign = "center";
               ctx.textBaseline = "middle";
-              ctx.fillText("use o cupom", 0, 0);
+              ctx.fillText("usa o cupom", 0, 0);
             }, () => rotuloComCheck(ctx, "copiado!", 34, "Mono", C.laranja, C.branco));
             fonte(ctx, 800, 76, "Mono");
             ctx.fillStyle = C.tinta;
@@ -1303,7 +1303,7 @@
         ctx.textBaseline = "middle";
         ctx.fillText(txt, 0, 4);
       });
-      K.linhaMascara(ctx, "salva pra não perder", W / 2, 1470, 52, 800, "Display", C.amarelo, mola(u, 26.2, MOLA.rapida));
+      K.linhaMascara(ctx, "salva antes que suma", W / 2, 1470, 52, 800, "Display", C.amarelo, mola(u, 26.2, MOLA.rapida));
       K.toque(ctx, u, 27, W / 2 - 160, 1350);
     }
 

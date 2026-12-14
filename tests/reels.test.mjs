@@ -45,7 +45,7 @@ test("legenda: produto + promoção + loja na primeira frase, sem travessao, 3 a
   assert.doesNotMatch(l, /—/);
   assert.match(l, /cupom PILA10/);
   assert.match(l, /link da bio/);
-  assert.match(l, /manda pra quem tava de olho/);
+  assert.match(l, /manda pra quem vive caçando desconto/);
   const tags = l.split("\n").at(-1).split(" ");
   assert.ok(tags.length >= 3 && tags.length <= 5 && tags.every((t) => t.startsWith("#")));
   assert.doesNotMatch(l, /\n\n\n/);

@@ -119,7 +119,7 @@ export function montarRoteiro(o: OfertaRoteiro, semente: number): RoteiroReel {
   const pct = descontoReal(o);
   const antigo = o.preco_antigo && o.preco_antigo > o.preco ? o.preco_antigo : null;
   const cupom = (o.cupom || "").trim().toUpperCase().slice(0, 18);
-  const urgencias = ["preço de agora, pode subir", "esse preço não dura"];
+  const urgencias = ["esse preço tá com pressa", "não vai durar, a gente avisou"];
   return {
     segundos: SEGUNDOS,
     bpm: BPM,
@@ -134,7 +134,7 @@ export function montarRoteiro(o: OfertaRoteiro, semente: number): RoteiroReel {
     prova: cupom
       ? { tipo: "cupom", codigo: cupom, selo: "cupom" }
       : { tipo: "urgencia", linha: urgencias[Math.abs(semente) % urgencias.length], selo: Math.abs(semente) % 2 ? "corre" : "piscou-subiu" },
-    cta: { linha1: "o link tá no", destaque: "grupo do whats", pilula: "link na bio", envio: "manda pra quem tava de olho nisso" },
+    cta: { linha1: "o link tá no", destaque: "grupo do whats", pilula: "tá na bio", envio: "manda pra quem vive caçando desconto" },
     capaMs: 6_900,
   };
 }
@@ -243,7 +243,7 @@ export function montarRoteiroRaioX(o: OfertaRoteiro, p: ProvaRaioX): RoteiroRaio
     serie: p.serie.slice(-30),
     dias: p.dias,
     leituras: p.leituras,
-    cta: { linha1: "o link tá no", destaque: "grupo do whats", envio: "segue: amanhã tem outro raio-x" },
+    cta: { linha1: "o link tá no", destaque: "grupo do whats", envio: "segue que amanhã tem mais raio-x" },
     // capa: o veredito (carimbo + preco), no centro seguro
     capaMs: 19_300,
   };
@@ -307,7 +307,7 @@ export function montarRoteiroShowNota(ofertas: Array<OfertaRoteiro & { nota: num
         .slice(0, 3)
         .map((p) => ({ nome: nomeDaParte(p.nome), pontos: Math.round(p.pontos), max: p.max })),
     })),
-    cta: { linha1: "o link tá no", destaque: "grupo do whats", envio: "segue: amanhã tem outro show" },
+    cta: { linha1: "o link tá no", destaque: "grupo do whats", envio: "segue que amanhã tem mais show" },
     // capa: a campea revelada com a nota cheia e a medalha
     capaMs: 15_600,
   };

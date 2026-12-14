@@ -25,9 +25,9 @@ const LOJAS: Record<string, string> = {
 };
 
 const FECHOS = [
-  "preço de oferta muda rápido, então se tava de olho, é agora.",
+  "preço de oferta muda rápido. se tava de olho, a hora é essa.",
   "conferi o preço antes de postar. se subir, a gente avisa no grupo.",
-  "esse tipo de preço costuma durar pouco.",
+  "preço assim costuma sumir antes do café esfriar.",
 ];
 
 const reais = (n: number) =>
@@ -57,9 +57,9 @@ export function legendaReel(o: OfertaReel, semente: number): string {
     o.cupom ? `com o cupom ${o.cupom.trim().toUpperCase()} fica ainda mais barato.` : "",
     "",
     FECHOS[Math.abs(semente) % FECHOS.length],
-    "o link tá no grupo do whats do dois pila, que você acha no link da bio 📲 lá sai todo achadinho do dia primeiro, com preço conferido.",
+    "o link tá no grupo do whats do dois pila, o link da bio leva até lá 📲 os achadinhos saem lá primeiro, com o preço conferido (a gente olha, juramos).",
     "",
-    "manda pra quem tava de olho nisso 👀",
+    "manda pra quem vive caçando desconto 👀",
     "",
     ["#achadinhos", "#promoção", "#ofertasdodia", o.cupom ? "#cupomdedesconto" : "", hashtagDaLoja(o.loja)].filter(Boolean).slice(0, 5).join(" "),
   ];
@@ -87,7 +87,7 @@ export function legendaTop3(ofertas: OfertaReel[], semente: number): string {
     FECHOS[Math.abs(semente) % FECHOS.length],
     "os links estão no grupo do whats do dois pila, que você acha no link da bio 📲",
     "",
-    "salva pra não perder e manda pra quem ia gostar 👀",
+    "salva antes que suma e manda pra quem merece 👀",
     "",
     ["#achadinhos", "#promoção", "#ofertasdodia", ...lojas].slice(0, 5).join(" "),
   ];
@@ -103,7 +103,7 @@ export function legendaRaioX(o: OfertaReel, prova: { referencia: number; inflado
   const linhas = [
     `${produto} em promoção${loja ? ` na ${loja}` : ""}: o desconto é de verdade?`,
     "",
-    "passamos no raio-x do preço 🔎",
+    "a gente passou no raio-x do preço 🔎",
     antigo && prova.inflado
       ? `a loja diz que era ${reais(antigo)}, mas nos últimos 30 dias ele custou em torno de ${reais(prova.referencia)}.`
       : `o preço normal dele nos últimos 30 dias foi ${reais(prova.referencia)}.`,
@@ -111,7 +111,7 @@ export function legendaRaioX(o: OfertaReel, prova: { referencia: number; inflado
     "",
     FECHOS[Math.abs(semente) % FECHOS.length],
     "o link tá no grupo do whats do dois pila, que você acha no link da bio 📲",
-    "segue pra ver o raio-x de amanhã 👀",
+    "segue que amanhã tem mais raio-x 👀",
     "",
     ["#achadinhos", "#promoção", "#ofertasdodia", "#precobaixo", hashtagDaLoja(o.loja)].filter(Boolean).slice(0, 5).join(" "),
   ];
@@ -132,7 +132,7 @@ export function legendaShowNota(ofertas: Array<OfertaReel & { nota: number }>, s
     "",
     FECHOS[Math.abs(semente) % FECHOS.length],
     "os links estão no grupo do whats do dois pila, que você acha no link da bio 📲",
-    "segue: amanhã tem outro show 👀",
+    "segue que amanhã tem mais show 👀",
     "",
     ["#achadinhos", "#promoção", "#ofertasdodia", ...lojas].slice(0, 5).join(" "),
   ];

@@ -140,7 +140,8 @@ export function montarSerie(modelo: ModeloReel, numero: number, tituloPrincipal:
 export function legendaTikTokComSerie(legenda: string, s: SerieDoReel | null): string {
   const corpo = legenda
     .split(/\n+/)
-    .map((l) => l.trim())
+    // no TikTok ainda nao tem link na bio: o caminho e digitar o endereco
+    .map((l) => l.trim().replace(/que você acha no link da bio|o link da bio leva até lá/g, "é só digitar doispila.me no navegador"))
     .filter((l) => l && !/^#/.test(l));
   if (!s) return corpo.join(" ").replace(/\s+/g, " ").slice(0, 2200);
   const busca = s.busca ? `${s.busca} em promoção hoje · ${s.selo}.` : `${s.selo}.`;
