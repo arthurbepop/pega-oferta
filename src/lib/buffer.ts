@@ -9,6 +9,7 @@ import { gerarReel, gerarReelRaioX, gerarReelShowNota, gerarReelTop3, type Video
 import { legendaRaioX, legendaReel, legendaShowNota, legendaTop3, type OfertaReel } from "./reel-texto";
 import type { ProvaRaioX } from "./reel-roteiro";
 import { criticarReel, registrarCritica } from "./reel-critica";
+import { legendaTikTokComSerie, serieDoReel } from "./reel-serie";
 import { legendaInstagram, textoParaRede, threadThreads, threadX, TOPICO_THREADS, type OfertaTexto } from "./texto-redes";
 import { gerarArteApresentacao, gerarArteFeedInstagram } from "./arte-achado";
 import { APRESENTACAO_THREADS, LEGENDA_APRESENTACAO_INSTAGRAM, LIMITE_TEXTO, precisaApresentacao, validarTextoApresentacao } from "./apresentacao-redes";
@@ -888,7 +889,7 @@ async function publicarVideoReel(
       schedulingType: "automatic",
       mode: "shareNow",
       // TikTok pela API nao aceita quebra de linha: a legenda vira um paragrafo so
-      text: rede === "tiktok" ? legendaParaTikTok(legenda) : legenda,
+      text: rede === "tiktok" ? legendaTikTokComSerie(legenda, serieDoReel()) : legenda,
       // capa: o quadro escolhido pelo roteiro (preco revelado, ou o resumo do top 3)
       assets: [{ video: { id, metadata: { thumbnailOffset: reel.roteiro.capaMs } } }],
       metadata:

@@ -2542,20 +2542,66 @@
     const cena = d.roteiro.modelo === "top3" ? criarCenaTop3(d, { img }) : d.roteiro.modelo === "raiox" ? criarCenaRaioX(d, { img }) : d.roteiro.modelo === "shownota" ? criarCenaShowNota(d, { img }) : criarCena(d, { img });
     const total = Math.round(d.roteiro.segundos * FPS);
 
+    // selo da serie ("raio-x do preço #12") no alto, so no comeco: diz o que e e puxa o proximo episodio
+    const seloSerie = (c, t) => {
+      if (!d.selo) return;
+      const a = Math.min(prog(t, 0.25, 0.6), 1 - prog(t, 3.6, 4.0));
+      if (a <= 0) return;
+      const m = d.selo.match(/^(.*?)(#\d+)$/) || [null, d.selo, ""];
+      const nome = m[1].trim().toUpperCase();
+      const num = m[2];
+      c.save();
+      c.globalAlpha = a;
+      c.font = "700 36px Mono";
+      const wn = c.measureText(nome).width;
+      c.font = `800 40px ${NUM}`;
+      const wk = num ? c.measureText(num).width : 0;
+      const pad = 26;
+      const gap = num ? 22 : 0;
+      const w = pad * 2 + wn + gap + wk + (num ? 24 : 0);
+      const h = 72;
+      const x = (W - w) / 2;
+      const y = 92 + (1 - E.outCubic(prog(t, 0.25, 0.6))) * -40;
+      c.shadowColor = "rgba(0,0,0,0.35)";
+      c.shadowBlur = 18;
+      c.fillStyle = "#111";
+      c.beginPath();
+      c.roundRect(x, y, w, h, h / 2);
+      c.fill();
+      c.shadowBlur = 0;
+      c.textBaseline = "middle";
+      c.textAlign = "left";
+      c.fillStyle = "#fff";
+      c.font = "700 36px Mono";
+      c.fillText(nome, x + pad, y + h / 2 + 2);
+      if (num) {
+        const bx = x + pad + wn + gap;
+        c.fillStyle = C.amarelo;
+        c.beginPath();
+        c.roundRect(bx - 12, y + 10, wk + 24, h - 20, 12);
+        c.fill();
+        c.fillStyle = "#111";
+        c.font = `800 40px ${NUM}`;
+        c.fillText(num, bx, y + h / 2 + 3);
+      }
+      c.restore();
+    };
+
     // desfoque de movimento por acumulacao de sub-quadros onde ha pressa
     const quadro = (f) => {
       const t0 = f / FPS;
       const n = cena.amostras(t0);
       if (n <= 1) {
         cena.desenhar(ctx, t0);
-        return;
+      } else {
+        for (let k = 0; k < n; k++) {
+          cena.desenhar(bctx, t0 + (k / n) * (0.5 / FPS));
+          ctx.globalAlpha = 1 / (k + 1);
+          ctx.drawImage(buf, 0, 0);
+        }
+        ctx.globalAlpha = 1;
       }
-      for (let k = 0; k < n; k++) {
-        cena.desenhar(bctx, t0 + (k / n) * (0.5 / FPS));
-        ctx.globalAlpha = 1 / (k + 1);
-        ctx.drawImage(buf, 0, 0);
-      }
-      ctx.globalAlpha = 1;
+      seloSerie(ctx, t0);
     };
 
     if (d.soQuadros) {

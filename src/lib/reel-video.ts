@@ -6,6 +6,7 @@
  * assets/reel, e o mp4-simples junta os dois.
  */
 import fs from "node:fs";
+import { serieDoReel } from "./reel-serie";
 import path from "node:path";
 import sharp from "sharp";
 import { chromium } from "playwright-core";
@@ -175,7 +176,9 @@ async function rodarMotor(dados: Record<string, unknown>, executavel?: string): 
     await pagina.route("http://localhost/**", (r) => r.fulfill({ contentType: "text/html", body: "<!doctype html><title>reel</title>" }));
     await pagina.goto("http://localhost/reel");
     await pagina.addScriptTag({ content: fs.readFileSync(arquivo("assets", "reel", "motor.js"), "utf8") });
-    return (await pagina.evaluate((d) => (window as unknown as { renderReel: (x: unknown) => Promise<unknown> }).renderReel(d), dados)) as Resultado;
+    // selo da serie ("raio-x do preço #12"): o agendador define antes de gerar
+    const comSelo = { ...dados, selo: serieDoReel()?.selo || "" };
+    return (await pagina.evaluate((d) => (window as unknown as { renderReel: (x: unknown) => Promise<unknown> }).renderReel(d), comSelo)) as Resultado;
   } finally {
     await navegador.close().catch(() => {});
   }

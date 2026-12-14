@@ -8,6 +8,7 @@ import { getConfigOperacao, getDb, type Conexao } from "./db";
 import { enviarParaConexao, fotoConfiavel, inicioDoDiaISO, PREFIXO_TELEGRAM, whatsComCodigo } from "./disparador";
 import { PREFIXO_BUFFER, publicarChamadaGrupo, publicarReel, publicarReelRaioX, publicarReelShowNota, publicarReelTop3, publicarSequenciaX } from "./buffer";
 import { ofertaParaRaioX } from "./raiox";
+import { definirSerieDoReel, montarSerie, type ModeloReel } from "./reel-serie";
 import { gerarReel, gerarReelTop3 } from "./reel-video";
 import { cabecalhosWhatsapp } from "./segredo-interno";
 import { notaOferta, type DadosNota } from "./nota-oferta";
@@ -54,6 +55,8 @@ export interface ConfigPostsEspeciais {
   reels_amostra: string;
   /** Canal do TikTok no Buffer (os Reels saem nele tambem). Vazio = desligado. */
   tiktok_canal: string;
+  /** Controle interno: quantos videos cada serie ja teve (o proximo leva o numero seguinte). */
+  reels_series: Record<string, number>;
   /** Controle interno: "<tipo>:<horario>:<jid>" -> dia (YYYY-MM-DD) em que ja saiu. */
   feitos: Record<string, string>;
 }
@@ -75,6 +78,7 @@ const PADRAO: ConfigPostsEspeciais = {
   reels_usados: [],
   reels_amostra: "",
   tiktok_canal: "6b2031f7b77058c040c0931c",
+  reels_series: {},
   feitos: {},
 };
 
@@ -565,6 +569,10 @@ export async function tickPostsEspeciais(): Promise<string[]> {
         const raiox = ofertas.length ? ofertaParaRaioX(ofertas) : null;
         const modelo = modeloDoReel(semana, ofertas.length, Boolean(raiox));
         let usadasNoDia: string[] = [];
+        const series = lerConfigPostsEspeciais().reels_series || {};
+        const serie = (m: ModeloReel, titulo: string) => montarSerie(m, (series[m] || 0) + 1, titulo);
+        const publicados = new Set<ModeloReel>();
+        try {
         for (const a of alvos) {
           if (!ofertas.length) {
             marcarFeito(a.chave, dia);
@@ -572,6 +580,8 @@ export async function tickPostsEspeciais(): Promise<string[]> {
             continue;
           }
           let usadas = modelo === "top3" || modelo === "shownota" ? ofertas : modelo === "raiox" && raiox ? [raiox.oferta] : ofertas.slice(0, 1);
+          let usado: ModeloReel = modelo === "raiox" && !raiox ? "adivinha" : modelo;
+          definirSerieDoReel(serie(usado, usadas[0]?.titulo || ""));
           let r =
             modelo === "top3"
               ? await publicarReelTop3(a.canal, usadas, diaDoAno, undefined, a.rede)
@@ -584,16 +594,26 @@ export async function tickPostsEspeciais(): Promise<string[]> {
           if (!r.ok && /crítica reprovou/.test(r.detalhe) && modelo !== "adivinha") {
             notas.push(`reels ${a.nome} (${modelo}): ${r.detalhe}; tentando o adivinha`);
             usadas = ofertas.slice(0, 1);
+            usado = "adivinha";
+            definirSerieDoReel(serie(usado, usadas[0]?.titulo || ""));
             r = await publicarReel(a.canal, usadas[0], diaDoAno, undefined, a.rede);
           }
-          if (r.ok) usadasNoDia = [...new Set([...usadasNoDia, ...usadas.map((o) => o.hash_dedup || o.id)])];
+          if (r.ok) {
+            usadasNoDia = [...new Set([...usadasNoDia, ...usadas.map((o) => o.hash_dedup || o.id)])];
+            publicados.add(usado);
+          }
           const semCota = !r.ok && /sem cota/.test(r.detalhe);
           if (r.ok || semCota || desistir(a.chave, dia)) marcarFeito(a.chave, dia);
           notas.push(`reels ${a.nome} (${modelo}): ${r.ok ? "ok" : r.detalhe}`);
         }
-        if (usadasNoDia.length) {
+        } finally {
+          definirSerieDoReel(null);
+        }
+        if (usadasNoDia.length || publicados.size) {
           const atual = lerConfigPostsEspeciais();
-          gravar({ ...atual, reels_usados: [...usadasNoDia, ...atual.reels_usados].slice(0, 30) });
+          const contagem = { ...(atual.reels_series || {}) };
+          for (const m of publicados) contagem[m] = (contagem[m] || 0) + 1;
+          gravar({ ...atual, reels_usados: [...usadasNoDia, ...atual.reels_usados].slice(0, 30), reels_series: contagem });
         }
       }
     }
