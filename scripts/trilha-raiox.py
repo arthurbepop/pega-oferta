@@ -245,40 +245,85 @@ linha_baixo(12, 15, [36, 41])
 por(pad([60, 64, 67], 3.0, 0.04), 12)
 por(riser(1.0), 15.0, 0.8)
 
-# ---------- design de som, nos mesmos instantes do motor ----------
-por(impacto(0.7), 0.0)
-por(tapa(), 0.3, 1.0)  # -41% bate
-por(tecla(), 0.7)
-por(bip(900, 0.08), 1.1)
-por(whoosh(0.35), 1.2, 0.6)  # "sera?"
-por(riser(0.4), 1.5, 0.6)
-por(whoosh(0.3), 1.85, 0.9)  # zoom para o scanner
+# ---------- design de som (banco do earshot), nos mesmos instantes do motor ----------
+# Cada efeito e renderizado pelo earshot (MIT, sem rede) e posicionado pelo PICO que o ouvido escuta,
+# nao pelo inicio do arquivo: o impacto cai exatamente no quadro do carimbo.
+import json
+import shutil
+import tempfile
+
+import soundfile as sf
+
+if not shutil.which("earshot"):
+    sys.exit("earshot nao instalado: pip install 'git+https://github.com/Leonxlnx/earshot'")
+_tmp = Path(tempfile.mkdtemp())
+_cache = {}
+
+
+def banco(som, ganho=1.0, **knobs):
+    chave = (som, tuple(sorted(knobs.items())))
+    if chave not in _cache:
+        out = _tmp / f"{len(_cache)}.wav"
+        args = ["earshot", "sfx", "render", som, "-o", str(out), "--json", "--sr", str(SR)]
+        for k, v in knobs.items():
+            args += [f"--{k}", str(v)]
+        r = subprocess.run(args, capture_output=True, text=True, check=True)
+        info = json.loads(r.stdout)
+        x, _ = sf.read(out, always_2d=True)
+        pico = info.get("meta", {}).get("peak_s")
+        if pico is None:
+            pico = float(np.argmax(np.abs(x).sum(axis=1))) / SR
+        _cache[chave] = (x.mean(axis=1), float(pico))
+    x, pico = _cache[chave]
+    return x * ganho, pico
+
+
+def efeito(som, t_pico, ganho=1.0, pan=0.0, **knobs):
+    x, pico = banco(som, ganho, **knobs)
+    t0 = t_pico - pico
+    if t0 < 0:
+        x = x[int(-t0 * SR):]
+        t0 = 0
+    por(x, t0, 1.0, pan)
+
+
+L *= 0.7
+Rr *= 0.7
+efeito("pro_impact/short", 0.0, 0.55)
+efeito("cut_hit/punch", 0.3, 0.8)  # -41% bate
+efeito("pro_typing_key/soft", 0.7, 0.5)
+efeito("pro_pop/thup", 1.1, 0.5)
+efeito("swish/flick", 1.2, 0.5)  # "sera?"
+efeito("pro_riser/nblips", 1.85, 0.4)
+efeito("whoosh_fast/tight", 2.0, 0.7)  # zoom para o scanner
 for k in range(6):
-    por(bip(1600 + 200 * (k % 2), 0.05), 2.1 + k * 0.33, 0.9)
-for k in range(28):
-    por(tecla(), 2.15 + k * 0.065, 0.8)
-por(whoosh(0.3, sobe=False), 3.9, 1.0)  # chicote para o grafico
-for k in range(10):
-    por(pluck(69 + k, 0.08, 6000), 4.3 + k * 0.12, 0.5)  # linha desenhando
-por(whoosh(0.4), 4.6, 0.5)  # "de" da loja
-por(impacto(1.0), 6.0)  # MAQUIADO
-por(tapa(), 6.0, 1.2)
-por(scratch(), 7.0, 1.0)  # "mas..."
-por(despenca(), 7.6, 1.2)  # hoje despenca
-por(ding(84), 7.85)
-por(impacto(1.1), 8.5)  # DESCONTO DE VERDADE
-por(tapa(), 8.5, 1.3)
-por(prato(), 8.5, 1.0)
-por(whoosh(0.3), 8.9, 0.8)  # sobe para o veredito
-for k in range(14):
-    por(tecla(), 9.3 + k * 0.05 * (1 + k * 0.08), 1.0)  # contador
-por(ding(88), 10.0)
-por(tapa(), 10.2, 0.7)  # pilula do desconto real
-por(whoosh(0.3), 11.85, 0.8)  # sobe para a chamada
-por(tecla(), 12.8, 1.2)  # toque
-por(ding(91), 12.85, 0.8)
-por(tapa(), 13.2, 0.5)
-por(whoosh(0.4), 14.65, 0.9)  # volta ao comeco
+    efeito("pro_hover_tick/ping", 2.1 + k * 0.33, 0.35, pan=0.3 if k % 2 else -0.3)
+efeito("pro_typing_run/standard", 2.9, 0.4)  # leitura sendo digitada
+efeito("whoosh_fast/whip", 4.0, 0.8)  # chicote para o grafico
+for k, n in enumerate(["C6", "D6", "E6", "G6", "A6", "C7"]):
+    efeito("mallet/celesta", 4.35 + k * 0.2, 0.3, pitch=n)  # linha desenhando
+efeito("swish/blade", 4.6, 0.45)  # "de" da loja
+efeito("cut_hit/punch", 6.0, 1.0)  # MAQUIADO: tapa do carimbo
+efeito("pro_impact/deep", 6.0, 0.8)
+efeito("downlifter/tape", 7.0, 0.7)  # "mas..." a fita para
+efeito("pro_glitch/framelock", 7.05, 0.35)
+efeito("pro_zip/down_warm", 7.6, 0.6)  # hoje despenca
+efeito("pro_sub_drop/quick", 7.65, 0.6)
+efeito("pro_notify/ding_1822", 7.85, 0.5)
+efeito("reverse_swell/cymbal", 8.5, 0.5)  # suga ate o carimbo
+efeito("cut_hit/kick", 8.5, 1.0)  # DESCONTO DE VERDADE
+efeito("pro_impact/swell", 8.5, 0.8)
+efeito("pro_shimmer/m1", 8.6, 0.35)
+efeito("whoosh_fast/crisp", 8.95, 0.6)  # sobe para o veredito
+efeito("pro_typing_run/tick", 9.6, 0.45)  # contador do preco
+efeito("pro_notify/ding_2167", 10.0, 0.55)
+efeito("pro_pop_in/round", 10.2, 0.6)  # pilula do desconto real
+efeito("whoosh_big/thump_airy", 12.05, 0.6)  # sobe para a chamada
+efeito("pro_tap/glass", 12.8, 0.7)  # toque
+efeito("pro_notify/ding_2296", 12.9, 0.45)
+efeito("ui_pop/soft", 13.2, 0.45)
+efeito("whoosh_fast/sleeve", 14.9, 0.7)  # volta ao comeco
+shutil.rmtree(_tmp, ignore_errors=True)
 
 # ---------- master ----------
 mix = np.stack([L, Rr], axis=1)
