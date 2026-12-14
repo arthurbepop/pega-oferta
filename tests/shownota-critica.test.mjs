@@ -20,7 +20,7 @@ test("show da nota: campea primeiro, partes que mais pontuaram, nomes curtos", (
 
 test("legenda do show: placar com medalhas, sem travessao", () => {
   const l = legendaShowNota([of("Fone", 60), of("Echo", 91), of("Mouse", 45)], 1);
-  assert.match(l, /🥇 Echo: nota 91/);
+  assert.match(l, /🥇 echo: nota 91/);
   assert.doesNotMatch(l, /—/);
 });
 
