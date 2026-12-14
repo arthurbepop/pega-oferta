@@ -140,6 +140,8 @@ export function ultimoStatusML(): number {
 
 /** A API do ML pode ser chamada agora (sem espera por falta de app)? */
 export function mlDisponivel(): boolean {
+  // Com app cadastrado, sempre tenta (a espera de 6 h e so para a API publica)
+  if (config("ml_client_id") && config("ml_client_secret")) return true;
   return Date.now() >= semAppAte;
 }
 
@@ -153,7 +155,7 @@ export async function getML(caminho: string): Promise<Record<string, unknown> | 
     erroToken = (err instanceof Error ? err.message : String(err)).slice(0, 160);
   }
   // Sem app configurado, tenta a API publica; se o ML exigir login (401/403), espera 6 h
-  if (!t && Date.now() < semAppAte) return null;
+  if (!t && !mlDisponivel()) return null;
   const headers: Record<string, string> = { Accept: "application/json" };
   if (t) headers.Authorization = `Bearer ${t}`;
   try {
