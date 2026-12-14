@@ -159,7 +159,9 @@ export function lerAdts(adts: Buffer): AudioAac {
 /** Trilha original (musica + efeitos no tempo do motor, -14 LUFS): com ou sem a parte do "de R$". */
 function trilha(r: RoteiroReel | RoteiroTop3 | RoteiroRaioX | RoteiroShowNota): AudioAac | null {
   const nome = "modelo" in r && r.modelo === "shownota" ? "trilha-shownota.aac" : "modelo" in r && r.modelo === "raiox" ? "trilha-raiox.aac" : "modelo" in r && r.modelo === "top3" ? "trilha-top3.aac" : (r as RoteiroReel).precoAntigo ? "trilha-com-de.aac" : "trilha-sem-de.aac";
-  const b = lerSeExiste(arquivo("assets", "reel", nome));
+  // TikTok: mesma trilha com a digitacao do "doispila.me" no fim
+  const tiktok = serieDoReel()?.rede === "tiktok" ? lerSeExiste(arquivo("assets", "reel", nome.replace(".aac", "-tiktok.aac"))) : null;
+  const b = tiktok || lerSeExiste(arquivo("assets", "reel", nome));
   if (!b) return null;
   try {
     return lerAdts(b);
