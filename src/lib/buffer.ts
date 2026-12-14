@@ -894,7 +894,7 @@ async function publicarVideoReel(
       assets: [{ video: { id, metadata: { thumbnailOffset: reel.roteiro.capaMs } } }],
       metadata:
         rede === "tiktok"
-          ? { tiktok: { isAiGenerated: Boolean(reel.voz) } } // narracao por IA: TikTok pede o selo
+          ? { tiktok: { isAiGenerated: false } } // decisao do dono: sem o selo de IA, mesmo com narracao
           : { instagram: { type: "reel", shouldShareToFeed: true } },
     };
     let r = { ok: false, detalhe: "" };
