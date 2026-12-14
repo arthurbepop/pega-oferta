@@ -124,8 +124,41 @@ export async function dadosDePrecoML(url: string): Promise<Record<string, unknow
  * GET autenticado na API do ML (null sem app configurado, ou se o ML nao respondeu bem).
  * Usado pelo monitor de precos (lib/monitor-precos).
  */
+let ultimoStatus = 0;
+let semAppAte = 0;
+
+/** Ultimo HTTP status da API do ML (0 = nenhuma chamada ainda ou erro de rede). */
+export function ultimoStatusML(): number {
+  return ultimoStatus;
+}
+
+/** A API do ML pode ser chamada agora (sem espera por falta de app)? */
+export function mlDisponivel(): boolean {
+  return Date.now() >= semAppAte;
+}
+
 export async function getML(caminho: string): Promise<Record<string, unknown> | null> {
-  const t = await tokenML();
-  if (!t) return null;
-  return api(caminho, t);
+  let t: string | null = null;
+  try {
+    t = await tokenML();
+  } catch {
+    t = null;
+  }
+  // Sem app configurado, tenta a API publica; se o ML exigir login (401/403), espera 6 h
+  if (!t && Date.now() < semAppAte) return null;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (t) headers.Authorization = `Bearer ${t}`;
+  try {
+    const res = await fetch(`https://api.mercadolibre.com${caminho}`, { headers, signal: AbortSignal.timeout(10_000) });
+    ultimoStatus = res.status;
+    if (!t && (res.status === 401 || res.status === 403)) semAppAte = Date.now() + 6 * 3_600_000;
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return null;
+    }
+    return (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  } catch {
+    ultimoStatus = 0;
+    return null;
+  }
 }

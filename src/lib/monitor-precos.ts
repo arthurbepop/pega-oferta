@@ -18,7 +18,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { getDb } from "./db";
-import { getML, appMLConfigurado } from "./ml-api";
+import { getML, mlDisponivel, ultimoStatusML } from "./ml-api";
 import { chaveDoProduto, mesmoProduto, tipoDaChave } from "./produto-chave";
 import { avaliarPreco, type ObsPreco, type SnapMercado, type TipoObs } from "./referencia-preco";
 
@@ -70,6 +70,9 @@ export function lerMercado(chave: string): SnapMercado | null {
 }
 
 function gravarSnap(chave: string, s: { vendedores: number; menor: number | null; mediana: number | null; maior: number | null; status: string; detalhe: string }) {
+  // API fora (sem app, recusou ou sem rede): nao marca o produto como conferido
+  const st = ultimoStatusML();
+  if (s.status !== "ok" && s.status !== "cruzado" && (st === 0 || st === 401 || st === 403 || st === 429 || st >= 500)) return;
   getDb()
     .prepare(
       `INSERT INTO mercado_snap (chave, vendedores, menor, mediana, maior, status, detalhe, checado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -171,8 +174,6 @@ async function cruzarComCatalogo(chave: string, titulo: string): Promise<{ chave
  * estoque dele. null = sem app, outra loja, ou a API nao respondeu.
  */
 export async function leituraNaApiDoML(chaveOriginal: string): Promise<{ precoAtual: number; esgotado?: boolean } | null> {
-  const app = appMLConfigurado();
-  if (!app.client_id || !app.tem_secret) return null;
   const chave = chaveCanonica(chaveOriginal);
   const tipo = tipoDaChave(chave);
   const id = chave.slice(4);
@@ -233,22 +234,30 @@ export function corrigirDeInfladoRecentes(limite = 80): number {
   return corrigidas;
 }
 
-let marcaOfertas = "";
+let marcaRowid = -1;
 let rodando = false;
 
-/** Ofertas novas viram leitura "oferta" na chave do produto. */
+/** Ofertas novas viram leitura "oferta" na chave do produto (pela ordem de chegada, rowid). */
 function registrarOfertasNovas(): number {
   const db = getDb();
-  if (!marcaOfertas) marcaOfertas = new Date(Date.now() - 10 * 60_000).toISOString();
-  const novas = db
-    .prepare("SELECT titulo, preco, url_original, url_afiliado, criado_em FROM ofertas WHERE criado_em > ? AND exemplo = 0 AND preco > 0 ORDER BY criado_em LIMIT 200")
-    .all(marcaOfertas) as Array<{ titulo: string; preco: number; url_original: string; url_afiliado: string; criado_em: string }>;
-  for (const o of novas) {
-    const chave = chaveCanonica(chaveDoProduto(o));
-    if (chave) registrarObs(chave, o.preco, "oferta", "fonte");
-    marcaOfertas = o.criado_em;
+  if (marcaRowid < 0) {
+    const r = db.prepare("SELECT COALESCE(MAX(rowid), 0) AS m FROM ofertas").get() as { m: number };
+    marcaRowid = Math.max(0, r.m - 50);
   }
-  return novas.length;
+  const novas = db
+    .prepare("SELECT rowid AS rid, titulo, preco, url_original, url_afiliado, exemplo FROM ofertas WHERE rowid > ? ORDER BY rowid LIMIT 200")
+    .all(marcaRowid) as Array<{ rid: number; titulo: string; preco: number; url_original: string; url_afiliado: string; exemplo: number }>;
+  let n = 0;
+  for (const o of novas) {
+    marcaRowid = o.rid;
+    if (o.exemplo || !(o.preco > 0)) continue;
+    const chave = chaveCanonica(chaveDoProduto(o));
+    if (chave) {
+      registrarObs(chave, o.preco, "oferta", "fonte");
+      n++;
+    }
+  }
+  return n;
 }
 
 /**
@@ -325,9 +334,12 @@ export async function tickMonitorPrecos(): Promise<string[]> {
   let erros = 0;
   try {
     const novas = registrarOfertasNovas();
-    const app = appMLConfigurado();
-    if (app.client_id && app.tem_secret) {
+    {
       for (const { chave, titulo } of proximasChaves(POR_VOLTA)) {
+        if (!mlDisponivel()) {
+          notas.push(`API do ML pede app configurado (HTTP ${ultimoStatusML()})`);
+          break;
+        }
         try {
           const r = ["mlp", "mli", "mlu"].includes(tipoDaChave(chave)) ? await conferirML(chave) : await cruzarComCatalogo(chave, titulo);
           conferidos++;
@@ -339,7 +351,7 @@ export async function tickMonitorPrecos(): Promise<string[]> {
       }
     }
     corrigidas = corrigirDeInfladoRecentes();
-    gravarSituacao({ novas, conferidos, corrigidas, erros, notas: notas.slice(0, 5) });
+    gravarSituacao({ novas, conferidos, corrigidas, erros, status_api_ml: ultimoStatusML(), notas: notas.slice(0, 5) });
   } finally {
     rodando = false;
   }
