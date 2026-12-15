@@ -1507,7 +1507,7 @@
     function cenaResumo(ctx, u) {
       K.brilhosNoAr(ctx, u, C.amarelo);
       K.marca(ctx, true);
-      K.linhaMascara(ctx, "setup completo", W / 2, 400, 96, 800, "Display", C.branco, mola(u, 24.1, MOLA.rapida));
+      K.linhaMascara(ctx, "kit upgrade", W / 2, 400, 96, 800, "Display", C.branco, mola(u, 24.1, MOLA.rapida));
       [0, 1, 2].forEach((i) => {
         const it = itens[i];
         const k = mola(u, 24.4 + i * 0.25, MOLA.pulo);
