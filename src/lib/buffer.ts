@@ -14,7 +14,7 @@ import { legendaInstagram, textoParaRede, threadThreads, threadX, TOPICO_THREADS
 import { gerarArteApresentacao, gerarArteFeedInstagram } from "./arte-achado";
 import { APRESENTACAO_THREADS, LEGENDA_APRESENTACAO_INSTAGRAM, LIMITE_TEXTO, precisaApresentacao, validarTextoApresentacao } from "./apresentacao-redes";
 import { descontoDoAchado } from "./achado-criterio";
-import { contextoDaNota } from "./contexto-nota";
+import { avaliacaoDaOferta, contextoDaNota } from "./contexto-nota";
 import { lerRegrasInstagram } from "./regras-instagram";
 import { vaiProFeed } from "./instagram-criterio";
 import { notaOferta } from "./nota-oferta";
@@ -507,6 +507,16 @@ function notaDaOferta(oferta: Oferta): number {
   }
 }
 
+/** O preco da oferta foi conferido (historico ou mercado), e nao so o "de" que a loja informou? */
+function precoConferido(oferta: Oferta): boolean {
+  try {
+    const a = avaliacaoDaOferta(oferta as Parameters<typeof avaliacaoDaOferta>[0]);
+    return (a.confianca === "alta" || a.confianca === "media") && !a.maquiado && !a.acima_do_normal;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Fork: no Instagram, toda oferta que chega sai no story (mesmo ritmo do X). As bombas (nota 80+)
  * tambem vao para o feed com a arte do dois pila (4:5) e legenda com "link na bio", poucas por dia.
@@ -520,7 +530,7 @@ async function publicarNoInstagram(
 ): Promise<{ ok: boolean; detalhe: string }> {
   const ig = lerRegrasInstagram();
   const canalId = String(base.channelId || "");
-  const comFeed = vaiProFeed(notaDaOferta(oferta), feedHoje(canalId), ig);
+  const comFeed = vaiProFeed(notaDaOferta(oferta), feedHoje(canalId), ig, precoConferido(oferta));
   let feed: { ok: boolean; detalhe: string } | null = null;
   if (comFeed) {
     try {

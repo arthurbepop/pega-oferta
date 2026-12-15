@@ -55,3 +55,8 @@ test("instagram: legenda na voz da marca, sem link e com o link da bio", () => {
   assert.ok(legenda.endsWith(HASHTAGS_INSTAGRAM));
   assert.ok([...legenda].length <= 2200);
 });
+
+test("feed so com preco conferido (15/12/2026)", () => {
+  assert.equal(vaiProFeed(95, 0, INSTAGRAM_PADRAO, false), false, "bomba sem preco conferido: so story");
+  assert.equal(vaiProFeed(95, 0, INSTAGRAM_PADRAO, true), true);
+});

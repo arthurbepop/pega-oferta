@@ -48,9 +48,13 @@ export function limiteDoDiaDaRede(instancia: string, limiteGeral: number, ig: Re
   return limiteGeral > 0 ? Math.min(limiteGeral, ig.limite_dia) : ig.limite_dia;
 }
 
-/** A oferta vai tambem para o feed? So bomba, e enquanto houver vaga no feed do dia. */
-export function vaiProFeed(nota: number, feedHoje: number, ig: RegrasInstagram): boolean {
-  return nota >= ig.nota_min && feedHoje < ig.limite_dia;
+/**
+ * A oferta vai tambem para o feed? So bomba, com o preco conferido (historico ou mercado; decisao
+ * do dono em 15/12/2026: no feed so oferta validada e muito boa), e enquanto houver vaga no dia.
+ * `conferido` omitido conta como conferido (chamadas antigas).
+ */
+export function vaiProFeed(nota: number, feedHoje: number, ig: RegrasInstagram, conferido = true): boolean {
+  return conferido && nota >= ig.nota_min && feedHoje < ig.limite_dia;
 }
 
 /**
