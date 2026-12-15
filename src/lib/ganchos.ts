@@ -1641,14 +1641,42 @@ export const GANCHOS_CASA: CategoriaGancho[] = [
     ],
     botoes: ["bater tudo", "cozinhar"],
   },
+  // Fork: cama e banho separados por produto (antes a frase da toalha saia em lencol)
   {
-    id: "cama-banho",
-    palavras: ["jogo de cama", "lencol", "edredom", "toalha", "travesseiro", "cobertor", "manta!"],
+    id: "toalha",
+    palavras: ["toalha", "roupao"],
+    frases: [
+      "toalha que seca de verdade 🛁",
+      "sair do banho ficou melhor 🚿",
+      "toalha felpuda é outro nível ☁️",
+    ],
+    botoes: ["se secar", "tomar banho"],
+  },
+  {
+    id: "travesseiro",
+    palavras: ["travesseiro"],
+    frases: [
+      "o pescoço agradece de manhã 🛏️",
+      "travesseiro bom é meio caminho do sono 😴",
+    ],
+    botoes: ["ir dormir", "deitar"],
+  },
+  {
+    id: "edredom",
+    palavras: ["edredom", "cobertor", "manta!", "colcha", "cobre leito"],
+    frases: [
+      "o frio que se cuide, o edredom chegou 🥶",
+      "cama quentinha garantida 🧸",
+    ],
+    botoes: ["se cobrir", "ir dormir"],
+  },
+  {
+    id: "cama",
+    palavras: ["jogo de cama", "jogo lencol", "lencol", "fronha"],
     frases: [
       "lençol novo, sono melhor 😴",
-      "o pescoço agradece de manhã 🛏️",
-      "toalha que seca de verdade 🛁",
-      "o frio que se cuide, o edredom chegou 🥶",
+      "cama feita de hotel 🛏️",
+      "deitar em lençol novo não tem preço 💤",
     ],
     botoes: ["ir dormir", "deitar"],
   },
