@@ -14,7 +14,7 @@ import { localizarNavegador } from "./navegador-local";
 import { trilhaNarrada } from "./reel-narracao";
 import { montarMp4, type AudioAac, type QuadroH264 } from "./mp4-simples";
 import { baixarFotoAlta } from "./marca-dagua";
-import { montarRoteiro, montarRoteiroRaioX, montarRoteiroShowNota, montarRoteiroTop3, type OfertaRoteiro, type ProvaRaioX, type RoteiroRaioX, type RoteiroReel, type RoteiroShowNota, type RoteiroTop3 } from "./reel-roteiro";
+import { montarRoteiro, montarRoteiroRaioX, montarRoteiroSetup, montarRoteiroShowNota, montarRoteiroTop3, type OfertaRoteiro, type ProvaRaioX, type RoteiroRaioX, type RoteiroReel, type RoteiroSetup, type RoteiroShowNota, type RoteiroTop3 } from "./reel-roteiro";
 
 export const LARGURA_REEL = 1080;
 export const ALTURA_REEL = 1920;
@@ -158,14 +158,14 @@ export function lerAdts(adts: Buffer): AudioAac {
 }
 
 /** Arquivo da trilha original (musica + efeitos no tempo do motor, -14 LUFS): com ou sem a parte do "de R$". */
-function bytesDaTrilha(r: RoteiroReel | RoteiroTop3 | RoteiroRaioX | RoteiroShowNota): Buffer | null {
-  const nome = "modelo" in r && r.modelo === "shownota" ? "trilha-shownota.aac" : "modelo" in r && r.modelo === "raiox" ? "trilha-raiox.aac" : "modelo" in r && r.modelo === "top3" ? "trilha-top3.aac" : (r as RoteiroReel).precoAntigo ? "trilha-com-de.aac" : "trilha-sem-de.aac";
+function bytesDaTrilha(r: RoteiroReel | RoteiroTop3 | RoteiroRaioX | RoteiroShowNota | RoteiroSetup): Buffer | null {
+  const nome = "modelo" in r && r.modelo === "shownota" ? "trilha-shownota.aac" : "modelo" in r && r.modelo === "raiox" ? "trilha-raiox.aac" : "modelo" in r && (r.modelo === "top3" || r.modelo === "setup") ? "trilha-top3.aac" : (r as RoteiroReel).precoAntigo ? "trilha-com-de.aac" : "trilha-sem-de.aac";
   // TikTok: mesma trilha com a digitacao do "doispila.me" no fim
   const tiktok = serieDoReel()?.rede === "tiktok" ? lerSeExiste(arquivo("assets", "reel", nome.replace(".aac", "-tiktok.aac"))) : null;
   return tiktok || lerSeExiste(arquivo("assets", "reel", nome));
 }
 
-function trilha(r: RoteiroReel | RoteiroTop3 | RoteiroRaioX | RoteiroShowNota): AudioAac | null {
+function trilha(r: RoteiroReel | RoteiroTop3 | RoteiroRaioX | RoteiroShowNota | RoteiroSetup): AudioAac | null {
   const b = bytesDaTrilha(r);
   if (!b) return null;
   try {
@@ -176,7 +176,7 @@ function trilha(r: RoteiroReel | RoteiroTop3 | RoteiroRaioX | RoteiroShowNota): 
 }
 
 /** Trilha com a narracao da ElevenLabs; se a narracao falhar, so a trilha (como antes). */
-async function audioDoReel(r: RoteiroReel | RoteiroTop3 | RoteiroRaioX | RoteiroShowNota, executavel?: string): Promise<{ audio: AudioAac | null; voz?: string; narracao: string }> {
+async function audioDoReel(r: RoteiroReel | RoteiroTop3 | RoteiroRaioX | RoteiroShowNota | RoteiroSetup, executavel?: string): Promise<{ audio: AudioAac | null; voz?: string; narracao: string }> {
   const b = bytesDaTrilha(r);
   if (b) {
     const n = await trilhaNarrada(r, b, { executavel });
@@ -205,7 +205,7 @@ async function rodarMotor(dados: Record<string, unknown>, executavel?: string): 
 
 export interface VideoReel {
   mp4: Buffer;
-  roteiro: RoteiroReel | RoteiroTop3 | RoteiroRaioX | RoteiroShowNota;
+  roteiro: RoteiroReel | RoteiroTop3 | RoteiroRaioX | RoteiroShowNota | RoteiroSetup;
   /** "aac" ou o motivo de ter saido sem som. */
   audio: string;
   /** Voz da narracao (celina, paulo, roberta); vazio = so trilha. */
@@ -301,9 +301,9 @@ async function imagensDoRaioX(r: RoteiroRaioX, loja: string, fotoUrl: string, fo
 export async function gerarReelRaioX(
   oferta: OfertaRoteiro & { imagem_url: string },
   prova: ProvaRaioX,
-  opcoes: { executavel?: string; fotoPronta?: Buffer; soQuadros?: number[] } = {}
+  opcoes: { executavel?: string; fotoPronta?: Buffer; soQuadros?: number[]; variante?: "caroubarato" } = {}
 ): Promise<VideoReel & { quadrosJpeg?: Record<number, Buffer> }> {
-  const roteiro = montarRoteiroRaioX(oferta, prova);
+  const roteiro = montarRoteiroRaioX(oferta, prova, opcoes.variante);
   const imagens = await imagensDoRaioX(roteiro, oferta.loja, oferta.imagem_url, opcoes.fotoPronta);
   const r = await rodarMotor({ roteiro, imagens, fontes: fontes(), ...(opcoes.soQuadros ? { soQuadros: opcoes.soQuadros } : {}) }, opcoes.executavel);
   if (opcoes.soQuadros) {
@@ -346,6 +346,27 @@ export async function gerarReelShowNota(
     return { mp4: Buffer.alloc(0), roteiro, audio: "", quadrosJpeg };
   }
   if (r.erro || !r.avcC || !r.quadros?.length) throw new Error(`Vídeo do show da nota falhou: ${r.erro || "sem quadros"}`);
+  const quadros: QuadroH264[] = r.quadros.map((q) => ({ dados: Buffer.from(q.b64, "base64"), chave: q.chave }));
+  const { audio, voz, narracao } = await audioDoReel(roteiro, opcoes.executavel);
+  const mp4 = montarMp4({ avcC: Buffer.from(r.avcC, "base64"), quadros, largura: LARGURA_REEL, altura: ALTURA_REEL, fps: FPS_REEL, audio });
+  return { mp4, roteiro, audio: audio ? "aac" : "sem trilha", voz, narracao, critica: r.critica, quadrosTotal: quadros.length };
+}
+
+/** Reels "setup com ofertas de hoje": 3 pecas de grupos diferentes e o total no fim (batida do top 3). */
+export async function gerarReelSetup(
+  ofertas: Array<OfertaRoteiro & { imagem_url: string; papel: string }>,
+  opcoes: { executavel?: string; fotosProntas?: Buffer[]; soQuadros?: number[] } = {}
+): Promise<VideoReel & { quadrosJpeg?: Record<number, Buffer> }> {
+  const roteiro = montarRoteiroSetup(ofertas);
+  const imagens = await imagensDoTop3(ofertas.slice(0, 3), opcoes.fotosProntas);
+  const marca = (pasta: string, nome: string, alt?: number) => pngDe(lerSeExiste(arquivo("public", "marca", pasta, `${nome}.png`)), alt);
+  imagens.pl_comemorando = await marca("pilinha", "pilinha-comemorando", 600);
+  const r = await rodarMotor({ roteiro, imagens, fontes: fontes(), ...(opcoes.soQuadros ? { soQuadros: opcoes.soQuadros } : {}) }, opcoes.executavel);
+  if (opcoes.soQuadros) {
+    const quadrosJpeg = Object.fromEntries(Object.entries(r.quadrosJpeg || {}).map(([k, v]) => [Number(k), Buffer.from(v, "base64")]));
+    return { mp4: Buffer.alloc(0), roteiro, audio: "", quadrosJpeg };
+  }
+  if (r.erro || !r.avcC || !r.quadros?.length) throw new Error(`Vídeo do setup falhou: ${r.erro || "sem quadros"}`);
   const quadros: QuadroH264[] = r.quadros.map((q) => ({ dados: Buffer.from(q.b64, "base64"), chave: q.chave }));
   const { audio, voz, narracao } = await audioDoReel(roteiro, opcoes.executavel);
   const mp4 = montarMp4({ avcC: Buffer.from(r.avcC, "base64"), quadros, largura: LARGURA_REEL, altura: ALTURA_REEL, fps: FPS_REEL, audio });

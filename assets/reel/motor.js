@@ -1377,6 +1377,267 @@
     return { desenhar, amostras };
   }
 
+
+  // ---------- modelo "setup com ofertas de hoje" (16s, 32 batidas, mesma batida do top 3) ----------
+  // 0-2s   gancho: "montei um setup / só com ofertas de hoje", 3 caixas "?" e o total zerado
+  // 2-12s  3 pecas, uma por vez: papel da peca, card, preco, e o total sobe a cada uma
+  // 12-16s resumo: as 3 pecas, o total grande, link e "salva"
+  function criarCenaSetup(d, rec) {
+    const R = d.roteiro;
+    const img = rec.img;
+    const itens = R.itens;
+    const kits = itens.map((it, i) =>
+      criarCena(
+        { roteiro: { ...it, gancho: ["", ""], prova: { tipo: "urgencia", linha: "", selo: "corre" }, seloGancho: "achadao", cta: {} } },
+        { img: { ...img, foto: img[`foto${i}`], logo: img[`logo${i}`] } }
+      ).kit
+    );
+    const K = kits[0];
+    const ENTRADA = [
+      { i: 0, u0: 4, u1: 10 },
+      { i: 1, u0: 10, u1: 16 },
+      { i: 2, u0: 16, u1: 24 },
+    ];
+    // total acumulado ate a batida u (cada peca soma quando o preco pousa)
+    function totalEm(u) {
+      let t = 0;
+      ENTRADA.forEach((e) => {
+        const k = E.outExpo(prog(u, e.u0 + 1, e.u0 + 2.2));
+        t += itens[e.i].preco * k;
+      });
+      return t;
+    }
+    function pilulaTotal(ctx, u, y, esc = 1) {
+      const v = totalEm(u);
+      const pulso = ENTRADA.reduce((a, e) => a + 0.08 * Math.max(0, balanco(u - e.u0 - 1.6, 2, 5)), 0);
+      em(ctx, W / 2, y, esc * (1 + pulso), esc * (1 - pulso * 0.6), -0.02, 1, () => {
+        fonte(ctx, 700, 40, "Mono");
+        const rot = "total";
+        const wr = ctx.measureText(rot).width;
+        fonte(ctx, 800, 60, NUM);
+        const txt = reais(Math.round(v));
+        const wv = ctx.measureText(txt).width;
+        const w = wr + wv + 110;
+        caixa(ctx, -w / 2, -52, w, 104, 52, C.tinta, 8, 5);
+        ctx.textBaseline = "middle";
+        ctx.textAlign = "left";
+        fonte(ctx, 700, 40, "Mono");
+        ctx.fillStyle = C.amarelo;
+        ctx.fillText(rot, -w / 2 + 40, 4);
+        fonte(ctx, 800, 60, NUM);
+        ctx.fillStyle = C.branco;
+        ctx.fillText(txt, -w / 2 + 70 + wr, 6);
+      });
+    }
+    function caixasMisterio(ctx, u, k) {
+      const base = 1330;
+      [0, 1, 2].forEach((j) => {
+        const kb = mola(u, -0.3 + j * 0.15, MOLA.pulo) * k;
+        const x = W / 2 + (j - 1) * 290;
+        const pulo = Math.abs(Math.sin((u + j * 0.33) * Math.PI)) * -22;
+        em(ctx, x, base + pulo, kb, kb, (j - 1) * 0.07, 1, () => {
+          caixa(ctx, -120, -140, 240, 280, 26, j === 1 ? C.amarelo : C.branco, 10, 6);
+          fonte(ctx, 800, 150, "Display");
+          ctx.fillStyle = C.azul;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("?", 0, 10);
+          fonte(ctx, 700, 30, "Mono");
+          ctx.fillStyle = C.tinta;
+          ctx.fillText(itens[j].papel, 0, 104);
+        });
+      });
+    }
+    function cenaAbertura(ctx, u, parado) {
+      const uu = parado ? 6 : u;
+      K.brilhosNoAr(ctx, uu, C.amarelo);
+      K.marca(ctx, false);
+      K.linhaMascara(ctx, "montei um setup", W / 2, 440, 104, 800, "Display", C.tinta, 1);
+      K.linhaMascara(ctx, "só com ofertas de hoje", W / 2, 560, 86, 800, "Display", C.tinta, 1, { marcaTexto: C.amarelo });
+      K.linhaMascara(ctx, "chuta quanto deu", W / 2, 700, 56, 700, "Display", C.cinza, parado ? 1 : mola(uu, 1.2, MOLA.rapida));
+      caixasMisterio(ctx, uu, 1);
+      pilulaTotal(ctx, parado ? 40 : 0, 1640, parado ? 1 : mola(uu, 1.6, MOLA.pulo));
+    }
+    function cenaItem(ctx, u, e) {
+      const it = itens[e.i];
+      const kit = kits[e.i];
+      kit.brilhosNoAr(ctx, u, C.amarelo);
+      kit.marca(ctx, false);
+      kit.linhaMascara(ctx, it.papel, W / 2, 438, 104, 800, "Display", C.tinta, mola(u, e.u0 + 0.1, MOLA.rapida), { marcaTexto: C.amarelo });
+      fonte(ctx, 700, 36, "Mono");
+      ctx.fillStyle = C.cinza;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.globalAlpha = clamp(prog(u, e.u0 + 0.2, e.u0 + 0.6));
+      ctx.fillText(`peça ${e.i + 1} de 3`, W / 2, 340);
+      ctx.globalAlpha = 1;
+      const card = { x: 150, y: 520, w: 780, h: 540 };
+      const bump = 0.04 * Math.max(0, balanco(u - e.u0, 1.8, 5));
+      kit.cardProduto(ctx, card, u - e.u0 + 4, 1 + bump, 0, prog(u, e.u0 + 0.8, e.u0 + 2));
+      if (it.pct) kit.pilulaDesconto(ctx, 285, 540, 0.85, 0.85, -0.08);
+      kit.pilulaLoja(ctx, W / 2, card.y + card.h + 4, 0.92);
+      fonte(ctx, 800, 62, "Display");
+      let linhas = quebrarLinhas(ctx, it.titulo, 900, 99);
+      let tam = 62;
+      if (linhas.length > 2) {
+        tam = 54;
+        fonte(ctx, 800, tam, "Display");
+        linhas = quebrarLinhas(ctx, it.titulo, 900, 2);
+      }
+      const yNome = linhas.length > 1 ? 1150 : 1180;
+      linhas.forEach((l, j) => kit.linhaMascara(ctx, l, W / 2, yNome + j * tam * 1.1, tam, 800, "Display", C.tinta, mola(u, e.u0 + 0.5 + j * 0.1, MOLA.rapida)));
+      const kP = mola(u, e.u0 + 1, MOLA.pulo);
+      const amasso = 0.12 * balanco(u - e.u0 - 1, 2.2, 5);
+      em(ctx, W / 2, 1420, lerp(0.6, 1, kP) * (1 + amasso) * 0.78, lerp(0.6, 1, kP) * (1 - amasso) * 0.78, -0.02, clamp(kP * 3), () => kit.blocoPreco(ctx, it.preco, true));
+      // total sobe com um "+R$" voando do preco ate a pilula
+      const kV = prog(u, e.u0 + 1.4, e.u0 + 2.1);
+      if (kV > 0 && kV < 1) {
+        const y = lerp(1420, 1640, E.inOutCubic(kV));
+        ctx.save();
+        ctx.globalAlpha = 1 - kV * 0.6;
+        fonte(ctx, 800, 50, NUM);
+        ctx.fillStyle = C.laranja;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`+${reais(it.preco)}`, W / 2 + 180, y);
+        ctx.restore();
+      }
+      pilulaTotal(ctx, u, 1640, 1);
+    }
+    function cenaResumo(ctx, u) {
+      K.brilhosNoAr(ctx, u, C.amarelo);
+      K.marca(ctx, true);
+      K.linhaMascara(ctx, "setup completo", W / 2, 400, 96, 800, "Display", C.branco, mola(u, 24.1, MOLA.rapida));
+      [0, 1, 2].forEach((i) => {
+        const it = itens[i];
+        const k = mola(u, 24.4 + i * 0.25, MOLA.pulo);
+        const y = 570 + i * 215;
+        em(ctx, W / 2 + (1 - k) * 700, y, 1, 1, 0, 1, () => {
+          caixa(ctx, -470, -90, 940, 180, 26, C.branco, 10, 6);
+          const foto = img[`foto${i}`];
+          if (foto) {
+            ctx.save();
+            rr(ctx, -450, -72, 144, 144, 16);
+            ctx.clip();
+            ctx.fillStyle = C.branco;
+            ctx.fillRect(-450, -72, 144, 144);
+            const kk = Math.min(130 / foto.width, 130 / foto.height);
+            ctx.drawImage(foto, -378 - (foto.width * kk) / 2, -(foto.height * kk) / 2, foto.width * kk, foto.height * kk);
+            ctx.restore();
+          }
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          fonte(ctx, 700, 32, "Mono");
+          ctx.fillStyle = C.cinza;
+          ctx.fillText(it.papel, -280, -40);
+          fonte(ctx, 800, 40, "Display");
+          let nome = it.titulo;
+          while (ctx.measureText(nome).width > 700 && nome.includes(" ")) nome = nome.slice(0, nome.lastIndexOf(" "));
+          ctx.fillStyle = C.tinta;
+          ctx.fillText(nome, -280, 4);
+          fonte(ctx, 800, 48, NUM);
+          ctx.fillText(reais(it.preco), -280, 54);
+        });
+      });
+      // total grande
+      const kT = mola(u, 25.4, MOLA.geleia);
+      const am = 0.12 * balanco(u - 25.4, 2.2, 5);
+      em(ctx, W / 2, 1270, kT * (1 + am), kT * (1 - am), -0.03, 1, () => {
+        fonte(ctx, 700, 44, "Mono");
+        const rot = "tudo por";
+        const wr = ctx.measureText(rot).width;
+        fonte(ctx, 800, 96, NUM);
+        const txt = reais(R.total);
+        const wv = ctx.measureText(txt).width;
+        const w = wr + wv + 130;
+        caixa(ctx, -w / 2, -80, w, 160, 40, C.amarelo, 10, 6);
+        ctx.textBaseline = "middle";
+        ctx.textAlign = "left";
+        fonte(ctx, 700, 44, "Mono");
+        ctx.fillStyle = C.tinta;
+        ctx.fillText(rot, -w / 2 + 44, 6);
+        fonte(ctx, 800, 96, NUM);
+        ctx.fillText(txt, -w / 2 + 86 + wr, 8);
+      });
+      if (u >= 25.4) {
+        [
+          [-430, -120, 40],
+          [430, -90, 34],
+          [-400, 110, 28],
+          [420, 120, 38],
+        ].forEach(([dx, dy, r], i) => brilho(ctx, W / 2 + dx, 1270 + dy, r * mola(u, 25.5 + i * 0.1, MOLA.geleia), (u - 25) * 0.4 + i));
+      }
+      const k3 = mola(u, 26, MOLA.pulo);
+      em(ctx, W / 2, 1470, k3, k3, 0, 1, () => {
+        fonte(ctx, 800, 50, "Mono");
+        const txt = "↑ link na bio";
+        const w = ctx.measureText(txt).width + 84;
+        caixa(ctx, -w / 2, -50, w, 100, 50, u >= 27 && u < 27.5 ? C.amarelo : C.branco, 9 - 7 * K.apertoEm(u, 27), 5);
+        ctx.fillStyle = C.tinta;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(txt, 0, 4);
+      });
+      K.linhaMascara(ctx, "salva pra montar o teu", W / 2, 1600, 50, 800, "Display", C.amarelo, mola(u, 26.4, MOLA.rapida));
+      K.toque(ctx, u, 27, W / 2 - 150, 1485);
+    }
+    function amostras(t) {
+      const u = t / BEAT;
+      return [
+        [3.5, 4.1],
+        [9.5, 10.1],
+        [15.5, 16.1],
+        [23.5, 24.1],
+        [31.1, 32],
+      ].some(([a, b]) => u >= a && u <= b)
+        ? 6
+        : 1;
+    }
+    function desenhar(ctx, t) {
+      const u = t / BEAT;
+      ctx.save();
+      const empurra = (a, b, desenhaA, desenhaB, azulB = false, azulA = false) => {
+        const k = E.inOutExpo(prog(u, a, b));
+        ctx.save();
+        ctx.translate(-k * W, 0);
+        K.fundo(ctx, u, azulA);
+        desenhaA();
+        ctx.restore();
+        ctx.save();
+        ctx.translate((1 - k) * W, 0);
+        K.fundo(ctx, u, azulB);
+        desenhaB();
+        ctx.restore();
+      };
+      if (u < 3.5) {
+        K.fundo(ctx, u, false);
+        cenaAbertura(ctx, u, false);
+      } else if (u < 4) empurra(3.5, 4, () => cenaAbertura(ctx, u, false), () => cenaItem(ctx, u, ENTRADA[0]));
+      else if (u < 9.5) {
+        K.fundo(ctx, u, false);
+        cenaItem(ctx, u, ENTRADA[0]);
+      } else if (u < 10) empurra(9.5, 10, () => cenaItem(ctx, u, ENTRADA[0]), () => cenaItem(ctx, u, ENTRADA[1]));
+      else if (u < 15.5) {
+        K.fundo(ctx, u, false);
+        cenaItem(ctx, u, ENTRADA[1]);
+      } else if (u < 16) empurra(15.5, 16, () => cenaItem(ctx, u, ENTRADA[1]), () => cenaItem(ctx, u, ENTRADA[2]));
+      else if (u < 23.5) {
+        K.fundo(ctx, u, false);
+        cenaItem(ctx, u, ENTRADA[2]);
+      } else if (u < 24) empurra(23.5, 24, () => cenaItem(ctx, u, ENTRADA[2]), () => cenaResumo(ctx, u), true);
+      else if (u < 31.2) {
+        K.fundo(ctx, u, true);
+        cenaResumo(ctx, u);
+      } else empurra(31.2, 32, () => cenaResumo(ctx, u), () => cenaAbertura(ctx, u, true), false, true);
+      if (u >= 25.4 && u < 25.65) {
+        ctx.fillStyle = `rgba(255,255,255,${0.22 * (1 - prog(u, 25.4, 25.65))})`;
+        ctx.fillRect(-100, -100, W + 200, H + 200);
+      }
+      ctx.restore();
+    }
+    return { desenhar, amostras };
+  }
+
   // ---------- modelo "raio-x do preco" (16s, 32 batidas): o loop da dopamina ----------
   // 0-2s   o que esta em jogo: produto, "-41%", pergunta "esse desconto e de verdade?"
   // 2-4s   a grande pergunta: o raio-x varre o produto, a loja diz "era R$ X"
@@ -1523,7 +1784,7 @@
     function marcaEscura(ctx) {
       K.marca(ctx, true);
       fonte(ctx, 800, 30, "Mono");
-      const t = "RAIO-X DO PREÇO";
+      const t = R.variante === "caroubarato" ? "CARO OU BARATO?" : "RAIO-X DO PREÇO";
       const w = ctx.measureText(t).width + 40;
       caixa(ctx, W - 90 - w, 300 - 28, w, 56, 10, CIANO, 0, 0);
       ctx.fillStyle = ESC;
@@ -1586,7 +1847,8 @@
       // pilinha desconfiado espiando no canto
       const kPl = parado ? 1 : mola(uu, 2.2, MOLA.geleia);
       if (img.pl_desconfiado) em(ctx, 905, 1150 + (1 - kPl) * 160, kPl, kPl, 0.12, 1, () => imagemCentrada(ctx, img.pl_desconfiado, 0, 0, 220));
-      etiqueta(ctx, uu, parado ? -1 : 2.4, 3.7, "será?", 1560, { destaque: "será?", tam: 72 });
+      const chute = R.variante === "caroubarato";
+      etiqueta(ctx, uu, parado ? -1 : 2.4, 3.7, chute ? "chuta aí" : "será?", 1560, { destaque: chute ? "chuta aí" : "será?", tam: 72 });
     }
 
     function cenaScan(ctx, u) {
@@ -1879,7 +2141,7 @@
     function cenaVeredito(ctx, u) {
       K.brilhosNoAr(ctx, u, C.amarelo);
       K.marca(ctx, false);
-      K.linhaMascara(ctx, "desconto de verdade", W / 2, 430, 84, 800, "Display", C.tinta, mola(u, 18.3, MOLA.rapida), { marcaTexto: C.amarelo, kMarca: E.outCubic(prog(u, 18.5, 19.2)) });
+      K.linhaMascara(ctx, R.variante === "caroubarato" ? "barato, de verdade" : "desconto de verdade", W / 2, 430, 84, 800, "Display", C.tinta, mola(u, 18.3, MOLA.rapida), { marcaTexto: C.amarelo, kMarca: E.outCubic(prog(u, 18.5, 19.2)) });
       const cardV = { x: 250, y: 540, w: 580, h: 470 };
       K.cardProduto(ctx, cardV, u, mola(u, 18.1, MOLA.pulo), 0.02, prog(u, 19, 19.8), 1);
       // preco conta ate o valor (contador desacelerando)
@@ -1916,7 +2178,7 @@
       K.linhaMascara(ctx, R.cta.linha1, W / 2, 1140, 84, 800, "Display", C.branco, mola(u, 24, MOLA.rapida));
       K.linhaMascara(ctx, R.cta.destaque, W / 2, 1250, 84, 800, "Display", C.tinta, mola(u, 24.3, MOLA.rapida), { marcaTexto: C.amarelo, kMarca: E.outCubic(prog(u, 24.6, 25.2)) });
       K.toque(ctx, u, 25.6, W / 2 + 230, 1262);
-      etiqueta(ctx, u, 26.4, 30, R.cta.envio, 1440, { claro: true, destaque: "raio-x", tam: 40 });
+      etiqueta(ctx, u, 26.4, 30, R.cta.envio, 1440, { claro: true, destaque: R.variante === "caroubarato" ? "chute" : "raio-x", tam: 40 });
     }
 
     // ritmo por trecho: gancho rapido, o meio (raio-x, prova, virada) bem mais lento para ler as etiquetas,
@@ -2539,7 +2801,7 @@
     const bctx = buf.getContext("2d", { alpha: false });
     ctx.imageSmoothingQuality = "high";
     bctx.imageSmoothingQuality = "high";
-    const cena = d.roteiro.modelo === "top3" ? criarCenaTop3(d, { img }) : d.roteiro.modelo === "raiox" ? criarCenaRaioX(d, { img }) : d.roteiro.modelo === "shownota" ? criarCenaShowNota(d, { img }) : criarCena(d, { img });
+    const cena = d.roteiro.modelo === "setup" ? criarCenaSetup(d, { img }) : d.roteiro.modelo === "top3" ? criarCenaTop3(d, { img }) : d.roteiro.modelo === "raiox" ? criarCenaRaioX(d, { img }) : d.roteiro.modelo === "shownota" ? criarCenaShowNota(d, { img }) : criarCena(d, { img });
     // TikTok ganha um final mais longo (o endereco parado na tela pra dar tempo de ler)
     const EXTRA = d.buscaFinal ? 2.5 : 0;
     const total = Math.round((d.roteiro.segundos + EXTRA) * FPS);

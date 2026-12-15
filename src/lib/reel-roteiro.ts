@@ -197,6 +197,8 @@ export interface ProvaRaioX {
 
 export interface RoteiroRaioX {
   modelo: "raiox";
+  /** "caroubarato": mesmo raio-x, com o gancho de chute ("caro ou barato?") e serie propria. */
+  variante?: "caroubarato";
   segundos: number;
   bpm: number;
   gancho: [string, string];
@@ -225,13 +227,15 @@ export function cabeRaioX(o: Pick<OfertaRoteiro, "preco">, p: ProvaRaioX | null)
   return Boolean(p && p.menor30 && p.serie.length >= 7 && p.referencia > 0 && o.preco <= p.referencia * 0.97);
 }
 
-export function montarRoteiroRaioX(o: OfertaRoteiro, p: ProvaRaioX): RoteiroRaioX {
+export function montarRoteiroRaioX(o: OfertaRoteiro, p: ProvaRaioX, variante?: "caroubarato"): RoteiroRaioX {
   const deLoja = o.preco_antigo && o.preco_antigo > o.preco ? o.preco_antigo : null;
+  const chute = variante === "caroubarato";
   return {
     modelo: "raiox",
+    ...(chute ? { variante } : {}),
     segundos: SEGUNDOS_RAIOX,
     bpm: BPM,
-    gancho: p.inflado ? ["esse desconto", "é de verdade?"] : ["bom demais", "pra ser verdade?"],
+    gancho: chute ? ["caro ou", "barato?"] : p.inflado ? ["esse desconto", "é de verdade?"] : ["bom demais", "pra ser verdade?"],
     titulo: nomeCurto(o.titulo),
     loja: nomeLoja(o.loja),
     preco: o.preco,
@@ -243,7 +247,7 @@ export function montarRoteiroRaioX(o: OfertaRoteiro, p: ProvaRaioX): RoteiroRaio
     serie: p.serie.slice(-30),
     dias: p.dias,
     leituras: p.leituras,
-    cta: { linha1: "o link tá no", destaque: "grupo do whats", envio: "segue que amanhã tem mais raio-x" },
+    cta: { linha1: "o link tá no", destaque: "grupo do whats", envio: chute ? "segue que amanhã tem outro chute" : "segue que amanhã tem mais raio-x" },
     // capa: o veredito (carimbo + preco), no centro seguro
     capaMs: 19_300,
   };
@@ -310,5 +314,59 @@ export function montarRoteiroShowNota(ofertas: Array<OfertaRoteiro & { nota: num
     cta: { linha1: "o link tá no", destaque: "grupo do whats", envio: "segue que amanhã tem mais show" },
     // capa: a campea revelada com a nota cheia e a medalha
     capaMs: 15_600,
+  };
+}
+
+// ---------- modelo "setup com ofertas de hoje" (16s, mesma batida do top 3) ----------
+
+export interface ItemSetup extends ItemTop3 {
+  /** "a tela", "o periférico"...: o papel da peça no setup. */
+  papel: string;
+}
+
+export interface RoteiroSetup {
+  modelo: "setup";
+  segundos: number;
+  bpm: number;
+  itens: ItemSetup[];
+  total: number;
+  capaMs: number;
+}
+
+/** Papel da peca no setup pela categoria do gancho (ganchos.ts); null = nao e peca de setup. */
+export const GRUPOS_SETUP: Array<{ grupo: string; papel: string; categorias: string[] }> = [
+  { grupo: "upgrade", papel: "o upgrade", categorias: ["placa-video", "processador", "memoria-ram", "ssd"] },
+  { grupo: "tela", papel: "a tela", categorias: ["monitor"] },
+  { grupo: "periferico", papel: "o periférico", categorias: ["teclado", "mouse", "mousepad"] },
+  { grupo: "som", papel: "o som", categorias: ["headset", "fone-tws", "caixa-som"] },
+  { grupo: "conforto", papel: "a cadeira", categorias: ["cadeira"] },
+  { grupo: "controle", papel: "o controle", categorias: ["controle"] },
+];
+
+export function grupoSetup(categoria: string | null | undefined): { grupo: string; papel: string } | null {
+  if (!categoria) return null;
+  const g = GRUPOS_SETUP.find((x) => x.categorias.includes(categoria));
+  return g ? { grupo: g.grupo, papel: g.papel } : null;
+}
+
+/** As 3 pecas ja vem escolhidas (uma por grupo, ver posts-especiais). */
+export function montarRoteiroSetup(ofertas: Array<OfertaRoteiro & { papel: string }>): RoteiroSetup {
+  if (ofertas.length < 3) throw new Error("Setup precisa de 3 peças.");
+  const itens = ofertas.slice(0, 3).map((o) => ({
+    titulo: nomeCurto(o.titulo),
+    loja: nomeLoja(o.loja),
+    preco: o.preco,
+    precoAntigo: o.preco_antigo && o.preco_antigo > o.preco ? o.preco_antigo : null,
+    pct: descontoReal(o),
+    papel: o.papel,
+  }));
+  return {
+    modelo: "setup",
+    segundos: SEGUNDOS_TOP3,
+    bpm: BPM,
+    itens,
+    total: Math.round(itens.reduce((t, it) => t + it.preco, 0) * 100) / 100,
+    // capa: o resumo com as 3 pecas e o total
+    capaMs: 13_600,
   };
 }

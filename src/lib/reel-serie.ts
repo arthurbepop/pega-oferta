@@ -1,13 +1,15 @@
 import { categoriaDoGancho } from "./ganchos";
 
 /** Modelos de Reels que viram series numeradas no TikTok e no Instagram. */
-export type ModeloReel = "top3" | "raiox" | "shownota" | "adivinha";
+export type ModeloReel = "top3" | "raiox" | "shownota" | "adivinha" | "caroubarato" | "setup";
 
 const NOME_SERIE: Record<ModeloReel, string> = {
   adivinha: "adivinha o preço",
   top3: "top 3 do dia",
   raiox: "raio-x do preço",
   shownota: "show da nota",
+  caroubarato: "caro ou barato?",
+  setup: "setup com ofertas",
 };
 
 /** Pergunta do fim: puxa comentario (e o pedido vira o proximo video). */
@@ -16,6 +18,8 @@ const PERGUNTA: Record<ModeloReel, string> = {
   top3: "qual dos 3 tu levava? comenta o número",
   raiox: "qual produto tu quer no próximo raio-x? comenta aqui",
   shownota: "concorda com a nota? comenta a tua",
+  caroubarato: "chutou caro ou barato? comenta antes de ver o final",
+  setup: "quanto tu chutou que dava? e qual peça tu trocava?",
 };
 
 /** Categoria do gancho -> termo que as pessoas digitam na busca. */

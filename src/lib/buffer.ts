@@ -5,8 +5,8 @@
  */
 import { getDb, type Oferta } from "./db";
 import { gerarArteStory } from "./arte-story";
-import { gerarReel, gerarReelRaioX, gerarReelShowNota, gerarReelTop3, type VideoReel } from "./reel-video";
-import { legendaRaioX, legendaReel, legendaShowNota, legendaTop3, type OfertaReel } from "./reel-texto";
+import { gerarReel, gerarReelRaioX, gerarReelSetup, gerarReelShowNota, gerarReelTop3, type VideoReel } from "./reel-video";
+import { legendaRaioX, legendaReel, legendaSetup, legendaShowNota, legendaTop3, type OfertaReel } from "./reel-texto";
 import type { ProvaRaioX } from "./reel-roteiro";
 import { criticarReel, registrarCritica } from "./reel-critica";
 import { legendaTikTokComSerie, serieDoReel } from "./reel-serie";
@@ -850,9 +850,28 @@ export async function publicarReelRaioX(
   prova: ProvaRaioX,
   semente: number,
   esperar: (ms: number) => Promise<void> = (ms) => new Promise((ok) => setTimeout(ok, ms)),
+  rede: "instagram" | "tiktok" = "instagram",
+  variante?: "caroubarato"
+): Promise<{ ok: boolean; detalhe: string }> {
+  return publicarVideoReel(
+    canalId,
+    () => gerarReelRaioX(oferta, prova, { variante }),
+    legendaRaioX(oferta, prova, semente, variante),
+    variante ? "caro-ou-barato.mp4" : "raio-x-do-preco.mp4",
+    esperar,
+    rede
+  );
+}
+
+/** Reels "setup com ofertas de hoje" (3 pecas de grupos diferentes e o total). */
+export async function publicarReelSetup(
+  canalId: string,
+  ofertas: Array<OfertaReel & { imagem_url: string; papel: string }>,
+  semente: number,
+  esperar: (ms: number) => Promise<void> = (ms) => new Promise((ok) => setTimeout(ok, ms)),
   rede: "instagram" | "tiktok" = "instagram"
 ): Promise<{ ok: boolean; detalhe: string }> {
-  return publicarVideoReel(canalId, () => gerarReelRaioX(oferta, prova), legendaRaioX(oferta, prova, semente), "raio-x-do-preco.mp4", esperar, rede);
+  return publicarVideoReel(canalId, () => gerarReelSetup(ofertas), legendaSetup(ofertas, semente), "setup-com-ofertas.mp4", esperar, rede);
 }
 
 /** Legenda do TikTok: sem quebras de linha (a API junta tudo), em ate 2.200 caracteres. */

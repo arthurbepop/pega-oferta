@@ -16,9 +16,9 @@ import { chromium } from "playwright-core";
 import { localizarNavegador } from "./navegador-local";
 import type { AudioAac } from "./mp4-simples";
 import { serieDoReel } from "./reel-serie";
-import type { RoteiroRaioX, RoteiroReel, RoteiroShowNota, RoteiroTop3 } from "./reel-roteiro";
+import type { RoteiroRaioX, RoteiroReel, RoteiroSetup, RoteiroShowNota, RoteiroTop3 } from "./reel-roteiro";
 
-type Roteiro = RoteiroReel | RoteiroTop3 | RoteiroRaioX | RoteiroShowNota;
+type Roteiro = RoteiroReel | RoteiroTop3 | RoteiroRaioX | RoteiroShowNota | RoteiroSetup;
 
 export type NomeVoz = "celina" | "roberta" | "paulo";
 
@@ -131,11 +131,28 @@ export function opcoesDeNarracao(r: Roteiro): string[] {
       `[curious] qual oferta leva a maior nota hoje? [friendly] a resposta e o link tão no grupo do whats.`,
     ];
   }
+  if (modelo === "setup") {
+    const s = r as RoteiroSetup;
+    const pecas = s.itens.map((it) => it.papel);
+    const lista = `${pecas[0]}, ${pecas[1]} e ${pecas[2]}`;
+    return [
+      `[curious] dá pra montar um setup só com ofertas de hoje? [playful] chuta quanto deu antes do final. [excited] ${lista}: tudo por ${valorFalado(s.total)}. [friendly] o link de todos tá no grupo do whats.`,
+      `[curious] setup só com ofertas de hoje? [excited] ${lista}, tudo por ${valorFalado(s.total)}. [friendly] link no grupo do whats.`,
+      `[curious] setup só com ofertas de hoje? [excited] tudo por ${valorFalado(s.total)}. [friendly] link no grupo do whats.`,
+    ];
+  }
   if (modelo === "raiox") {
     const x = r as RoteiroRaioX;
     const nome = nomeFalado(x.titulo);
     const dias = `${porExtenso(x.dias)} dias`;
     const real = `${porExtenso(x.pctReal)} por cento`;
+    if (x.variante === "caroubarato") {
+      return [
+        `[curious] caro ou barato? ${nome}, por ${valorFalado(x.preco)}. [playful] chuta aí antes de ver. [confident] a gente olhou ${dias} de preço, e o normal dele é ${valorFalado(x.referencia)}. hoje tá ${real} abaixo: barato, o menor preço do mês. [friendly] o link tá no grupo do whats, e amanhã tem outro chute.`,
+        `[curious] caro ou barato? ${nome}, por ${valorFalado(x.preco)}. [playful] chuta aí. [confident] hoje tá ${real} abaixo do normal, o menor do mês. [friendly] link no grupo do whats.`,
+        `[curious] caro ou barato? [confident] barato: ${real} abaixo do normal, o menor do mês. [friendly] link no grupo do whats.`,
+      ];
+    }
     if (x.inflado) {
       return [
         `[curious] esse desconto é de verdade? ${nome}, na ${x.loja}. a loja diz ${porExtenso(x.pctLoja)} por cento off. [skeptical] mas a gente olhou ${dias} de preço, e o normal dele é ${valorFalado(x.referencia)}. [confident] hoje tá ${valorFalado(x.preco)}: ${real} abaixo do normal, o menor preço do mês. [friendly] o link tá no grupo do whats, e amanhã tem outro raio-x.`,

@@ -7,7 +7,9 @@
 import { avaliacaoDaOferta } from "./contexto-nota";
 import { getConfigOperacao, getDb, type Conexao } from "./db";
 import { enviarParaConexao, fotoConfiavel, inicioDoDiaISO, PREFIXO_TELEGRAM, whatsComCodigo } from "./disparador";
-import { PREFIXO_BUFFER, publicarChamadaGrupo, publicarReel, publicarReelRaioX, publicarReelShowNota, publicarReelTop3, publicarSequenciaX } from "./buffer";
+import { PREFIXO_BUFFER, publicarChamadaGrupo, publicarReel, publicarReelRaioX, publicarReelSetup, publicarReelShowNota, publicarReelTop3, publicarSequenciaX } from "./buffer";
+import { categoriaDoGancho } from "./ganchos";
+import { grupoSetup } from "./reel-roteiro";
 import { ofertaParaRaioX } from "./raiox";
 import { definirSerieDoReel, montarSerie, type ModeloReel } from "./reel-serie";
 import { gerarReel, gerarReelTop3 } from "./reel-video";
@@ -319,6 +321,24 @@ export function destinosDaChamada(): Destino[] {
   return getDb()
     .prepare("SELECT jid, nome, instancia FROM grupos_auto WHERE ativo = 1 AND jid LIKE 'buffer:%' AND instancia IN ('twitter', 'instagram') ORDER BY nome")
     .all() as unknown as Destino[];
+}
+
+/**
+ * Pecas do "setup com ofertas de hoje": uma por grupo (upgrade, tela, periferico, som, cadeira,
+ * controle), as de melhor nota. null = hoje nao tem 3 grupos diferentes.
+ */
+export function pecasDoSetupParaReel(usados: string[] = lerConfigPostsEspeciais().reels_usados) {
+  const pool = ofertasDoDiaParaReel(usados, 60);
+  const grupos = new Set<string>();
+  const pecas: Array<(typeof pool)[number] & { papel: string }> = [];
+  for (const o of pool) {
+    const g = grupoSetup(categoriaDoGancho(o.titulo)?.id);
+    if (!g || grupos.has(g.grupo)) continue;
+    grupos.add(g.grupo);
+    pecas.push({ ...o, papel: g.papel });
+    if (pecas.length === 3) return pecas;
+  }
+  return null;
 }
 
 /**
@@ -649,23 +669,40 @@ export async function tickPostsEspeciais(): Promise<string[]> {
           continue;
         }
         const raiox = ofertaParaRaioX(ofertas);
+        const setup = i % 2 === 1 && diaDoAno % 2 === 0 ? pecasDoSetupParaReel() : null;
+        // 12h: raio-x ou "caro ou barato?" (dia sim, dia nao); 18h: setup (dia sim, dia nao), top 3 ou show da nota
         let modelo: ModeloReel =
           i % 2 === 0
             ? raiox
-              ? "raiox"
+              ? diaDoAno % 2 === 0
+                ? "caroubarato"
+                : "raiox"
               : "adivinha"
-            : ofertas.length >= 3
-              ? semana % 2 === 0
-                ? "top3"
-                : "shownota"
-              : modeloDoReel(semana, ofertas.length, Boolean(raiox));
+            : setup
+              ? "setup"
+              : ofertas.length >= 3
+                ? semana % 2 === 0
+                  ? "top3"
+                  : "shownota"
+                : modeloDoReel(semana, ofertas.length, Boolean(raiox));
         const series = lerConfigPostsEspeciais().reels_series || {};
-        let usadas = modelo === "top3" || modelo === "shownota" ? ofertas : modelo === "raiox" && raiox ? [raiox.oferta] : ofertas.slice(0, 1);
+        let usadas =
+          modelo === "setup" && setup
+            ? setup
+            : modelo === "top3" || modelo === "shownota"
+              ? ofertas
+              : (modelo === "raiox" || modelo === "caroubarato") && raiox
+                ? [raiox.oferta]
+                : ofertas.slice(0, 1);
         let r: { ok: boolean; detalhe: string };
         try {
           definirSerieDoReel({ ...montarSerie(modelo, (series[modelo] || 0) + 1, usadas[0]?.titulo || ""), rede: "tiktok" });
           r =
-            modelo === "top3"
+            modelo === "setup" && setup
+              ? await publicarReelSetup(cfg.tiktok_canal, setup, diaDoAno + i + 1, undefined, "tiktok")
+              : modelo === "caroubarato" && raiox
+                ? await publicarReelRaioX(cfg.tiktok_canal, raiox.oferta, raiox.prova, diaDoAno + i + 1, undefined, "tiktok", "caroubarato")
+                : modelo === "top3"
               ? await publicarReelTop3(cfg.tiktok_canal, usadas, diaDoAno + i + 1, undefined, "tiktok")
               : modelo === "shownota"
                 ? await publicarReelShowNota(cfg.tiktok_canal, usadas, diaDoAno + i + 1, undefined, "tiktok")

@@ -95,7 +95,8 @@ export function legendaTop3(ofertas: OfertaReel[], semente: number): string {
 }
 
 /** Legenda do Reels "raio-x do preco": a busca primeiro, depois a prova em poucas linhas. */
-export function legendaRaioX(o: OfertaReel, prova: { referencia: number; inflado: boolean }, semente: number): string {
+export function legendaRaioX(o: OfertaReel, prova: { referencia: number; inflado: boolean }, semente: number, variante?: "caroubarato"): string {
+  if (variante === "caroubarato") return legendaCaroOuBarato(o, prova, semente);
   const antigo = o.preco_antigo && o.preco_antigo > o.preco ? o.preco_antigo : null;
   const loja = LOJAS[o.loja] || o.loja;
   const produto = tituloCurto(o.titulo);
@@ -135,6 +136,43 @@ export function legendaShowNota(ofertas: Array<OfertaReel & { nota: number }>, s
     "segue que amanhã tem mais show 👀",
     "",
     ["#achadinhos", "#promoção", "#ofertasdodia", ...lojas].slice(0, 5).join(" "),
+  ];
+  return linhas.join("\n").replace(/[—–]/g, ",").slice(0, 2200);
+}
+
+/** Legenda do "caro ou barato?": a pergunta primeiro (puxa o chute nos comentarios), a prova depois. */
+export function legendaCaroOuBarato(o: OfertaReel, prova: { referencia: number }, semente: number): string {
+  const loja = LOJAS[o.loja] || o.loja;
+  const produto = tituloCurto(o.titulo);
+  const real = Math.max(0, Math.round((1 - o.preco / prova.referencia) * 100));
+  const linhas = [
+    `${produto} por ${reais(o.preco)}${loja ? ` na ${loja}` : ""}: caro ou barato?`,
+    "",
+    "chuta nos comentários antes de ver o final 👇",
+    `spoiler: o preço normal dele nos últimos 30 dias foi ${reais(prova.referencia)}. hoje é o menor do mês${real > 0 ? `, ${real}% abaixo` : ""}.`,
+    "",
+    FECHOS[Math.abs(semente) % FECHOS.length],
+    "o link tá no grupo do whats do dois pila, que você acha no link da bio 📲",
+    "",
+    ["#achadinhos", "#promoção", "#caroubarato", "#precobaixo", hashtagDaLoja(o.loja)].filter(Boolean).slice(0, 5).join(" "),
+  ];
+  return linhas.join("\n").replace(/[—–]/g, ",").slice(0, 2200);
+}
+
+/** Legenda do "setup com ofertas de hoje": as 3 pecas com preco e o total. */
+export function legendaSetup(ofertas: Array<OfertaReel & { papel: string }>, semente: number): string {
+  const total = ofertas.slice(0, 3).reduce((t, o) => t + o.preco, 0);
+  const linhas = [
+    `setup gamer só com ofertas de hoje: deu ${reais(total)} 🖥️`,
+    "",
+    ...ofertas.slice(0, 3).map((o) => `${o.papel}: ${tituloCurto(o.titulo, 70)}, ${reais(o.preco)}${LOJAS[o.loja] ? ` (${LOJAS[o.loja]})` : ""}`),
+    "",
+    FECHOS[Math.abs(semente) % FECHOS.length],
+    "os links estão no grupo do whats do dois pila, que você acha no link da bio 📲",
+    "",
+    "salva pra montar o teu depois 👀",
+    "",
+    ["#setupgamer", "#achadinhos", "#promoção", "#pcgamer", "#ofertasdodia"].join(" "),
   ];
   return linhas.join("\n").replace(/[—–]/g, ",").slice(0, 2200);
 }
