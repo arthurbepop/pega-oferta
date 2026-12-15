@@ -50,6 +50,8 @@ export interface ConfigPostsEspeciais {
   /** Reels do achado do dia no Instagram (video curto feito da arte), 1 por dia. */
   reels_ligado: boolean;
   reels_hora: string;
+  /** Fork (15/12/2026): videos extras so no TikTok, alem do das reels_hora (TikTok e a vitrine principal). */
+  tiktok_extras: string[];
   /** Controle interno: ofertas (hash) que ja viraram Reels, para nao repetir. */
   reels_usados: string[];
   /** Controle interno: versao do Reels ja conferida no PC (gera uma amostra sem postar). */
@@ -76,6 +78,7 @@ const PADRAO: ConfigPostsEspeciais = {
   chamada_hora: "18:00",
   reels_ligado: true,
   reels_hora: "20:00",
+  tiktok_extras: ["12:00", "18:00"],
   reels_usados: [],
   reels_amostra: "",
   tiktok_canal: "6b2031f7b77058c040c0931c",
@@ -115,6 +118,7 @@ export function salvarConfigPostsEspeciais(novo: Partial<ConfigPostsEspeciais>):
   if (novo.chamada_hora && RE_HORA.test(novo.chamada_hora)) cfg.chamada_hora = novo.chamada_hora;
   if (typeof novo.reels_ligado === "boolean") cfg.reels_ligado = novo.reels_ligado;
   if (novo.reels_hora && RE_HORA.test(novo.reels_hora)) cfg.reels_hora = novo.reels_hora;
+  if (Array.isArray(novo.tiktok_extras)) cfg.tiktok_extras = novo.tiktok_extras.filter((h) => RE_HORA.test(h)).slice(0, 4);
   if (novo.convites_manuais && typeof novo.convites_manuais === "object") {
     cfg.convites_manuais = Object.fromEntries(
       Object.entries(novo.convites_manuais)
@@ -625,6 +629,67 @@ export async function tickPostsEspeciais(): Promise<string[]> {
           const contagem = { ...(atual.reels_series || {}) };
           for (const m of publicados) contagem[m] = (contagem[m] || 0) + 1;
           gravar({ ...atual, reels_usados: [...usadasNoDia, ...atual.reels_usados].slice(0, 30), reels_series: contagem });
+        }
+      }
+    }
+    // Fork (15/12/2026): videos extras so no TikTok, cada horario com um modelo diferente do dia
+    // (12h: bomba/raio-x, 18h: top 3 ou show da nota; sem oferta para isso, cai no adivinha)
+    if (cfg.reels_ligado && cfg.tiktok_canal) {
+      const extras = cfg.tiktok_extras || [];
+      for (let i = 0; i < extras.length; i++) {
+        const hora = extras[i];
+        const desde = minuto - minutoDe(hora);
+        const chave = `reels:${hora}:tiktok:${cfg.tiktok_canal}`;
+        if (desde < 0 || desde > TOLERANCIA_MIN || lerConfigPostsEspeciais().feitos[chave] === dia) continue;
+        const { diaDoAno, semana } = agoraNoFuso();
+        const ofertas = ofertasDoDiaParaReel();
+        if (!ofertas.length) {
+          marcarFeito(chave, dia);
+          notas.push(`reels tiktok ${hora}: pulado (nenhuma oferta com foto)`);
+          continue;
+        }
+        const raiox = ofertaParaRaioX(ofertas);
+        let modelo: ModeloReel =
+          i % 2 === 0
+            ? raiox
+              ? "raiox"
+              : "adivinha"
+            : ofertas.length >= 3
+              ? semana % 2 === 0
+                ? "top3"
+                : "shownota"
+              : modeloDoReel(semana, ofertas.length, Boolean(raiox));
+        const series = lerConfigPostsEspeciais().reels_series || {};
+        let usadas = modelo === "top3" || modelo === "shownota" ? ofertas : modelo === "raiox" && raiox ? [raiox.oferta] : ofertas.slice(0, 1);
+        let r: { ok: boolean; detalhe: string };
+        try {
+          definirSerieDoReel({ ...montarSerie(modelo, (series[modelo] || 0) + 1, usadas[0]?.titulo || ""), rede: "tiktok" });
+          r =
+            modelo === "top3"
+              ? await publicarReelTop3(cfg.tiktok_canal, usadas, diaDoAno + i + 1, undefined, "tiktok")
+              : modelo === "shownota"
+                ? await publicarReelShowNota(cfg.tiktok_canal, usadas, diaDoAno + i + 1, undefined, "tiktok")
+                : modelo === "raiox" && raiox
+                  ? await publicarReelRaioX(cfg.tiktok_canal, raiox.oferta, raiox.prova, diaDoAno + i + 1, undefined, "tiktok")
+                  : await publicarReel(cfg.tiktok_canal, usadas[0], diaDoAno + i + 1, undefined, "tiktok");
+          if (!r.ok && /crítica reprovou/.test(r.detalhe) && modelo !== "adivinha") {
+            notas.push(`reels tiktok ${hora} (${modelo}): ${r.detalhe}; tentando o adivinha`);
+            modelo = "adivinha";
+            usadas = ofertas.slice(0, 1);
+            definirSerieDoReel({ ...montarSerie(modelo, (series[modelo] || 0) + 1, usadas[0]?.titulo || ""), rede: "tiktok" });
+            r = await publicarReel(cfg.tiktok_canal, usadas[0], diaDoAno + i + 1, undefined, "tiktok");
+          }
+        } finally {
+          definirSerieDoReel(null);
+        }
+        const semCota = !r.ok && /sem cota/.test(r.detalhe);
+        if (r.ok || semCota || desistir(chave, dia)) marcarFeito(chave, dia);
+        notas.push(`reels tiktok ${hora} (${modelo}): ${r.ok ? "ok" : r.detalhe}`);
+        if (r.ok) {
+          const atual = lerConfigPostsEspeciais();
+          const contagem = { ...(atual.reels_series || {}) };
+          contagem[modelo] = (contagem[modelo] || 0) + 1;
+          gravar({ ...atual, reels_usados: [...usadas.map((o) => o.hash_dedup || o.id), ...atual.reels_usados].slice(0, 30), reels_series: contagem });
         }
       }
     }
