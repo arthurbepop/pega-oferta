@@ -182,13 +182,24 @@ function atualizarSituacao(f: (s: Situacao) => void) {
 }
 
 export function modeloGemini(): string {
-  return process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+  return process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
+}
+
+/**
+ * Raciocinio minimo para respostas rapidas. Gemini 3+ usa thinkingLevel (thinkingBudget da erro
+ * 400); Gemini 2.x flash usa thinkingBudget 0; os "pro" 2.x nao aceitam desligar.
+ */
+export function configRaciocinio(modelo: string): Record<string, unknown> | null {
+  if (/gemini-[3-9]/.test(modelo)) return { thinkingLevel: "minimal" };
+  if (/flash/.test(modelo)) return { thinkingBudget: 0 };
+  return null;
 }
 
 /** Corpo da chamada. Os modelos "pro" nao aceitam desligar o raciocinio (thinkingBudget 0 da erro 400). */
 export function corpoGemini(prompt: string, modelo: string) {
   const geracao: Record<string, unknown> = { temperature: 1.0, maxOutputTokens: 1024, responseMimeType: "application/json" };
-  if (/flash/.test(modelo)) geracao.thinkingConfig = { thinkingBudget: 0 };
+  const t = configRaciocinio(modelo);
+  if (t) geracao.thinkingConfig = t;
   return { contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: geracao };
 }
 

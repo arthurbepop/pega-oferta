@@ -6,8 +6,9 @@
  *   e a oferta usa a frase pronta. Preco e link sempre vem dos dados conferidos.
  * - Sem GEMINI_API_KEY no .env, nada muda: as frases prontas continuam.
  *
- * Chave gratis: https://aistudio.google.com/apikey  (modelo: GEMINI_MODEL, padrao gemini-2.5-flash)
+ * Chave gratis: https://aistudio.google.com/apikey  (modelo: GEMINI_MODEL, padrao gemini-3.5-flash-lite)
  */
+import { configRaciocinio } from "./gancho-ia";
 import type { Situacao, Tom } from "./frases";
 
 const DESCRICAO_SITUACAO: Record<Situacao, string> = {
@@ -100,7 +101,8 @@ export function iaConfigurada(): boolean {
 export async function gerarComentarioIA(titulo: string, situacao: Situacao, tom: Tom, ctx: ContextoIA = {}): Promise<string | null> {
   const chave = process.env.GEMINI_API_KEY?.trim();
   if (!chave) return null;
-  const modelo = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+  const modelo = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
+  const raciocinio = configRaciocinio(modelo);
   try {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
       method: "POST",
@@ -108,7 +110,7 @@ export async function gerarComentarioIA(titulo: string, situacao: Situacao, tom:
       headers: { "Content-Type": "application/json", "x-goog-api-key": chave },
       body: JSON.stringify({
         contents: [{ role: "user", parts: [{ text: montarPrompt(titulo, situacao, tom, ctx) }] }],
-        generationConfig: { temperature: 0.9, maxOutputTokens: 300, thinkingConfig: { thinkingBudget: 0 } },
+        generationConfig: { temperature: 0.9, maxOutputTokens: 300, ...(raciocinio ? { thinkingConfig: raciocinio } : {}) },
       }),
     });
     if (!res.ok) return null;

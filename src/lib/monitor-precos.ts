@@ -20,7 +20,8 @@ import path from "node:path";
 import { getDb } from "./db";
 import { appMLConfigurado, erroTokenML, getML, mlDisponivel, ultimoStatusML } from "./ml-api";
 import { chaveDoProduto, mesmoProduto, tipoDaChave } from "./produto-chave";
-import { avaliarPreco, type ObsPreco, type SnapMercado, type TipoObs } from "./referencia-preco";
+import { avaliarPreco, descontoInformado, type ObsPreco, type SnapMercado, type TipoObs } from "./referencia-preco";
+import { consultarMercadoGoogle, usarCota } from "./mercado-google";
 
 export const POR_VOLTA = 3;
 const REVISAR_POSTADOS_H = 24;
@@ -77,7 +78,8 @@ function gravarSnap(chave: string, s: { vendedores: number; menor: number | null
     .prepare(
       `INSERT INTO mercado_snap (chave, vendedores, menor, mediana, maior, status, detalhe, checado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(chave) DO UPDATE SET vendedores = excluded.vendedores, menor = excluded.menor, mediana = excluded.mediana,
-         maior = excluded.maior, status = excluded.status, detalhe = excluded.detalhe, checado_em = excluded.checado_em`
+         maior = excluded.maior, status = excluded.status, detalhe = excluded.detalhe, checado_em = excluded.checado_em
+       WHERE excluded.status = 'ok' OR mercado_snap.status != 'ok' OR mercado_snap.detalhe NOT LIKE 'google:%'`
     )
     .run(chave, s.vendedores, s.menor, s.mediana, s.maior, s.status, s.detalhe.slice(0, 200), agoraIso());
 }
@@ -325,6 +327,79 @@ function gravarSituacao(s: Record<string, unknown>) {
   }
 }
 
+/**
+ * O app do Mercado Livre esta aprovado e respondendo? Enquanto nao, o preco de mercado vem da
+ * busca do Google (lib/mercado-google) para todas as lojas; depois, so para o que o ML nao achou.
+ */
+export function mlFuncionando(): boolean {
+  const app = appMLConfigurado();
+  return Boolean(app.client_id && app.tem_secret) && ultimoStatusML() === 200;
+}
+
+const STATUS_SEM_ML = ["sem_match", "sem_catalogo", "sem_vendedores"];
+
+/**
+ * Proximo produto para a busca do Google: ofertas das ultimas 24 h sem preco de mercado valido,
+ * as suspeitas primeiro (desconto informado alto ou produto caro). Sem resultado: tenta de novo
+ * em 3 dias.
+ */
+function proximaChaveGoogle(): { chave: string; titulo: string } | null {
+  const db = getDb();
+  const desde = new Date(Date.now() - 24 * 3_600_000).toISOString();
+  const validade = new Date(Date.now() - 48 * 3_600_000).toISOString();
+  const retentar = new Date(Date.now() - 3 * 86_400_000).toISOString();
+  const snap = db.prepare("SELECT status, detalhe, checado_em FROM mercado_snap WHERE chave = ?");
+  const ofertas = db
+    .prepare(
+      `SELECT titulo, preco, preco_antigo, desconto_pct, url_original, url_afiliado FROM ofertas
+       WHERE criado_em >= ? AND exemplo = 0 AND status != 'descartada' AND preco > 0 ORDER BY criado_em DESC LIMIT 400`
+    )
+    .all(desde) as Array<{ titulo: string; preco: number; preco_antigo: number | null; desconto_pct: number | null; url_original: string; url_afiliado: string }>;
+  const ml = mlFuncionando();
+  const candidatas: Array<{ chave: string; titulo: string; peso: number }> = [];
+  const vistas = new Set<string>();
+  for (const o of ofertas) {
+    const chave = chaveCanonica(chaveDoProduto(o));
+    if (!chave || vistas.has(chave)) continue;
+    vistas.add(chave);
+    const s = snap.get(chave) as { status: string; detalhe: string; checado_em: string } | undefined;
+    if (s && s.status === "ok" && s.checado_em >= validade) continue;
+    if (s && s.status === "sem_google" && s.checado_em >= retentar) continue;
+    // com o ML funcionando, o catalogo dele vem antes; o Google so cobre o que o ML nao achou
+    if (ml && !(s && STATUS_SEM_ML.includes(s.status))) continue;
+    const informado = descontoInformado(o.preco, o.preco_antigo, o.desconto_pct);
+    const peso = (informado >= 25 ? 2 : 0) + (o.preco >= 300 ? 1 : 0);
+    candidatas.push({ chave, titulo: o.titulo, peso });
+  }
+  candidatas.sort((a, b) => b.peso - a.peso);
+  return candidatas[0] || null;
+}
+
+async function conferirNoGoogle(): Promise<string | null> {
+  if (process.env.PEGA_MERCADO_GOOGLE === "0" || !process.env.GEMINI_API_KEY?.trim()) return null;
+  const alvo = proximaChaveGoogle();
+  if (!alvo || !usarCota()) return null;
+  const { mercado, nota } = await consultarMercadoGoogle(alvo.titulo);
+  usarCota({ chave: alvo.chave, titulo: alvo.titulo.slice(0, 80), nota, fontes: mercado?.fontes.map((f) => `${f.loja} ${f.preco} ${f.destino.slice(0, 80)}`) });
+  getDb()
+    .prepare(
+      `INSERT INTO mercado_snap (chave, vendedores, menor, mediana, maior, status, detalhe, checado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(chave) DO UPDATE SET vendedores = excluded.vendedores, menor = excluded.menor, mediana = excluded.mediana,
+         maior = excluded.maior, status = excluded.status, detalhe = excluded.detalhe, checado_em = excluded.checado_em`
+    )
+    .run(
+      alvo.chave,
+      mercado ? mercado.fontes.length : 0,
+      mercado?.menor ?? null,
+      mercado?.mediana ?? null,
+      mercado?.maior ?? null,
+      mercado ? "ok" : "sem_google",
+      `google: ${nota}`.slice(0, 200),
+      agoraIso()
+    );
+  return `${alvo.chave} (google): ${nota}`;
+}
+
 export async function tickMonitorPrecos(): Promise<string[]> {
   if (rodando || process.env.PEGA_MONITOR_PRECOS === "0") return [];
   rodando = true;
@@ -349,6 +424,16 @@ export async function tickMonitorPrecos(): Promise<string[]> {
           notas.push(`${chave}: erro ${err instanceof Error ? err.message : String(err)}`);
         }
       }
+    }
+    try {
+      const g = await conferirNoGoogle();
+      if (g) {
+        conferidos++;
+        notas.push(g);
+      }
+    } catch (err) {
+      erros++;
+      notas.push(`google: erro ${err instanceof Error ? err.message : String(err)}`);
     }
     corrigidas = corrigirDeInfladoRecentes();
     gravarSituacao({ novas, conferidos, corrigidas, erros, status_api_ml: ultimoStatusML(),

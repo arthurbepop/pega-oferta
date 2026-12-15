@@ -19,6 +19,7 @@ test("trava do gancho: barra preco, loja, numero inventado, aspas e travessao", 
 test("pro nao recebe thinkingBudget 0 (dava erro 400); flash recebe", () => {
   assert.equal(corpoGemini("x", "gemini-2.5-pro").generationConfig.thinkingConfig, undefined);
   assert.deepEqual(corpoGemini("x", "gemini-2.5-flash").generationConfig.thinkingConfig, { thinkingBudget: 0 });
+  assert.deepEqual(corpoGemini("x", "gemini-3.5-flash-lite").generationConfig.thinkingConfig, { thinkingLevel: "minimal" });
 });
 
 test("contexto leva o banco inteiro de ganchos e o prompt junta produto e regras", () => {

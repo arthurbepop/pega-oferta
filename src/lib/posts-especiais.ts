@@ -4,6 +4,7 @@
  * - convite: uma vez por semana, um post pedindo para compartilhar o grupo, com o link de convite
  * Config em `configuracoes` (chave posts_especiais). Roda pelo relogio do servidor (instrumentation-node).
  */
+import { avaliacaoDaOferta } from "./contexto-nota";
 import { getConfigOperacao, getDb, type Conexao } from "./db";
 import { enviarParaConexao, fotoConfiavel, inicioDoDiaISO, PREFIXO_TELEGRAM, whatsComCodigo } from "./disparador";
 import { PREFIXO_BUFFER, publicarChamadaGrupo, publicarReel, publicarReelRaioX, publicarReelShowNota, publicarReelTop3, publicarSequenciaX } from "./buffer";
@@ -339,6 +340,16 @@ export function ofertasDoDiaParaReel(usados: string[] = lerConfigPostsEspeciais(
     .all(inicioDoDiaISO()) as unknown as Array<DadosNota & { id: string; titulo: string; loja: string; preco: number; preco_antigo: number | null; desconto_pct: number | null; cupom: string | null; imagem_url: string; hash_dedup: string; criado_em: string; nichos: string | null }>;
   const ordenadas = linhas
     .filter((o) => !usados.includes(o.hash_dedup || o.id))
+    // Reels e destaque so com preco que se sustenta: maquiado ou acima do preco de mercado/normal
+    // (historico, catalogo do ML ou busca do Google) fica de fora
+    .filter((o) => {
+      try {
+        const a = avaliacaoDaOferta(o as never);
+        return !a.maquiado && !a.acima_do_normal;
+      } catch {
+        return true;
+      }
+    })
     .map((o) => {
       const n = notaOferta(o, contextoDaNota(o));
       return { o, foto: fotoConfiavel(o), nota: n.nota, partes: n.partes };
