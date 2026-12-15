@@ -83,9 +83,15 @@ export function consolidar(fontes: Array<FontePreco & { estado?: string }>): Mer
 }
 
 /** Segue o link de redirecionamento da busca ate a pagina de destino ("" = link morto). */
-async function destinoDoLink(url: string): Promise<string> {
+async function destinoDoLink(url: string, sitesDaBusca: Set<string>): Promise<string> {
   try {
-    if (!/vertexaisearch\.cloud\.google\.com\/grounding-api-redirect/.test(url)) return "";
+    if (!/vertexaisearch\.cloud\.google\.com\/grounding-api-redirect/.test(url)) {
+      // Link direto da loja (15/12/2026: 56% das buscas morriam aqui). So vale se o site apareceu
+      // de verdade nos resultados da busca, para nao aceitar URL inventada pelo modelo.
+      const host = new URL(url).hostname.replace(/^www\./, "");
+      const bate = [...sitesDaBusca].some((h) => host === h || host.endsWith(`.${h}`) || h.endsWith(`.${host}`));
+      return bate ? url : "";
+    }
     const r = await fetch(url, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(10_000) });
     const destino = r.headers.get("location") || "";
     return /^https?:\/\//.test(destino) ? destino : "";
@@ -111,6 +117,7 @@ export async function consultarMercadoGoogle(titulo: string): Promise<{ mercado:
   if (!chave) return { mercado: null, nota: "sem GEMINI_API_KEY" };
   const modelo = process.env.GEMINI_MODELO_BUSCA?.trim() || MODELO_PADRAO;
   let texto = "";
+  const sitesDaBusca = new Set<string>();
   try {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
       method: "POST",
@@ -119,15 +126,21 @@ export async function consultarMercadoGoogle(titulo: string): Promise<{ mercado:
       body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt(titulo) }] }], tools: [{ google_search: {} }] }),
     });
     if (!res.ok) return { mercado: null, nota: `gemini HTTP ${res.status}` };
-    const j = (await res.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
+    const j = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> }; groundingMetadata?: { groundingChunks?: Array<{ web?: { title?: string; uri?: string } }> } }>;
+    };
     texto = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
+    for (const c of j.candidates?.[0]?.groundingMetadata?.groundingChunks || []) {
+      const t = (c.web?.title || "").trim().toLowerCase().replace(/^www\./, "");
+      if (/^[a-z0-9.-]+\.[a-z]{2,}$/.test(t) && !/google\./.test(t)) sitesDaBusca.add(t);
+    }
   } catch (e) {
     return { mercado: null, nota: `gemini: ${e instanceof Error ? e.message : "falhou"}` };
   }
   const brutos = lerPrecosDoTexto(texto);
   if (!brutos.length) return { mercado: null, nota: "sem preços com link" };
   const conferidas = await Promise.all(
-    brutos.slice(0, 8).map(async (b) => ({ loja: b.loja, preco: b.preco, url: b.url, estado: b.estado, destino: await destinoDoLink(b.url) }))
+    brutos.slice(0, 8).map(async (b) => ({ loja: b.loja, preco: b.preco, url: b.url, estado: b.estado, destino: await destinoDoLink(b.url, sitesDaBusca) }))
   );
   const validas = conferidas.filter((c) => c.destino);
   const mercado = consolidar(validas);
@@ -145,6 +158,16 @@ export function limiteDiario(): number {
   return Number.isFinite(n) && n >= 0 ? n : 60;
 }
 
+/**
+ * Cota liberada aos poucos ao longo da janela de envio (07h a meia-noite), para a fila noturna nao
+ * gastar tudo de madrugada e deixar as ofertas do dia sem conferencia (15/12/2026).
+ */
+export function cotaLiberadaAgora(agora = Date.now()): number {
+  const hora = new Date(agora - 3 * 3_600_000).getUTCHours();
+  if (hora < 7) return 0;
+  return Math.ceil((limiteDiario() * (hora - 6)) / 17);
+}
+
 /** Usa uma busca do dia (false = cota do dia acabou). Guarda as ultimas consultas para conferencia. */
 export function usarCota(registro?: Record<string, unknown>): boolean {
   const hoje = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
@@ -156,7 +179,7 @@ export function usarCota(registro?: Record<string, unknown>): boolean {
   } catch {
     /* primeira vez */
   }
-  if (!registro && estado.usadas >= limiteDiario()) return false;
+  if (!registro && estado.usadas >= cotaLiberadaAgora()) return false;
   if (registro) estado.ultimas = [{ em: new Date().toISOString(), ...registro }, ...estado.ultimas].slice(0, 30);
   else estado.usadas++;
   try {

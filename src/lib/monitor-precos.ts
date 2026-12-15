@@ -349,12 +349,18 @@ function proximaChaveGoogle(): { chave: string; titulo: string } | null {
   const validade = new Date(Date.now() - 48 * 3_600_000).toISOString();
   const retentar = new Date(Date.now() - 3 * 86_400_000).toISOString();
   const snap = db.prepare("SELECT status, detalhe, checado_em FROM mercado_snap WHERE chave = ?");
+  // So o que algum canal vai (ou acabou de) postar: na fila de um grupo ou enviada. Oferta que todo
+  // canal descartou (fora do nicho, cueca, camiseta de time) nao gasta busca (15/12/2026).
   const ofertas = db
     .prepare(
-      `SELECT titulo, preco, preco_antigo, desconto_pct, url_original, url_afiliado FROM ofertas
-       WHERE criado_em >= ? AND exemplo = 0 AND status != 'descartada' AND preco > 0 ORDER BY criado_em DESC LIMIT 400`
+      `SELECT o.titulo, o.preco, o.preco_antigo, o.desconto_pct, o.url_original, o.url_afiliado,
+              EXISTS (SELECT 1 FROM grupo_esteira x WHERE x.oferta_id = o.id AND x.status = 'fila') AS na_fila
+       FROM ofertas o
+       WHERE o.criado_em >= ? AND o.exemplo = 0 AND o.status != 'descartada' AND o.preco > 0
+         AND EXISTS (SELECT 1 FROM grupo_esteira x WHERE x.oferta_id = o.id AND x.status IN ('fila', 'enviada'))
+       ORDER BY o.criado_em DESC LIMIT 400`
     )
-    .all(desde) as Array<{ titulo: string; preco: number; preco_antigo: number | null; desconto_pct: number | null; url_original: string; url_afiliado: string }>;
+    .all(desde) as Array<{ titulo: string; preco: number; preco_antigo: number | null; desconto_pct: number | null; url_original: string; url_afiliado: string; na_fila: number }>;
   const ml = mlFuncionando();
   const candidatas: Array<{ chave: string; titulo: string; peso: number }> = [];
   const vistas = new Set<string>();
@@ -368,7 +374,7 @@ function proximaChaveGoogle(): { chave: string; titulo: string } | null {
     // com o ML funcionando, o catalogo dele vem antes; o Google so cobre o que o ML nao achou
     if (ml && !(s && STATUS_SEM_ML.includes(s.status))) continue;
     const informado = descontoInformado(o.preco, o.preco_antigo, o.desconto_pct);
-    const peso = (informado >= 25 ? 2 : 0) + (o.preco >= 300 ? 1 : 0);
+    const peso = (o.na_fila ? 4 : 0) + (informado >= 25 ? 2 : 0) + (o.preco >= 300 ? 1 : 0);
     candidatas.push({ chave, titulo: o.titulo, peso });
   }
   candidatas.sort((a, b) => b.peso - a.peso);

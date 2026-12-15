@@ -118,6 +118,9 @@ export function montarPromptGancho(titulo: string, evitar: string[], agora: Date
     "- não escreva preço, r$, porcentagem, desconto em número, data, link nem nome de loja.",
     "- números só se fizerem parte do nome do produto (ex.: ps5, rtx 5070).",
     "- não afirme nada que não esteja no nome do produto ou no banco (sem inventar especificação, prêmio, promessa ou 'menor preço da história').",
+    "- o gancho tem que bater com o que o produto é e como ele é usado: gabinete, placa, memória, ssd e periférico são de pc (nunca fale de console nesses); não mande levar pro banho, piscina ou rua algo que é grande ou de casa (ex.: caixa de som grande, soundbar).",
+    "- presente é sempre algo que agrada: nunca sugira que vai ser trocado, devolvido ou que ninguém vai querer.",
+    "- nada de metáfora sem sentido (ex.: chamar perfume de raio só porque o frasco tem um raio). se a imagem não for clara para quem lê, use uma ideia simples.",
     "- não use travessão, hífen solto nem aspas. termine com 1 emoji que combine, como no banco.",
     'responda só com json: {"ganchos": ["opção 1", "opção 2", "opção 3"]}, da melhor para a pior.',
   ]

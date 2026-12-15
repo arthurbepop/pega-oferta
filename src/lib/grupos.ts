@@ -467,6 +467,7 @@ export function motivoRepetido(ultimo: { preco: number } | undefined, preco: num
 }
 
 /** Motivo de quando o link nao leva a tag do usuario (ver religar-links). */
+export const TETO_DESCONTO_SEM_CONFERENCIA = 60;
 export const MOTIVO_SEM_TAG = "Link sem a sua tag de afiliado";
 
 const NOME_LOJA: Record<string, string> = {
@@ -507,6 +508,11 @@ export function motivoDescarte(g: GrupoAuto, o: OfertaTriagem, regras?: RegrasRe
   // nao descarta por isso. Nas redes a nota minima continua valendo.
   const descontoConhecido = comHistorico || Number(o.desconto_pct) > 0 || Boolean(o.preco_antigo && o.preco_antigo > o.preco);
   // Fork (09/12/2026): acessorio so entra se for de marca conhecida ou erro de preco
+  // Fork (15/12/2026): desconto acima de 60% sem nenhuma conferencia (historico ou mercado) e quase
+  // sempre "de" inflado (Azzaro Wanted "de R$ 1.299", relogio OPK "de R$ 240"). Fonte confiavel passa.
+  const conferido = comHistorico || contexto.avaliacao?.confianca === "alta" || contexto.avaliacao?.confianca === "media";
+  if (!confiavel && !conferido && descontoConhecido && desconto > TETO_DESCONTO_SEM_CONFERENCIA)
+    return `Desconto de ${desconto}% fora do normal`;
   const acessorio = motivoAcessorio({ titulo: o.titulo, nichos: o.nichos, desconto: descontoConhecido ? desconto : 0 });
   if (acessorio) return acessorio;
   if (g.desconto_min > 0 && descontoConhecido && desconto < g.desconto_min) return `Desconto ${desconto}% (mínimo ${g.desconto_min}%)`;
