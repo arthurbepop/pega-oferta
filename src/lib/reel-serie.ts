@@ -90,7 +90,10 @@ const BUSCA: Record<string, string> = {
   "air-fryer": "air fryer",
   cafe: "cafeteira",
   "eletro-cozinha": "eletro de cozinha",
-  "cama-banho": "cama e banho",
+  toalha: "toalha",
+  travesseiro: "travesseiro",
+  edredom: "edredom",
+  cama: "jogo de cama",
   limpeza: "produtos de limpeza",
 };
 
