@@ -218,6 +218,9 @@ export const GANCHOS_TECH: CategoriaGancho[] = [
   {
     id: "processador",
     palavras: ["processador", "ryzen", "core i3", "core i5", "core i7", "core i9", "core ultra", "intel core"],
+    // TV e celular tambem citam "processador" no titulo (ex.: "Smart TV ... Com Processador Hg"):
+    // so vale como processador de pc quando aparece marca ou linha de CPU.
+    exige: ["ryzen", "core i3", "core i5", "core i7", "core i9", "core ultra", "intel core", "pentium", "celeron", "xeon", "amd", "lga", "am4", "am5"],
     frases: [
       "cérebro novo pro pc 🧠",
       "chega de gargalo na cpu 🚧",
