@@ -459,7 +459,11 @@ function descontoDaArte(oferta: Oferta): number {
 }
 
 /** Cria um post e diz se deu certo (sem lancar erro). */
-async function criarPost(conta: ContaBuffer, input: Record<string, unknown>, onde: string): Promise<{ ok: boolean; detalhe: string }> {
+async function criarPost(
+  conta: ContaBuffer,
+  input: Record<string, unknown>,
+  onde: string
+): Promise<{ ok: boolean; detalhe: string; incerto?: boolean }> {
   try {
     const d = await graphql<ResultadoPost>(conta.chave, CRIAR_POST, { input });
     const p = d.createPost?.post;
@@ -467,7 +471,9 @@ async function criarPost(conta: ContaBuffer, input: Record<string, unknown>, ond
     if (p.status === "error") return { ok: false, detalhe: `O Buffer aceitou, mas a rede recusou o ${onde}.` };
     return { ok: true, detalhe: "" };
   } catch (e) {
-    return { ok: false, detalhe: e instanceof Error ? e.message : `Falha no ${onde}.` };
+    // Timeout ou erro de servidor: o Buffer pode ter criado o post mesmo sem responder
+    const incerto = e instanceof ErroBufferGraphql && (e.tipo === "rede" || (e.tipo === "http" && (e.status ?? 500) >= 500));
+    return { ok: false, detalhe: e instanceof Error ? e.message : `Falha no ${onde}.`, incerto };
   }
 }
 
@@ -926,10 +932,12 @@ async function publicarVideoReel(
           ? { tiktok: { isAiGenerated: false } } // decisao do dono: sem o selo de IA, mesmo com narracao
           : { instagram: { type: "reel", shouldShareToFeed: true } },
     };
-    let r = { ok: false, detalhe: "" };
+    let r: { ok: boolean; detalhe: string; incerto?: boolean } = { ok: false, detalhe: "" };
     for (let tentativa = 0; tentativa < 8; tentativa++) {
       await esperar(tentativa === 0 ? 10_000 : 20_000);
       r = await criarPost(conta, input, "reels");
+      // Sem resposta do Buffer o post pode ter saido: nao repete (16/12/2026 saiu video duplicado no TikTok)
+      if (r.incerto) return { ok: true, detalhe: `Buffer não confirmou (${r.detalhe}); não repito para não duplicar.` };
       if (r.ok || !/process|ready|pront|upload|asset/i.test(r.detalhe)) break;
     }
     return r.ok ? { ok: true, detalhe: "Reels publicado pelo Buffer." } : r;
