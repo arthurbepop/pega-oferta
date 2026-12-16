@@ -111,6 +111,7 @@ export function montarPromptGancho(titulo: string, evitar: string[], agora: Date
     ref.perfil ? `perfil do cheiro: ${ref.perfil}` : "",
     `mês atual: ${mes}`,
     `gancho que o banco escolheria hoje: ${doBanco}`,
+    "a categoria e o gancho do banco acima saem de palavras-chave do título e podem estar errados (ex.: uma tv com 'processador' no nome cair em processador de pc). leia o produto primeiro: se a categoria ou o gancho sugerido não combinarem com o que o produto é de verdade, ignore os dois e escreva a partir do produto.",
     evitar.length ? `não repita estes, que saíram há pouco: ${evitar.join(" | ")}` : "",
     "",
     "# regras obrigatórias",
