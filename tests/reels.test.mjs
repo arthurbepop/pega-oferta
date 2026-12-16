@@ -62,8 +62,9 @@ test("roteiro: gancho verdadeiro, selo pelo desconto, prova com cupom ou urgenci
   assert.equal(r.seloGancho, "ta-valendo");
   assert.equal(r.prova.tipo, "urgencia");
   assert.ok(r.titulo.length <= 60 && r.titulo === r.titulo.toLowerCase());
-  assert.ok(r.capaMs > 6000 && r.capaMs < 7500, "capa depois do preco bater (6s)");
-  assert.equal(r.segundos * r.bpm / 60 % 4, 0, "fecha em compasso inteiro (loop)");
+  assert.ok(r.capaMs > 10_000 && r.capaMs < 12_000, "capa depois do preco bater (~11s, video de ~19s)");
+  // trilha esticada para ~19s (scripts/esticar-trilhas.py): nao fecha mais em compasso inteiro
+  assert.ok(r.segundos > 18 && r.segundos < 20);
   for (let i = 0; i < 6; i++) for (const t of montarRoteiro(base, i).gancho) assert.doesNotMatch(t, /—/);
   assert.equal(montarRoteiro({ ...base, preco: 300, preco_antigo: 700 }, 0).seloGancho, "achadao");
   const c = montarRoteiro({ ...base, cupom: " pila10 " }, 0);
@@ -117,7 +118,7 @@ test("nome do produto na tela: curto, sem reticencias e sem palavra de enfeite",
   }
 });
 
-test("trilha pronta: as duas versoes (com e sem o 'de R$') viram quadros AAC-LC 48 kHz estereo de 12s", async () => {
+test("trilha pronta: as duas versoes (com e sem o 'de R$') viram quadros AAC-LC 48 kHz estereo de ~19s", async () => {
   const { lerAdts } = await import("../src/lib/reel-video.ts");
   for (const nome of ["trilha-com-de.aac", "trilha-sem-de.aac"]) {
     const a = lerAdts(fs.readFileSync(path.join("assets", "reel", nome)));
@@ -125,12 +126,12 @@ test("trilha pronta: as duas versoes (com e sem o 'de R$') viram quadros AAC-LC 
     assert.equal(a.canais, 2);
     assert.deepEqual([...a.asc], [0x11, 0x90]);
     const segundos = (a.quadros.length * 1024) / a.taxa;
-    assert.ok(segundos > 11.9 && segundos < 12.2, `${nome}: ${segundos}s`);
+    assert.ok(segundos > 18.9 && segundos < 19.4, `${nome}: ${segundos}s`);
   }
   assert.throws(() => lerAdts(Buffer.from([1, 2, 3, 4, 5, 6, 7, 8])), /inválida/);
 });
 
-test("top 3: roteiro de 16s com os 3 lugares, legenda com a lista e trilha de 16s", async () => {
+test("top 3: roteiro de 21s com os 3 lugares, legenda com a lista e trilha de 21s", async () => {
   const { montarRoteiroTop3 } = await import("../src/lib/reel-roteiro.ts");
   const { legendaTop3 } = await import("../src/lib/reel-texto.ts");
   const { lerAdts } = await import("../src/lib/reel-video.ts");
@@ -141,11 +142,11 @@ test("top 3: roteiro de 16s com os 3 lugares, legenda com a lista e trilha de 16
   ];
   const r = montarRoteiroTop3(ofertas);
   assert.equal(r.modelo, "top3");
-  assert.equal(r.segundos, 16);
+  assert.equal(r.segundos, 21);
   assert.equal(r.itens.length, 3);
   assert.equal(r.itens[0].pct, 46);
   assert.equal(r.itens[2].precoAntigo, null);
-  assert.ok(r.capaMs > 12_000 && r.capaMs < 16_000);
+  assert.ok(r.capaMs > 16_000 && r.capaMs < 21_000);
   assert.throws(() => montarRoteiroTop3(ofertas.slice(0, 2)));
   const l = legendaTop3(ofertas, 1);
   assert.match(l.split("\n")[0], /top 3 promoções de hoje/);
@@ -156,7 +157,7 @@ test("top 3: roteiro de 16s com os 3 lugares, legenda com a lista e trilha de 16
   assert.ok(tags.length >= 3 && tags.length <= 5);
   const a = lerAdts(fs.readFileSync(new URL("../assets/reel/trilha-top3.aac", import.meta.url)));
   const s = (a.quadros.length * 1024) / a.taxa;
-  assert.ok(s > 15.9 && s < 16.8, `duracao ${s}`);
+  assert.ok(s > 20.8 && s < 21.3, `duracao ${s}`);
 });
 
 test("modelo do dia: top 3 na quarta e no domingo so com 3 ofertas", async () => {

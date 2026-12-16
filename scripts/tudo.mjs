@@ -3,6 +3,19 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import readline from "node:readline";
+import { formatarLinha } from "./visual.mjs";
+import { criarPainel } from "./painel-terminal.mjs";
+
+let painel = null;
+/** Manda uma linha ja formatada para a central ao vivo (ou direto para o terminal). */
+function saida(bonita) {
+  if (!bonita) return;
+  if (painel?.ativo) {
+    if (/ciclo ok/.test(bonita)) return; // o ciclo do piloto ja aparece nos numeros da central
+    painel.log(bonita);
+  } else process.stdout.write(bonita + "\n");
+}
 
 const filhos = [];
 let encerrando = false;
@@ -44,9 +57,15 @@ function subir(nome, comando, args, cwd, reiniciar = false, quedas = 0) {
   const inicio = Date.now();
   const proc = spawn(comando, args, {
     cwd,
-    stdio: "inherit",
+    stdio: ["inherit", "pipe", "pipe"],
     shell: process.platform === "win32",
   });
+  // cada linha dos servicos passa pelo visual do terminal (scripts/visual.mjs)
+  for (const fluxo of [proc.stdout, proc.stderr]) {
+    readline.createInterface({ input: fluxo }).on("line", (linha) => {
+      saida(formatarLinha(linha, nome));
+    });
+  }
   proc.on("exit", (code, sinal) => {
     const i = filhos.indexOf(proc);
     if (i >= 0) filhos.splice(i, 1);
@@ -96,6 +115,12 @@ function segredoInterno(raiz) {
 }
 
 function iniciarTudo() {
+  for (const metodo of ["log", "error", "warn"]) {
+    console[metodo] = (...partes) => {
+      const texto = partes.map((p) => (p instanceof Error ? p.message : String(p))).join(" ");
+      saida(formatarLinha(texto, "bot"));
+    };
+  }
   const raiz = process.cwd();
   const waDir = path.join(raiz, "servicos", "whatsapp");
   const appUrl = (process.env.APP_URL || "http://127.0.0.1:3000").replace(/\/+$/, "");
@@ -123,6 +148,8 @@ function iniciarTudo() {
   console.log(
     `[tudo] Subindo pega-oferta ${producao ? "(PRODUCAO)" : "(desenvolvimento)"}: Web + WhatsApp QR + Coletor 20s + Piloto Automatico...`
   );
+  painel = criarPainel({ raiz, appUrl, segredo: SEGREDO });
+  painel.ligar();
   subir("web", "npm", ["run", producao ? "start" : "dev"], raiz, true);
 
   // No Mac, o computador dormindo derruba o WhatsApp e para tudo. Enquanto o pega estiver rodando,
@@ -150,6 +177,9 @@ function iniciarTudo() {
   async function rodarColetorContinuo() {
     if (coletandoFontes) return;
     coletandoFontes = true;
+    let novas = 0;
+    let repetidas = 0;
+    painel?.coletaComecou();
     try {
       const res = await fetch(`${appUrl}/api/fontes/coletar`, {
         method: "POST",
@@ -163,7 +193,9 @@ function iniciarTudo() {
         return;
       }
       const out = await res.json().catch(() => ({}));
-      if (out?.novas > 0) {
+      novas = Number(out?.novas) || 0;
+      repetidas = Number(out?.duplicadas) || 0;
+      if (out?.novas > 0 && !painel?.ativo) {
         console.log(`[coletor-20s] +${out.novas} novas ofertas (${out.duplicadas || 0} duplicadas barradas)`);
       }
     } catch (err) {
@@ -172,6 +204,7 @@ function iniciarTudo() {
       }
     } finally {
       coletandoFontes = false;
+      painel?.coletaTerminou(novas, repetidas);
     }
   }
 
@@ -188,6 +221,7 @@ function iniciarTudo() {
   function encerrar() {
     if (encerrando) return;
     encerrando = true;
+    painel?.desligar();
     clearTimeout(inicioColetor);
     clearInterval(timerColetor);
     for (const p of [...filhos]) {

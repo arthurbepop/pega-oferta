@@ -8,7 +8,8 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 R = os.path.join(RAIZ, "assets", "reel")
 SR = 48000
 # trilha -> duracao do video (o fim da busca comeca em dur - 2.6)
-TRILHAS = {"trilha-com-de": 12, "trilha-sem-de": 12, "trilha-top3": 16, "trilha-raiox": 24.9, "trilha-shownota": 20.9}
+# achado e top 3/setup: duracoes depois de scripts/esticar-trilhas.py (iguais a reel-roteiro.ts)
+TRILHAS = {"trilha-com-de": 19.114, "trilha-sem-de": 19.114, "trilha-top3": 21, "trilha-raiox": 24.9, "trilha-shownota": 20.9}
 TEXTO = "doispila.me"
 
 def ler(p):

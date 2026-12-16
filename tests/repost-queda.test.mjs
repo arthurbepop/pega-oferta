@@ -17,3 +17,10 @@ test("gancho do repost cita o preco anterior", () => {
   assert.equal(quandoFoi("2026-12-17T12:00:00Z", agora), "mais cedo");
   assert.equal(textoGanchoQueda(264, "2026-12-16T13:00:00Z", agora), "baixou mais ainda 👀 era R$ 264 ontem");
 });
+
+test("reels: preco absurdo por tipo de produto fica de fora", async () => {
+  const { precoAbsurdo } = await import("../src/lib/posts-especiais.ts");
+  assert.equal(precoAbsurdo("Smart TV Philco Roku 4K UHD Dolby Audio 50” PTV50VA4REGB", 69), true);
+  assert.equal(precoAbsurdo("Smart TV Philco 50", 1899), false);
+  assert.equal(precoAbsurdo("Perfume Club de Nuit Sillage", 69), false);
+});

@@ -9,6 +9,7 @@ import { getConfigOperacao, getDb, type Conexao } from "./db";
 import { enviarParaConexao, fotoConfiavel, inicioDoDiaISO, PREFIXO_TELEGRAM, whatsComCodigo } from "./disparador";
 import { PREFIXO_BUFFER, publicarChamadaGrupo, publicarReel, publicarReelRaioX, publicarReelSetup, publicarReelShowNota, publicarReelTop3, publicarSequenciaX } from "./buffer";
 import { categoriaDoGancho } from "./ganchos";
+import { falaEmBug } from "./bug-alerta";
 import { grupoSetup } from "./reel-roteiro";
 import { ofertaParaRaioX } from "./raiox";
 import { definirSerieDoReel, montarSerie, type ModeloReel } from "./reel-serie";
@@ -353,10 +354,24 @@ export function achadoDoDiaParaReel(usados: string[] = lerConfigPostsEspeciais()
  * As melhores ofertas de hoje para Reels, por nota, sem repetir produto (titulo parecido conta como
  * o mesmo) e sem as que ja viraram Reels.
  */
+/** Piso de preco por tipo de produto: abaixo disso e erro de preco ou leitura errada. Puro. */
+const PISOS: Array<[RegExp, number]> = [
+  [/\b(smart\s*tv|tv\s+\d{2}|televis)/i, 400],
+  [/\b(notebook|laptop|macbook)\b/i, 700],
+  [/\b(iphone|galaxy s\d|smartphone|celular)\b/i, 300],
+  [/\b(placa de v[ií]deo|rtx\s*\d|rx\s*\d{4})\b/i, 500],
+  [/\b(playstation|ps5|xbox|nintendo switch)\b/i, 700],
+  [/\bmonitor\b/i, 250],
+];
+export function precoAbsurdo(titulo: string, preco: number): boolean {
+  if (!(preco > 0)) return false;
+  return PISOS.some(([re, piso]) => re.test(titulo) && preco < piso);
+}
+
 export function ofertasDoDiaParaReel(usados: string[] = lerConfigPostsEspeciais().reels_usados, quantas = 3) {
   const linhas = getDbGrupos()
     .prepare(
-      `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.desconto_pct, o.cupom, o.imagem_url, o.nichos, o.hash_dedup, o.criado_em
+      `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.desconto_pct, o.cupom, o.imagem_url, o.nichos, o.hash_dedup, o.criado_em, o.texto_original
        FROM envios e JOIN ofertas o ON o.id = e.oferta_id
        WHERE e.status = 'enviado' AND e.criado_em >= ? AND o.status != 'descartada'
        GROUP BY o.id`
@@ -364,6 +379,9 @@ export function ofertasDoDiaParaReel(usados: string[] = lerConfigPostsEspeciais(
     .all(inicioDoDiaISO()) as unknown as Array<DadosNota & { id: string; titulo: string; loja: string; preco: number; preco_antigo: number | null; desconto_pct: number | null; cupom: string | null; imagem_url: string; hash_dedup: string; criado_em: string; nichos: string | null }>;
   const ordenadas = linhas
     .filter((o) => !usados.includes(o.hash_dedup || o.id))
+    // Fork (16/12/2026): erro de preco (BUG) dura minutos e no video parece erro do canal
+    // (Smart TV 50" a R$ 69 no show da nota de 15/12)
+    .filter((o) => !falaEmBug((o as { texto_original?: string | null }).texto_original || "") && !precoAbsurdo(o.titulo, o.preco))
     // Reels e destaque so com preco que se sustenta: maquiado ou acima do preco de mercado/normal
     // (historico, catalogo do ML ou busca do Google) fica de fora
     .filter((o) => {

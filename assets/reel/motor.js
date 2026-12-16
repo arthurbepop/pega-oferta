@@ -17,6 +17,38 @@
   const H = 1920;
   const FPS = 30;
   const BEAT = 0.5;
+  /**
+   * Relogio com trechos de velocidade: [batida inicial, quanto mais lento]. A cena desenha em
+   * batidas (u) e o video corre em segundos (t); o meio fica mais lento para dar tempo de ler e de
+   * a narracao falar sem acelerar. As trilhas sao esticadas nos mesmos trechos (scripts/esticar-trilhas.py).
+   */
+  function relogioDe(TRECHOS) {
+    const uDe = (t) => {
+      let s = 0;
+      for (let i = 0; i < TRECHOS.length; i++) {
+        const [a, f] = TRECHOS[i];
+        const b = i + 1 < TRECHOS.length ? TRECHOS[i + 1][0] : Infinity;
+        const dur = (b - a) * BEAT * f;
+        if (t <= s + dur) return a + (t - s) / (BEAT * f);
+        s += dur;
+      }
+      return 0;
+    };
+    const segDe = (u) => {
+      let s = 0;
+      for (let i = 0; i < TRECHOS.length; i++) {
+        const [a, f] = TRECHOS[i];
+        const b = i + 1 < TRECHOS.length ? TRECHOS[i + 1][0] : Infinity;
+        if (u <= a) break;
+        s += (Math.min(u, b) - a) * BEAT * f;
+      }
+      return s;
+    };
+    return { uDe, segDe };
+  }
+  // trechos do achado (12s -> ~19s) e do top 3 / setup (16s -> ~21s); iguais em scripts/esticar-trilhas.py e reel-roteiro.ts
+  const TRECHOS_ACHADO = [[0, 1], [3.44, 1.8], [18.45, 1.4]];
+  const TRECHOS_TOP3 = [[0, 1], [4, 1.4], [24, 1.25]];
   /** Familia dos numeros grandes (preco, desconto, podio): "Numeros" quando a fonte pincelada vem, senao Mono. */
   let NUM = "Mono";
   /** "chapado" (cor solida, padrao) ou "figurinha" (miolo branco, contorno e sombra). */
@@ -223,6 +255,7 @@
 
   // ---------- cena ----------
   function criarCena(d, rec) {
+    const { uDe, segDe } = relogioDe(TRECHOS_ACHADO);
     const R = d.roteiro;
     const img = rec.img;
     const temDe = Boolean(R.precoAntigo);
@@ -950,7 +983,7 @@
 
     /** Mais amostras (desfoque de movimento) so onde a imagem anda rapido. */
     function amostras(t) {
-      const u = t / BEAT;
+      const u = uDe(t);
       // empurroes de tela inteira andam muito por quadro: mais sub-quadros para nao virar "eco"
       const empurrao = [
         [3.4, 4.05],
@@ -967,7 +1000,7 @@
     }
 
     function desenhar(ctx, t) {
-      const u = t / BEAT;
+      const u = uDe(t);
       ctx.save();
       const tremer = (u0, amp) => {
         if (u < u0) return;
@@ -1044,6 +1077,8 @@
     }
 
     return {
+      // inicio de cada cena, em segundos: a narracao fala cada frase no comeco da sua cena
+      marcas: { gancho: 0, preco: segDe(3.44), chamada: segDe(18.45) },
       desenhar,
       amostras,
       kit: { fundo, marca, linhaMascara, cardProduto, pilulaDesconto, pilulaLoja, blocoPreco, sticker, brilhosNoAr, toque, apertoEm },
@@ -1053,6 +1088,7 @@
   // ---------- modelo "top 3 do dia" (16s, 32 batidas) ----------
   // 0-2s podio com "?" | 2-5s 3o lugar | 5-8s 2o | 8-12s 1o (drop) | 12-16s resumo salvavel | volta ao podio
   function criarCenaTop3(d, rec) {
+    const { uDe, segDe } = relogioDe(TRECHOS_TOP3);
     const R = d.roteiro;
     const img = rec.img;
     const itens = R.itens;
@@ -1308,7 +1344,7 @@
     }
 
     function amostras(t) {
-      const u = t / BEAT;
+      const u = uDe(t);
       const empurrao = [
         [3.5, 4.1],
         [9.5, 10.1],
@@ -1320,7 +1356,7 @@
     }
 
     function desenhar(ctx, t) {
-      const u = t / BEAT;
+      const u = uDe(t);
       ctx.save();
       const tremer = (u0, amp) => {
         if (u < u0) return;
@@ -1374,7 +1410,7 @@
       }
       ctx.restore();
     }
-    return { desenhar, amostras };
+    return { desenhar, amostras, marcas: { gancho: 0, terceiro: segDe(4), segundo: segDe(10), primeiro: segDe(16), resumo: segDe(24) } };
   }
 
 
@@ -1383,6 +1419,7 @@
   // 2-12s  3 pecas, uma por vez: papel da peca, card, preco, e o total sobe a cada uma
   // 12-16s resumo: as 3 pecas, o total grande, link e "salva"
   function criarCenaSetup(d, rec) {
+    const { uDe, segDe } = relogioDe(TRECHOS_TOP3);
     const R = d.roteiro;
     const img = rec.img;
     const itens = R.itens;
@@ -1582,7 +1619,7 @@
       K.toque(ctx, u, 27, W / 2 - 150, 1485);
     }
     function amostras(t) {
-      const u = t / BEAT;
+      const u = uDe(t);
       return [
         [3.5, 4.1],
         [9.5, 10.1],
@@ -1594,7 +1631,7 @@
         : 1;
     }
     function desenhar(ctx, t) {
-      const u = t / BEAT;
+      const u = uDe(t);
       ctx.save();
       const empurra = (a, b, desenhaA, desenhaB, azulB = false, azulA = false) => {
         const k = E.inOutExpo(prog(u, a, b));
@@ -1635,7 +1672,7 @@
       }
       ctx.restore();
     }
-    return { desenhar, amostras };
+    return { desenhar, amostras, marcas: { gancho: 0, peca1: segDe(4), peca2: segDe(10), peca3: segDe(16), resumo: segDe(24) } };
   }
 
   // ---------- modelo "raio-x do preco" (16s, 32 batidas): o loop da dopamina ----------
@@ -2304,7 +2341,7 @@
       }
       ctx.restore();
     }
-    return { desenhar, amostras };
+    return { desenhar, amostras, marcas: { gancho: 0, scan: segDe(4), prova: segDe(8.3), veredito: segDe(18.3), chamada: segDe(24.2) } };
   }
 
   // ---------- modelo "show da nota" (~21s): game show das notas do dois pila ----------
@@ -2761,7 +2798,7 @@
       }
       ctx.restore();
     }
-    return { desenhar, amostras };
+    return { desenhar, amostras, marcas: { gancho: 0, terceiro: segDe(4), segundo: segDe(10), suspense: segDe(16), vencedor: segDe(18), chamada: segDe(24) } };
   }
 
   // ---------- codificacao ----------
@@ -2995,6 +3032,6 @@
     enc.close();
     if (falha) return { erro: falha };
     for (let i = 1; i < quadros.length; i++) if (quadros[i].ts <= quadros[i - 1].ts) return { erro: "codificador gerou quadros fora de ordem" };
-    return { codec, avcC, quadros: quadros.map((q) => ({ b64: q.b64, chave: q.chave })), critica: { avisos: AVISOS, medidas } };
+    return { codec, avcC, quadros: quadros.map((q) => ({ b64: q.b64, chave: q.chave })), critica: { avisos: AVISOS, medidas }, marcas: cena.marcas || {}, duracao: total / FPS };
   };
 })();

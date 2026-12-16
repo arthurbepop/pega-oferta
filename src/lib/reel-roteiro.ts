@@ -38,7 +38,23 @@ export interface RoteiroReel {
   capaMs: number;
 }
 
-export const SEGUNDOS = 12;
+/** Mesmos trechos de velocidade do motor (assets/reel/motor.js): [batida, quanto mais lento]. */
+const BATIDA = 0.5;
+const TRECHOS_ACHADO: Array<[number, number]> = [[0, 1], [3.44, 1.8], [18.45, 1.4]];
+const TRECHOS_TOP3: Array<[number, number]> = [[0, 1], [4, 1.4], [24, 1.25]];
+function segundosAte(u: number, trechos: Array<[number, number]>): number {
+  let s = 0;
+  for (let i = 0; i < trechos.length; i++) {
+    const [a, f] = trechos[i];
+    const b = i + 1 < trechos.length ? trechos[i + 1][0] : Infinity;
+    if (u <= a) break;
+    s += (Math.min(u, b) - a) * BATIDA * f;
+  }
+  return s;
+}
+
+/** Achado: 24 batidas, com o meio mais lento para ler e para a narracao (~19s). */
+export const SEGUNDOS = Number(segundosAte(24, TRECHOS_ACHADO).toFixed(3));
 export const BPM = 120;
 
 const LOJAS: Record<string, string> = {
@@ -135,7 +151,7 @@ export function montarRoteiro(o: OfertaRoteiro, semente: number): RoteiroReel {
       ? { tipo: "cupom", codigo: cupom, selo: "cupom" }
       : { tipo: "urgencia", linha: urgencias[Math.abs(semente) % urgencias.length], selo: Math.abs(semente) % 2 ? "corre" : "piscou-subiu" },
     cta: { linha1: "o link tá no", destaque: "grupo do whats", pilula: "tá na bio", envio: "manda pra quem vive caçando desconto" },
-    capaMs: 6_900,
+    capaMs: Math.round(segundosAte(13.8, TRECHOS_ACHADO) * 1000),
   };
 }
 
@@ -158,7 +174,8 @@ export interface RoteiroTop3 {
   capaMs: number;
 }
 
-export const SEGUNDOS_TOP3 = 16;
+/** Top 3 e setup: 32 batidas, com os lugares/pecas mais lentos (~21s). */
+export const SEGUNDOS_TOP3 = Number(segundosAte(32, TRECHOS_TOP3).toFixed(3));
 
 /** As 3 ofertas ja vem ordenadas pela nota (1o lugar primeiro). */
 export function montarRoteiroTop3(ofertas: OfertaRoteiro[]): RoteiroTop3 {
@@ -175,7 +192,7 @@ export function montarRoteiroTop3(ofertas: OfertaRoteiro[]): RoteiroTop3 {
       pct: descontoReal(o),
     })),
     // capa: o resumo com os 3 produtos e precos (salvavel)
-    capaMs: 13_600,
+    capaMs: Math.round(segundosAte(27.2, TRECHOS_TOP3) * 1000),
   };
 }
 
@@ -367,6 +384,6 @@ export function montarRoteiroSetup(ofertas: Array<OfertaRoteiro & { papel: strin
     itens,
     total: Math.round(itens.reduce((t, it) => t + it.preco, 0) * 100) / 100,
     // capa: o resumo com as 3 pecas e o total
-    capaMs: 13_600,
+    capaMs: Math.round(segundosAte(27.2, TRECHOS_TOP3) * 1000),
   };
 }

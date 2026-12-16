@@ -1,9 +1,10 @@
 /**
  * Narracao dos Reels com voz da ElevenLabs (Celina, Paulo e Roberta).
  *
- * Fluxo: texto falado montado do roteiro -> TTS (cache em dados/cache-voz, para o mesmo Reels
+ * Fluxo: uma fala por cena (o motor do video informa quando cada cena comeca) -> TTS (cache em dados/cache-voz, para o mesmo Reels
  * no Instagram e no TikTok gastar credito uma vez so) -> mixagem com a trilha original no
- * Chrome/Edge do PC (decodeAudioData + OfflineAudioContext + AudioEncoder AAC), com a trilha
+ * Chrome/Edge do PC (decodeAudioData + OfflineAudioContext + AudioEncoder AAC), cada fala no
+ * inicio da sua cena e nunca passando para a seguinte, com a trilha
  * abaixando enquanto a voz fala. Sem ffmpeg.
  *
  * Qualquer falha (sem chave, sem credito, narracao longa demais, navegador sem AAC) devolve
@@ -113,32 +114,93 @@ export function segundosEstimados(texto: string, velocidade = 1): number {
   return falado.length / 14 / velocidade;
 }
 
-/** Opcoes da mais completa para a mais curta; fica a primeira que cabe no video. */
-export function opcoesDeNarracao(r: Roteiro): string[] {
+/**
+ * Uma fala por cena: `marca` e o nome da cena no motor do video (assets/reel/motor.js devolve
+ * o inicio de cada uma em segundos). `opcoes` vai da mais completa para a mais curta.
+ * Cada fala so comenta o que a sua cena mostra, por isso voz e imagem andam juntas.
+ */
+export interface Fala {
+  marca: string;
+  opcoes: string[];
+}
+
+/** Preco falado sem "reais" e nome com ate 3 palavras: para as cenas curtas (2 a 3 segundos). */
+function valorCurto(v: number): string {
+  return valorFalado(v).replace(/ reais$| real$/, "");
+}
+function nomeCurto(t: string): string {
+  return nomeFalado(t).split(" ").slice(0, 3).join(" ");
+}
+
+export function falasDoRoteiro(r: Roteiro): Fala[] {
   const modelo = "modelo" in r ? r.modelo : "adivinha";
   if (modelo === "top3") {
+    const t = r as RoteiroTop3;
+    const item = (i: number, lugar: string): Fala => ({
+      marca: ["primeiro", "segundo", "terceiro"][i],
+      opcoes: [
+        `[playful] em ${lugar}, ${nomeCurto(t.itens[i].titulo)}, por ${valorFalado(t.itens[i].preco)}.`,
+        `[playful] ${lugar}, ${nomeCurto(t.itens[i].titulo)}.`,
+        `${lugar}, ${valorCurto(t.itens[i].preco)}.`,
+      ],
+    });
     return [
-      "[excited] os três achados mais fortes de hoje, todos conferidos. [playful] salva esse vídeo pra não perder, [friendly] e o link de todos tá no grupo do whats.",
-      "[excited] os três achados de hoje, conferidos. [friendly] o link tá no grupo do whats.",
+      { marca: "gancho", opcoes: ["[excited] os três achados mais fortes de hoje, todos conferidos.", "[excited] os três achados de hoje."] },
+      item(2, "terceiro"),
+      item(1, "segundo"),
+      {
+        marca: "primeiro",
+        opcoes: [
+          `[excited] e o primeiro: ${nomeFalado(t.itens[0].titulo)}, por ${valorFalado(t.itens[0].preco)}!`,
+          `[excited] e o primeiro: ${nomeCurto(t.itens[0].titulo)}, por ${valorCurto(t.itens[0].preco)}!`,
+          `[excited] primeiro: ${valorFalado(t.itens[0].preco)}!`,
+        ],
+      },
+      { marca: "resumo", opcoes: ["[playful] salva esse vídeo pra não perder, [friendly] e o link de todos tá no grupo do whats.", "[friendly] o link de todos tá no grupo do whats."] },
     ];
   }
   if (modelo === "shownota") {
     const s = r as RoteiroShowNota;
-    const top = s.itens[0];
+    const nota = (i: number, lugar: string): Fala => ({
+      marca: i === 2 ? "terceiro" : "segundo",
+      opcoes: [
+        `[playful] em ${lugar}, nota ${porExtenso(s.itens[i].nota)}: ${nomeFalado(s.itens[i].titulo)}.`,
+        `[playful] em ${lugar}, nota ${porExtenso(s.itens[i].nota)}: ${nomeCurto(s.itens[i].titulo)}.`,
+        `${lugar}: nota ${porExtenso(s.itens[i].nota)}.`,
+      ],
+    });
     return [
-      `[curious] qual oferta leva a maior nota hoje? [playful] a gente deu nota pra três achados. [excited] a campeã tirou ${porExtenso(top.nota)}: ${nomeFalado(top.titulo)}, por ${valorFalado(top.preco)}. [friendly] o link tá no grupo do whats.`,
-      `[curious] qual oferta leva a maior nota hoje? [excited] a campeã tirou ${porExtenso(top.nota)}: ${nomeFalado(top.titulo)}. [friendly] link no grupo do whats.`,
-      `[curious] qual oferta leva a maior nota hoje? [friendly] a resposta e o link tão no grupo do whats.`,
+      { marca: "gancho", opcoes: ["[curious] qual oferta leva a maior nota hoje?"] },
+      nota(2, "terceiro"),
+      nota(1, "segundo"),
+      { marca: "suspense", opcoes: ["[whispers] e a campeã..."] },
+      {
+        marca: "vencedor",
+        opcoes: [
+          `[excited] tirou ${porExtenso(s.itens[0].nota)}: ${nomeFalado(s.itens[0].titulo)}, por ${valorFalado(s.itens[0].preco)}!`,
+          `[excited] tirou ${porExtenso(s.itens[0].nota)}: ${nomeCurto(s.itens[0].titulo)}!`,
+          `[excited] nota ${porExtenso(s.itens[0].nota)}!`,
+        ],
+      },
+      { marca: "chamada", opcoes: ["[friendly] o link tá no grupo do whats.", "[friendly] link no grupo do whats."] },
     ];
   }
   if (modelo === "setup") {
     const s = r as RoteiroSetup;
-    const pecas = s.itens.map((it) => it.papel);
-    const lista = `${pecas[0]}, ${pecas[1]} e ${pecas[2]}`;
+    const peca = (i: number): Fala => ({
+      marca: `peca${i + 1}`,
+      opcoes: [
+        `[playful] ${s.itens[i].papel}: ${nomeCurto(s.itens[i].titulo)}, ${valorFalado(s.itens[i].preco)}.`,
+        `[playful] ${s.itens[i].papel}: ${nomeCurto(s.itens[i].titulo)}.`,
+        `${s.itens[i].papel}, ${valorCurto(s.itens[i].preco)}.`,
+      ],
+    });
     return [
-      `[curious] dá pra montar um setup só com ofertas de hoje? [playful] chuta quanto deu antes do final. [excited] ${lista}: tudo por ${valorFalado(s.total)}. [friendly] o link de todos tá no grupo do whats.`,
-      `[curious] setup só com ofertas de hoje? [excited] ${lista}, tudo por ${valorFalado(s.total)}. [friendly] link no grupo do whats.`,
-      `[curious] setup só com ofertas de hoje? [excited] tudo por ${valorFalado(s.total)}. [friendly] link no grupo do whats.`,
+      { marca: "gancho", opcoes: ["[curious] dá pra montar um setup só com ofertas de hoje?", "[curious] setup só com ofertas de hoje?"] },
+      peca(0),
+      peca(1),
+      peca(2),
+      { marca: "resumo", opcoes: [`[excited] tudo por ${valorFalado(s.total)}. [friendly] o link de todos tá no grupo do whats.`, `[excited] tudo por ${valorFalado(s.total)}.`] },
     ];
   }
   if (modelo === "raiox") {
@@ -146,39 +208,38 @@ export function opcoesDeNarracao(r: Roteiro): string[] {
     const nome = nomeFalado(x.titulo);
     const dias = `${porExtenso(x.dias)} dias`;
     const real = `${porExtenso(x.pctReal)} por cento`;
-    if (x.variante === "caroubarato") {
-      return [
-        `[curious] caro ou barato? ${nome}, por ${valorFalado(x.preco)}. [playful] chuta aí antes de ver. [confident] a gente olhou ${dias} de preço, e o normal dele é ${valorFalado(x.referencia)}. hoje tá ${real} abaixo: barato, o menor preço do mês. [friendly] o link tá no grupo do whats, e amanhã tem outro chute.`,
-        `[curious] caro ou barato? ${nome}, por ${valorFalado(x.preco)}. [playful] chuta aí. [confident] hoje tá ${real} abaixo do normal, o menor do mês. [friendly] link no grupo do whats.`,
-        `[curious] caro ou barato? [confident] barato: ${real} abaixo do normal, o menor do mês. [friendly] link no grupo do whats.`,
-      ];
-    }
-    if (x.inflado) {
-      return [
-        `[curious] esse desconto é de verdade? ${nome}, na ${x.loja}. a loja diz ${porExtenso(x.pctLoja)} por cento off. [skeptical] mas a gente olhou ${dias} de preço, e o normal dele é ${valorFalado(x.referencia)}. [confident] hoje tá ${valorFalado(x.preco)}: ${real} abaixo do normal, o menor preço do mês. [friendly] o link tá no grupo do whats, e amanhã tem outro raio-x.`,
-        `[curious] esse desconto é de verdade? [skeptical] a loja exagerou no "de", mas a gente olhou ${dias} de preço. [confident] hoje tá ${real} abaixo do normal, o menor do mês. [friendly] link no grupo do whats.`,
-      ];
-    }
+    const gancho =
+      x.variante === "caroubarato"
+        ? [`[curious] caro ou barato? ${nome}, por ${valorFalado(x.preco)}.`, "[curious] caro ou barato?"]
+        : x.inflado
+          ? [`[curious] esse desconto é de verdade? ${nome}, na ${x.loja}.`, "[curious] esse desconto é de verdade?"]
+          : [`[curious] bom demais pra ser verdade? ${nome}, por ${valorFalado(x.preco)}.`, "[curious] bom demais pra ser verdade?"];
+    const scan =
+      x.variante === "caroubarato"
+        ? ["[playful] chuta aí antes de ver."]
+        : x.inflado
+          ? [`a loja diz ${porExtenso(x.pctLoja)} por cento off.`, "olha o que a loja diz."]
+          : ["[playful] bora conferir."];
     return [
-      `[curious] bom demais pra ser verdade? ${nome}, por ${valorFalado(x.preco)}. [confident] a gente olhou ${dias} de preço, e o normal dele é ${valorFalado(x.referencia)}. hoje tá ${real} abaixo, o menor preço do mês. [friendly] o link tá no grupo do whats, e amanhã tem outro raio-x.`,
-      `[curious] bom demais pra ser verdade? [confident] a gente olhou ${dias} de preço: hoje tá ${real} abaixo do normal, o menor do mês. [friendly] link no grupo do whats.`,
+      { marca: "gancho", opcoes: gancho },
+      { marca: "scan", opcoes: scan },
+      { marca: "prova", opcoes: [`${x.inflado ? "[skeptical] mas " : "[confident] "}a gente olhou ${dias} de preço, e o normal dele é ${valorFalado(x.referencia)}.`, `[confident] a gente olhou ${dias} de preço.`] },
+      { marca: "veredito", opcoes: [`[confident] hoje tá ${real} abaixo, o menor preço do mês.`, `[confident] ${real} abaixo do normal.`] },
+      { marca: "chamada", opcoes: [`[friendly] o link tá no grupo do whats, e amanhã tem outro ${x.variante === "caroubarato" ? "chute" : "raio-x"}.`, "[friendly] link no grupo do whats."] },
     ];
   }
   const a = r as RoteiroReel;
   const nome = nomeFalado(a.titulo);
-  const fim = a.prova.tipo === "cupom" ? "[excited] usa o cupom da tela e corre!" : "[excited] corre, que esse preço não dura!";
   const abre = a.prova.tipo === "cupom" ? "[curious] adivinha o que tem cupom hoje?" : a.pct > 0 ? `[curious] adivinha o que caiu ${porExtenso(a.pct)} por cento hoje?` : "[curious] adivinha o achado de hoje?";
-  const opcoes: string[] = [];
-  if (a.precoAntigo) opcoes.push(`${abre} [excited] ${nome}! de ${valorFalado(a.precoAntigo)}, por ${valorFalado(a.preco)}. ${fim} [friendly] o link tá no grupo do whats.`);
-  opcoes.push(`${abre} [excited] ${nome}, por ${valorFalado(a.preco)}! ${fim} [friendly] link no grupo do whats.`);
-  opcoes.push(`${abre} [excited] ${nome}, por ${valorFalado(a.preco)}! [friendly] link no grupo do whats.`);
-  return opcoes;
-}
-
-/** Onde a voz comeca e quanto tempo ela pode durar (deixa respiro no fim do video). */
-function janela(r: Roteiro): { inicio: number; max: number } {
-  const inicio = 0.25;
-  return { inicio, max: Math.max(3, r.segundos - inicio - 0.6) };
+  const preco = a.precoAntigo
+    ? [`[excited] ${nome}! de ${valorFalado(a.precoAntigo)}, por ${valorFalado(a.preco)}.`, `[excited] ${nome}, por ${valorFalado(a.preco)}!`, `[excited] por ${valorFalado(a.preco)}!`]
+    : [`[excited] ${nome}, por ${valorFalado(a.preco)}!`, `[excited] por ${valorFalado(a.preco)}!`];
+  const fim = a.prova.tipo === "cupom" ? "[excited] usa o cupom da tela!" : "[excited] corre, que não dura!";
+  return [
+    { marca: "gancho", opcoes: [abre, "[curious] adivinha o achado de hoje?"] },
+    { marca: "preco", opcoes: preco },
+    { marca: "chamada", opcoes: [`${fim} [friendly] o link tá no grupo do whats.`, "[friendly] link no grupo do whats."] },
+  ];
 }
 
 /** No TikTok o video termina com "doispila.me" sendo digitado: a voz chama para o site, nao para o whats. */
@@ -191,12 +252,85 @@ export function paraRede(texto: string, rede?: string): string {
     .replace(/link no grupo do whats/g, "digita aí doispila.me");
 }
 
-export function escolherTexto(r: Roteiro, rede = serieDoReel()?.rede): { texto: string; velocidade: number } | null {
-  const { max } = janela(r);
-  for (const velocidade of [1.05, 1.15]) {
-    for (const texto of opcoesDeNarracao(r).map((t) => paraRede(t, rede))) if (segundosEstimados(texto, velocidade) <= max * 0.95) return { texto, velocidade };
+/** Respiro antes de cada fala comecar e antes da proxima cena. */
+const ATRASO_FALA = 0.15;
+const FOLGA_FIM = 0.2;
+/** A voz nunca e acelerada para caber: o video tem tempo para ela; se nao couber, vai a frase mais curta. */
+const ACELERA_MAX = 1;
+/** Velocidade natural da voz na ElevenLabs. */
+const VELOCIDADE_VOZ = 1;
+
+export interface FalaPosicionada {
+  marca: string;
+  texto: string;
+  /** Nao pode comecar antes disto (o inicio da sua cena + respiro). */
+  inicio: number;
+  /** Tem que terminar antes disto (o fim da sua cena; o gancho pode ir ate o fim da cena seguinte). */
+  fim: number;
+  /** Indice da opcao escolhida em `opcoes`. */
+  opcao: number;
+}
+
+/**
+ * Agenda as falas em sequencia, com a mesma regra que a mixagem aplica com a duracao real da voz:
+ * cada fala comeca no inicio da sua cena (ou logo depois da fala anterior, se ela ainda estiver no ar)
+ * e termina antes do fim da sua cena. Assim a voz nunca fala de algo antes de aparecer na tela
+ * nem continua falando de uma cena que ja passou. A unica excecao e o gancho (a pergunta de
+ * abertura, que nao revela nada): ele pode atravessar a cena seguinte, que entao espera ele acabar.
+ */
+export function agendar(falas: Array<{ inicio: number; fim: number; dur: number }>, acelera = 1): Array<{ comeca: number; termina: number; taxa: number } | null> {
+  let livre = 0;
+  return falas.map((f) => {
+    const comeca = Math.max(f.inicio, livre + 0.08);
+    const janela = f.fim - comeca;
+    if (janela <= 0.3) return null;
+    const taxa = Math.max(1, f.dur / janela);
+    if (taxa > acelera) return null;
+    const termina = comeca + f.dur / taxa;
+    livre = termina;
+    return { comeca, termina, taxa };
+  });
+}
+
+export function planejarFalas(r: Roteiro, marcas: Record<string, number>, duracao: number, rede = serieDoReel()?.rede): FalaPosicionada[] {
+  const tempos = Object.values(marcas)
+    .filter((v) => Number.isFinite(v))
+    .sort((a, b) => a - b);
+  const fimDaCena = (inicio: number) => Math.min(tempos.find((t) => t > inicio + 1e-6) ?? duracao, duracao);
+  const saida: FalaPosicionada[] = [];
+  let livre = 0;
+  for (const f of falasDoRoteiro(r)) {
+    const inicioCena = marcas[f.marca];
+    if (!Number.isFinite(inicioCena)) continue;
+    const gancho = f.marca === "gancho";
+    const inicio = inicioCena + (inicioCena === 0 ? 0.25 : ATRASO_FALA);
+    const fim = (gancho ? fimDaCena(fimDaCena(inicioCena)) : fimDaCena(inicioCena)) - FOLGA_FIM;
+    const comeca = Math.max(inicio, livre + 0.08);
+    const textos = f.opcoes.map((t) => paraRede(t, rede));
+    // o gancho deixa pelo menos 60% da cena seguinte livre para a fala dela
+    const limite = gancho ? fimDaCena(inicioCena) + (fim - fimDaCena(inicioCena)) * 0.4 : fim;
+    const i = textos.findIndex((t) => comeca + segundosEstimados(t, VELOCIDADE_VOZ) / 0.95 <= limite);
+    if (i < 0) continue;
+    livre = comeca + segundosEstimados(textos[i], VELOCIDADE_VOZ);
+    saida.push({ marca: f.marca, texto: textos[i], inicio, fim, opcao: i });
   }
-  return null;
+  return saida;
+}
+
+/** Compatibilidade: o texto inteiro que sera falado (para registro e testes). */
+export function escolherTexto(r: Roteiro, marcas?: Record<string, number>, duracao?: number): { texto: string; velocidade: number } | null {
+  const plano = planejarFalas(r, marcas || marcasPadrao(r), duracao ?? r.segundos);
+  return plano.length ? { texto: plano.map((p) => p.texto).join(" "), velocidade: VELOCIDADE_VOZ } : null;
+}
+
+/** Marcas iguais as do motor, so para testes e para quando o video nao informar (nao deve acontecer). */
+export function marcasPadrao(r: Roteiro): Record<string, number> {
+  const modelo = "modelo" in r ? r.modelo : "adivinha";
+  if (modelo === "top3") return { gancho: 0, terceiro: 2, segundo: 6.2, primeiro: 10.4, resumo: 16 };
+  if (modelo === "setup") return { gancho: 0, peca1: 2, peca2: 6.2, peca3: 10.4, resumo: 16 };
+  if (modelo === "adivinha") return { gancho: 0, preco: 1.72, chamada: 15.229 };
+  return {}; // raio-x e show da nota tem tempo variavel: so o motor sabe as marcas
+
 }
 
 // ---------- ElevenLabs ----------
@@ -241,9 +375,28 @@ async function falar(texto: string, voz: NomeVoz, velocidade: number): Promise<B
 
 // ---------- mixagem no navegador ----------
 
-type SaidaMix = { erro?: string; voz?: number; asc?: string; quadros?: string[]; taxa?: number; canais?: number };
+type SaidaMix = {
+  erro?: string;
+  /** Falas que nao couberam na janela nem acelerando ate ACELERA_MAX (indices). */
+  longas?: number[];
+  duracoes?: number[];
+  asc?: string;
+  quadros?: string[];
+  taxa?: number;
+  canais?: number;
+};
 
-async function mixar(trilhaAdts: Buffer, vozMp3: Buffer, inicio: number, maxVoz: number, segundos: number, executavel?: string): Promise<SaidaMix> {
+/**
+ * Mistura a trilha com as falas, cada uma no inicio da sua cena. Se uma fala passar da janela,
+ * acelera ate ACELERA_MAX; se nem assim couber, devolve o indice em `longas` e nao gera audio.
+ * O audio final tem exatamente a duracao do video.
+ */
+async function mixar(
+  trilhaAdts: Buffer,
+  falas: Array<{ mp3: Buffer; inicio: number; fim: number }>,
+  duracao: number,
+  executavel?: string
+): Promise<SaidaMix> {
   const navegador = await chromium.launch({ executablePath: executavel || localizarNavegador(), headless: true });
   try {
     const pagina = await navegador.newPage();
@@ -254,41 +407,70 @@ async function mixar(trilhaAdts: Buffer, vozMp3: Buffer, inicio: number, maxVoz:
         const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer;
         const TAXA = 48000;
         const ctxDecod = new OfflineAudioContext(2, TAXA, TAXA);
-        const [musica, voz] = await Promise.all([ctxDecod.decodeAudioData(bytes(d.trilha)), ctxDecod.decodeAudioData(bytes(d.voz))]);
-        if (voz.duration > d.maxVoz) return { erro: "longa", voz: voz.duration };
-        const dur = Math.max(musica.duration, d.segundos);
-        const ctx = new OfflineAudioContext(2, Math.ceil(dur * TAXA), TAXA);
-        const fimVoz = d.inicio + voz.duration;
-        // trilha: abaixa para 28% enquanto a voz fala e volta no fim
+        const musica = await ctxDecod.decodeAudioData(bytes(d.trilha));
+        const vozes = await Promise.all(d.falas.map((f) => ctxDecod.decodeAudioData(bytes(f.mp3))));
+        // corta o silencio do comeco e do fim de cada fala (a ElevenLabs deixa um pouco)
+        const aparar = (b: AudioBuffer) => {
+          const c0 = b.getChannelData(0);
+          let ini = 0;
+          let fim = c0.length - 1;
+          while (ini < c0.length && Math.abs(c0[ini]) < 0.01) ini++;
+          while (fim > ini && Math.abs(c0[fim]) < 0.01) fim--;
+          ini = Math.max(0, ini - Math.round(0.02 * b.sampleRate));
+          fim = Math.min(c0.length - 1, fim + Math.round(0.08 * b.sampleRate));
+          return { ini: ini / b.sampleRate, dur: (fim - ini) / b.sampleRate };
+        };
+        const cortes = vozes.map(aparar);
+        // mesma regra de agendar() (reel-narracao.ts): comeca na sua cena ou depois da anterior, termina antes do fim
+        let livre = 0;
+        const agenda = d.falas.map((f, i) => {
+          const comeca = Math.max(f.inicio, livre + 0.08);
+          const janela = f.fim - comeca;
+          const taxa = janela > 0.3 ? Math.max(1, cortes[i].dur / janela) : Infinity;
+          if (taxa > d.aceleraMax) return null;
+          livre = comeca + cortes[i].dur / taxa;
+          return { comeca, termina: livre, taxa };
+        });
+        const longas = agenda.flatMap((a, i) => (a ? [] : [i]));
+        if (longas.length) return { longas, duracoes: cortes.map((c) => c.dur) };
+        const taxas = agenda.map((a) => a!.taxa);
+
+        const ctx = new OfflineAudioContext(2, Math.round(d.duracao * TAXA), TAXA);
         const gM = ctx.createGain();
         gM.gain.setValueAtTime(1, 0);
-        gM.gain.setValueAtTime(1, Math.max(0, d.inicio - 0.2));
-        gM.gain.linearRampToValueAtTime(0.28, d.inicio + 0.05);
-        gM.gain.setValueAtTime(0.28, fimVoz);
-        gM.gain.linearRampToValueAtTime(1, fimVoz + 0.4);
+        // trilha abaixa enquanto cada fala toca e volta entre elas
+        d.falas.forEach((f, i) => {
+          const ini = agenda[i]!.comeca;
+          const fimReal = agenda[i]!.termina;
+          gM.gain.setValueAtTime(1, Math.max(0, ini - 0.2));
+          gM.gain.linearRampToValueAtTime(0.28, ini + 0.05);
+          gM.gain.setValueAtTime(0.28, fimReal);
+          gM.gain.linearRampToValueAtTime(1, Math.min(d.duracao, fimReal + 0.35));
+        });
+        // fecha a trilha suave no fim do video
+        gM.gain.setValueAtTime(gM.gain.value, Math.max(0, d.duracao - 0.4));
+        gM.gain.linearRampToValueAtTime(0, d.duracao);
         const sM = ctx.createBufferSource();
         sM.buffer = musica;
         sM.connect(gM);
-        // voz: nivela o volume (a Celina sai ~2 dB mais baixa que o Paulo, e as duas
-        // bem abaixo da trilha): leva o RMS das partes faladas a -16 dBFS; o limitador segura os picos
+
+        // volume da voz: RMS das partes faladas em -16 dBFS (mesma regra de antes, sobre todas as falas)
         let soma = 0;
         let n = 0;
-        for (let c = 0; c < voz.numberOfChannels; c++) {
-          const dados = voz.getChannelData(c);
-          for (let i = 0; i < dados.length; i++) {
-            const x = dados[i];
-            if (Math.abs(x) > 0.02) {
-              soma += x * x;
-              n++;
+        for (const v of vozes)
+          for (let c = 0; c < v.numberOfChannels; c++) {
+            const dados = v.getChannelData(c);
+            for (let i = 0; i < dados.length; i++) {
+              const x = dados[i];
+              if (Math.abs(x) > 0.02) {
+                soma += x * x;
+                n++;
+              }
             }
           }
-        }
         const rmsDb = n ? 10 * Math.log10(soma / n) : -20;
         const gV = ctx.createGain();
         gV.gain.value = Math.min(8, Math.max(0.5, Math.pow(10, (-16 - rmsDb) / 20)));
-        const sV = ctx.createBufferSource();
-        sV.buffer = voz;
-        sV.connect(gV);
         const limitador = ctx.createDynamicsCompressor();
         limitador.threshold.value = -3;
         limitador.knee.value = 0;
@@ -299,7 +481,14 @@ async function mixar(trilhaAdts: Buffer, vozMp3: Buffer, inicio: number, maxVoz:
         gV.connect(limitador);
         limitador.connect(ctx.destination);
         sM.start(0);
-        sV.start(d.inicio);
+        d.falas.forEach((f, i) => {
+          const s = ctx.createBufferSource();
+          s.buffer = vozes[i];
+          s.playbackRate.value = taxas[i];
+          s.connect(gV);
+          // toca so o trecho falado, comecando no inicio da janela da cena e parando antes do fim dela
+          s.start(agenda[i]!.comeca, cortes[i].ini, cortes[i].dur);
+        });
         const mix = await ctx.startRendering();
 
         const AE = (window as unknown as { AudioEncoder?: typeof AudioEncoder }).AudioEncoder;
@@ -330,19 +519,24 @@ async function mixar(trilhaAdts: Buffer, vozMp3: Buffer, inicio: number, maxVoz:
         const R = mix.getChannelData(1);
         const BLOCO = 1024;
         for (let i = 0; i < mix.length; i += BLOCO) {
-          const n = Math.min(BLOCO, mix.length - i);
-          const planar = new Float32Array(n * 2);
-          planar.set(L.subarray(i, i + n), 0);
-          planar.set(R.subarray(i, i + n), n);
-          enc.encode(new AudioData({ format: "f32-planar", sampleRate: TAXA, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round((i / TAXA) * 1e6), data: planar }));
+          const k = Math.min(BLOCO, mix.length - i);
+          const planar = new Float32Array(k * 2);
+          planar.set(L.subarray(i, i + k), 0);
+          planar.set(R.subarray(i, i + k), k);
+          enc.encode(new AudioData({ format: "f32-planar", sampleRate: TAXA, numberOfFrames: k, numberOfChannels: 2, timestamp: Math.round((i / TAXA) * 1e6), data: planar }));
         }
         await enc.flush();
         enc.close();
         if (falha) return { erro: falha };
         if (!asc) asc = b64(new Uint8Array([0x11, 0x90])); // AAC-LC, 48 kHz, estereo
-        return { voz: voz.duration, asc, quadros, taxa: TAXA, canais: 2 };
+        return { duracoes: cortes.map((c) => c.dur), asc, quadros, taxa: TAXA, canais: 2 };
       },
-      { trilha: trilhaAdts.toString("base64"), voz: vozMp3.toString("base64"), inicio, maxVoz, segundos }
+      {
+        trilha: trilhaAdts.toString("base64"),
+        falas: falas.map((f) => ({ mp3: f.mp3.toString("base64"), inicio: f.inicio, fim: f.fim })),
+        duracao,
+        aceleraMax: ACELERA_MAX,
+      }
     )) as SaidaMix;
   } finally {
     await navegador.close().catch(() => {});
@@ -358,39 +552,50 @@ function registrarVoz(linha: Record<string, unknown>): void {
 }
 
 /**
- * Trilha com narracao. null = segue so com a trilha (motivo em `motivo`).
+ * Trilha com narracao ancorada nas cenas. null = segue so com a trilha (motivo em `motivo`).
+ * Garantia de sincronia: cada fala comeca no inicio da sua cena e termina antes da proxima;
+ * fala que nao cabe e trocada pela versao curta ou cortada. Sem as marcas do video, nao narra.
  */
 export async function trilhaNarrada(
   r: Roteiro,
   trilhaAdts: Buffer,
-  opcoes: { executavel?: string; voz?: NomeVoz } = {}
+  opcoes: { executavel?: string; voz?: NomeVoz; marcas?: Record<string, number>; duracao?: number } = {}
 ): Promise<{ audio: AudioAac | null; voz?: NomeVoz; texto?: string; motivo?: string }> {
   if (process.env.ELEVENLABS_DESLIGADO === "1") return { audio: null, motivo: "narração desligada" };
   if (!(process.env.ELEVENLABS_API_KEY || "").trim()) return { audio: null, motivo: "sem chave da ElevenLabs" };
+  if (!opcoes.marcas || !Object.keys(opcoes.marcas).length || !opcoes.duracao) return { audio: null, motivo: "vídeo sem marcas de cena (narração desligada para não sair fora de sincronia)" };
   const modelo = "modelo" in r ? r.modelo : "adivinha";
   const voz = opcoes.voz || vozDoDia();
-  const { inicio, max } = janela(r);
+  const rede = serieDoReel()?.rede;
+  const todas = falasDoRoteiro(r);
   try {
-    let escolha = escolherTexto(r);
-    if (!escolha) return { audio: null, motivo: "narração não cabe no vídeo" };
-    for (let tentativa = 0; tentativa < 2; tentativa++) {
-      const mp3 = await falar(escolha.texto, voz, escolha.velocidade);
-      const m = await mixar(trilhaAdts, mp3, inicio, max, r.segundos, opcoes.executavel);
-      if (m.erro === "longa") {
-        // a voz saiu mais lenta que a estimativa: tenta a opcao mais curta, mais rapida
-        const curtas = opcoesDeNarracao(r);
-        escolha = { texto: paraRede(curtas[curtas.length - 1], serieDoReel()?.rede), velocidade: 1.15 };
+    let plano = planejarFalas(r, opcoes.marcas, opcoes.duracao, rede);
+    for (let rodada = 0; rodada < 8 && plano.length; rodada++) {
+      const mp3s = await Promise.all(plano.map((p) => falar(p.texto, voz, VELOCIDADE_VOZ)));
+      const m = await mixar(trilhaAdts, plano.map((p, i) => ({ mp3: mp3s[i], inicio: p.inicio, fim: p.fim })), opcoes.duracao, opcoes.executavel);
+      if (m.longas?.length) {
+        // a voz real saiu mais longa que a estimativa: essas falas vao para a versao mais curta, ou saem
+        const i = m.longas[0];
+        const encurtar = (k: number) => {
+          const fala = todas.find((f) => f.marca === plano[k].marca);
+          if (!fala || plano[k].opcao + 1 >= fala.opcoes.length) return false;
+          const opcao = plano[k].opcao + 1;
+          plano[k] = { ...plano[k], opcao, texto: paraRede(fala.opcoes[opcao], rede) };
+          return true;
+        };
+        if (!encurtar(i) && !(i > 0 && encurtar(i - 1))) plano = plano.filter((_, k) => k !== i);
         continue;
       }
       if (m.erro || !m.quadros?.length || !m.asc) return { audio: null, voz, motivo: `mixagem: ${m.erro || "sem áudio"}` };
-      registrarVoz({ modelo, voz, segundosVoz: Number((m.voz || 0).toFixed(2)), texto: escolha.texto });
+      const texto = plano.map((p) => p.texto).join(" ");
+      registrarVoz({ modelo, voz, falas: plano.map((p, i) => ({ cena: p.marca, inicio: Number(p.inicio.toFixed(2)), fim: Number(p.fim.toFixed(2)), voz: Number((m.duracoes?.[i] || 0).toFixed(2)) })), texto });
       return {
         audio: { asc: Buffer.from(m.asc, "base64"), quadros: m.quadros.map((q) => Buffer.from(q, "base64")), taxa: m.taxa || 48000, canais: m.canais || 2 },
         voz,
-        texto: escolha.texto,
+        texto,
       };
     }
-    return { audio: null, voz, motivo: "narração ficou longa demais" };
+    return { audio: null, voz, motivo: "nenhuma fala coube nas cenas" };
   } catch (e) {
     return { audio: null, voz, motivo: e instanceof Error ? e.message : "falha na narração" };
   }

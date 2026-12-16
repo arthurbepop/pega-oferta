@@ -124,6 +124,10 @@ type Resultado = {
   quadros?: Array<{ b64: string; chave: boolean }>;
   quadrosJpeg?: Record<string, string>;
   critica?: CriticaMotor;
+  /** Inicio de cada cena, em segundos (a narracao se ancora nelas). */
+  marcas?: Record<string, number>;
+  /** Duracao real do video, em segundos. */
+  duracao?: number;
 };
 
 /** O que o motor mediu enquanto desenhava (para a critica automatica antes de postar). */
@@ -176,10 +180,14 @@ function trilha(r: RoteiroReel | RoteiroTop3 | RoteiroRaioX | RoteiroShowNota | 
 }
 
 /** Trilha com a narracao da ElevenLabs; se a narracao falhar, so a trilha (como antes). */
-async function audioDoReel(r: RoteiroReel | RoteiroTop3 | RoteiroRaioX | RoteiroShowNota | RoteiroSetup, executavel?: string): Promise<{ audio: AudioAac | null; voz?: string; narracao: string }> {
+async function audioDoReel(
+  r: RoteiroReel | RoteiroTop3 | RoteiroRaioX | RoteiroShowNota | RoteiroSetup,
+  executavel?: string,
+  video?: Resultado
+): Promise<{ audio: AudioAac | null; voz?: string; narracao: string }> {
   const b = bytesDaTrilha(r);
   if (b) {
-    const n = await trilhaNarrada(r, b, { executavel });
+    const n = await trilhaNarrada(r, b, { executavel, marcas: video?.marcas, duracao: video?.duracao });
     if (n.audio) return { audio: n.audio, voz: n.voz, narracao: "ok" };
     if (n.motivo && !/desligada|sem chave/.test(n.motivo)) console.warn(`[reels] sem narração: ${n.motivo}`);
     return { audio: trilha(r), narracao: n.motivo || "sem narração" };
@@ -226,7 +234,7 @@ export async function gerarReel(
   const r = await rodarMotor({ roteiro, imagens, fontes: fontes() }, opcoes.executavel);
   if (r.erro || !r.avcC || !r.quadros?.length) throw new Error(`Vídeo do Reels falhou: ${r.erro || "sem quadros"}`);
   const quadros: QuadroH264[] = r.quadros.map((q) => ({ dados: Buffer.from(q.b64, "base64"), chave: q.chave }));
-  const { audio, voz, narracao } = await audioDoReel(roteiro, opcoes.executavel);
+  const { audio, voz, narracao } = await audioDoReel(roteiro, opcoes.executavel, r);
   const mp4 = montarMp4({ avcC: Buffer.from(r.avcC, "base64"), quadros, largura: LARGURA_REEL, altura: ALTURA_REEL, fps: FPS_REEL, audio });
   return { mp4, roteiro, audio: audio ? "aac" : "sem trilha", voz, narracao, critica: r.critica, quadrosTotal: quadros.length };
 }
@@ -268,7 +276,7 @@ export async function gerarReelTop3(
   }
   if (r.erro || !r.avcC || !r.quadros?.length) throw new Error(`Vídeo do Top 3 falhou: ${r.erro || "sem quadros"}`);
   const quadros: QuadroH264[] = r.quadros.map((q) => ({ dados: Buffer.from(q.b64, "base64"), chave: q.chave }));
-  const { audio, voz, narracao } = await audioDoReel(roteiro, opcoes.executavel);
+  const { audio, voz, narracao } = await audioDoReel(roteiro, opcoes.executavel, r);
   const mp4 = montarMp4({ avcC: Buffer.from(r.avcC, "base64"), quadros, largura: LARGURA_REEL, altura: ALTURA_REEL, fps: FPS_REEL, audio });
   return { mp4, roteiro, audio: audio ? "aac" : "sem trilha", voz, narracao, critica: r.critica, quadrosTotal: quadros.length };
 }
@@ -312,7 +320,7 @@ export async function gerarReelRaioX(
   }
   if (r.erro || !r.avcC || !r.quadros?.length) throw new Error(`Vídeo do raio-x falhou: ${r.erro || "sem quadros"}`);
   const quadros: QuadroH264[] = r.quadros.map((q) => ({ dados: Buffer.from(q.b64, "base64"), chave: q.chave }));
-  const { audio, voz, narracao } = await audioDoReel(roteiro, opcoes.executavel);
+  const { audio, voz, narracao } = await audioDoReel(roteiro, opcoes.executavel, r);
   const mp4 = montarMp4({ avcC: Buffer.from(r.avcC, "base64"), quadros, largura: LARGURA_REEL, altura: ALTURA_REEL, fps: FPS_REEL, audio });
   return { mp4, roteiro, audio: audio ? "aac" : "sem trilha", voz, narracao, critica: r.critica, quadrosTotal: quadros.length };
 }
@@ -347,7 +355,7 @@ export async function gerarReelShowNota(
   }
   if (r.erro || !r.avcC || !r.quadros?.length) throw new Error(`Vídeo do show da nota falhou: ${r.erro || "sem quadros"}`);
   const quadros: QuadroH264[] = r.quadros.map((q) => ({ dados: Buffer.from(q.b64, "base64"), chave: q.chave }));
-  const { audio, voz, narracao } = await audioDoReel(roteiro, opcoes.executavel);
+  const { audio, voz, narracao } = await audioDoReel(roteiro, opcoes.executavel, r);
   const mp4 = montarMp4({ avcC: Buffer.from(r.avcC, "base64"), quadros, largura: LARGURA_REEL, altura: ALTURA_REEL, fps: FPS_REEL, audio });
   return { mp4, roteiro, audio: audio ? "aac" : "sem trilha", voz, narracao, critica: r.critica, quadrosTotal: quadros.length };
 }
@@ -368,7 +376,7 @@ export async function gerarReelSetup(
   }
   if (r.erro || !r.avcC || !r.quadros?.length) throw new Error(`Vídeo do setup falhou: ${r.erro || "sem quadros"}`);
   const quadros: QuadroH264[] = r.quadros.map((q) => ({ dados: Buffer.from(q.b64, "base64"), chave: q.chave }));
-  const { audio, voz, narracao } = await audioDoReel(roteiro, opcoes.executavel);
+  const { audio, voz, narracao } = await audioDoReel(roteiro, opcoes.executavel, r);
   const mp4 = montarMp4({ avcC: Buffer.from(r.avcC, "base64"), quadros, largura: LARGURA_REEL, altura: ALTURA_REEL, fps: FPS_REEL, audio });
   return { mp4, roteiro, audio: audio ? "aac" : "sem trilha", voz, narracao, critica: r.critica, quadrosTotal: quadros.length };
 }
