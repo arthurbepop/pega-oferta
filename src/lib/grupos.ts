@@ -413,6 +413,8 @@ interface OfertaTriagem {
   hash_dedup?: string | null;
   /** Hora do post na fonte. */
   criado_em?: string;
+  /** Repost de queda de preco: o preco que o canal postou antes. */
+  repost_preco_anterior?: number | null;
 }
 
 /**
@@ -541,7 +543,7 @@ export function triarGrupo(jid: string): { fila: number; descartadas: number } {
   const espera = sqlAguardandoPrecoDaLoja();
   const novas = db
     .prepare(
-      `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.imagem_url, o.desconto_pct, o.cupom, o.url_afiliado, o.url_original, o.nichos, o.hash_dedup, o.criado_em
+      `SELECT o.id, o.titulo, o.loja, o.preco, o.preco_antigo, o.imagem_url, o.desconto_pct, o.cupom, o.url_afiliado, o.url_original, o.nichos, o.hash_dedup, o.criado_em, o.repost_preco_anterior
        FROM ofertas o
        WHERE o.exemplo = 0 AND o.status != 'descartada'
          AND NOT EXISTS (SELECT 1 FROM grupo_esteira x WHERE x.jid = ? AND x.oferta_id = o.id)
@@ -577,7 +579,8 @@ export function triarGrupo(jid: string): { fila: number; descartadas: number } {
       // Fork (09/12/2026): oferta que chegou ha mais de 3h nem entra (ex.: o que a fonte postou
       // enquanto o bot estava desligado); o preco provavelmente ja mudou
       let motivo = ofertaVencida(o.criado_em) ? MOTIVO_VENCIDA : motivoDescarte(g, o, regras);
-      if (!motivo && desdeRepetir && repetido.get(jid, desdeRepetir, o.titulo, o.id)) {
+      // Repost de queda de preco (lib/repost-queda) passa pela regra de titulo; a de produto abaixo ja libera queda de 5%
+      if (!motivo && desdeRepetir && !o.repost_preco_anterior && repetido.get(jid, desdeRepetir, o.titulo, o.id)) {
         motivo = `Já saiu neste canal nos últimos ${regras!.nao_repetir_dias} dias`;
       }
       if (!motivo) motivo = motivoRepetido(postados.get(chaveDaOferta(o)), o.preco, diasRepetir) || "";

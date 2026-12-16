@@ -8,6 +8,7 @@ import { tickOperacaoRespostas } from "./lib/operacao-respostas";
 import { aplicarAjustesAssincronos, aplicarAjustesUnicos } from "./lib/ajustes-unicos";
 import { tickPrecoDaLoja } from "./lib/enriquecer-preco";
 import { tickMonitorPrecos } from "./lib/monitor-precos";
+import { tickRepostQueda } from "./lib/repost-queda";
 import { tickRelatorioDiario } from "./lib/relatorio-diario";
 import { tickRelatorioRetencaoSemanal } from "./lib/retencao-relatorio";
 
@@ -39,6 +40,7 @@ const g = globalThis as typeof globalThis & {
   __postsTimer?: ReturnType<typeof setInterval>;
   __precoLojaTimer?: ReturnType<typeof setInterval>;
   __monitorPrecosTimer?: ReturnType<typeof setInterval>;
+  __repostQuedaTimer?: ReturnType<typeof setInterval>;
 };
 
 // Os que precisam de rede rodam 1 minuto depois (WhatsApp e Telegram ja de pe)
@@ -66,6 +68,15 @@ if (!g.__monitorPrecosTimer) {
       .then((n) => n.length && console.log(`[monitor-precos] ${n.join(" | ")}`))
       .catch((err) => logarErroJob("monitor-precos", err));
   }, 60_000);
+}
+
+// Repost quando o preco cai: confere na loja o que saiu nas ultimas 48 h (lib/repost-queda)
+if (!g.__repostQuedaTimer) {
+  g.__repostQuedaTimer = setInterval(() => {
+    tickRepostQueda()
+      .then((n) => n.length && console.log(`[repost-queda] ${n.join(" | ")}`))
+      .catch((err) => logarErroJob("repost-queda", err));
+  }, 5 * 60_000);
 }
 
 // Busca de ofertas: no ritmo que a pessoa configurou

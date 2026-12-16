@@ -452,6 +452,17 @@ export const MIGRACOES: readonly Migracao[] = [
       }
     },
   },
+  {
+    versao: 6,
+    nome: "repost_queda_de_preco",
+    aplicar(db) {
+      // Repost quando o preco cai (lib/repost-queda): preco que o canal postou antes e quando
+      const cols = db.prepare("PRAGMA table_info(ofertas)").all() as Array<{ name: string }>;
+      if (!cols.length) return;
+      if (!cols.some((c) => c.name === "repost_preco_anterior")) db.exec("ALTER TABLE ofertas ADD COLUMN repost_preco_anterior REAL");
+      if (!cols.some((c) => c.name === "repost_postado_em")) db.exec("ALTER TABLE ofertas ADD COLUMN repost_postado_em TEXT");
+    },
+  },
 ];
 
 export const VERSAO_SCHEMA = MIGRACOES[MIGRACOES.length - 1].versao;

@@ -7,6 +7,7 @@ import {
   NOMES_LOJAS,
   type LojaDetectada,
 } from "./afiliado";
+import { ganchoDeQueda } from "./repost-queda";
 import type { Marca } from "./db";
 import { extrairMetadadosUrl } from "./scraper-og";
 import { finalizarLinkAfiliado, fotoProdutoShopee } from "./shopee-api";
@@ -169,7 +170,9 @@ export function escolhaDaOferta(oferta: { titulo: string; preco: number }): { ga
   const e = escolherGanchoEBotao(tituloLimpo, new Date(), ganchosRecentes(tituloLimpo), { preco: oferta.preco });
   // Gancho escrito pelo Gemini (quando ja preparado para esta oferta) no lugar do banco de frases
   const ia = ganchoIAGuardado(tituloLimpo, oferta.preco);
-  return { ...e, gancho: ia || e.gancho, tituloLimpo };
+  // Fork (16/12/2026): repost de queda de preco sai com "baixou mais ainda 👀 era R$ X ontem"
+  const queda = ganchoDeQueda(oferta.titulo, oferta.preco);
+  return { ...e, gancho: queda || ia || e.gancho, tituloLimpo };
 }
 
 /** Pede ao Gemini o gancho desta oferta antes do envio (uma vez; depois fica guardado). */
