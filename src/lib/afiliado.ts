@@ -37,10 +37,17 @@ export const AWIN_MID_KABUM = "17729";
  * Fork (09/12/2026): lojas que pagam pela Awin. Cada uma tem o ID dela na Awin (awinmid) e o
  * link vai como deep link com o SEU Publisher ID (awinaffid, campo awin_id da marca).
  * Acer Store: aprovada em 09/12/2026 (awinmid 18878).
+ * KaBuM! (Kabum BR, 17729) e AliExpress (Aliexpress BR & LATAM, 18879): aprovadas em 18/12/2026.
  */
+export const AWIN_MID_ALIEXPRESS = "18879";
 export const LOJAS_AWIN = {
   kabum: { mid: AWIN_MID_KABUM, inicio: "https://www.kabum.com.br/", dominio: /(^|\.)kabum\.com\.br$/i },
   acer: { mid: "18878", inicio: "https://store.acer.com/pt-br/", dominio: /(^|\.)acer\.com$/i },
+  aliexpress: {
+    mid: AWIN_MID_ALIEXPRESS,
+    inicio: "https://pt.aliexpress.com/",
+    dominio: /(^|\.)aliexpress\.(com|us|ru)$/i,
+  },
 } as const;
 export type LojaAwin = keyof typeof LOJAS_AWIN;
 
@@ -49,7 +56,7 @@ function ehLojaAwin(loja: string): loja is LojaAwin {
 }
 
 /** Deep link da Awin para uma das LOJAS_AWIN? Devolve a loja e a URL de destino (ued). */
-function destinoAwin(urlStr: string): { loja: LojaAwin; destino: string } | null {
+export function destinoAwin(urlStr: string): { loja: LojaAwin; destino: string } | null {
   try {
     const u = new URL(urlStr);
     if (!/(^|\.)awin1\.com$/i.test(u.hostname)) return null;
@@ -388,7 +395,7 @@ export function extrairHashDedup(urlStr: string, tituloFallback = ""): string {
 
   // AliExpress item ID
   if (loja === "aliexpress") {
-    const m = urlStr.match(/\/item\/(\d+)\.html/);
+    const m = (destinoAwin(urlStr)?.destino || urlStr).match(/\/item\/(\d+)\.html/);
     if (m) return `aliexpress:${m[1]}`;
   }
 
@@ -494,6 +501,23 @@ export function removerParametrosCaseInsensitive(u: URL, nomes: readonly string[
   }
 }
 
+/**
+ * Pagina limpa do produto do AliExpress, venha o link direto, de um deep link da Awin ou de um
+ * deep link do Portals de outra pessoa (dl_target_url).
+ */
+function alvoAliExpress(urlStr: string): string {
+  let alvo = destinoAwin(urlStr)?.destino || urlStr;
+  try {
+    const u = new URL(alvo);
+    const dl = u.searchParams.get("dl_target_url");
+    if (/^s\.click\.aliexpress\.com$/i.test(u.hostname) && dl && /(^|\.)aliexpress\.(com|us|ru)$/i.test(new URL(dl).hostname)) alvo = dl;
+  } catch {
+    return urlStr;
+  }
+  const m = alvo.match(/\/item\/(\d+)\.html/);
+  return m ? `https://pt.aliexpress.com/item/${m[1]}.html` : alvo;
+}
+
 export function converterLinkAfiliado(
   urlExpandida: string,
   marca: Pick<
@@ -581,30 +605,32 @@ export function converterLinkAfiliado(
       return { urlAfiliado: encurtarLinkShopee(u.toString()), loja, convertido: true };
     }
 
-    // AliExpress Portals: a chave da conta (aff_short_key) vai no deep link oficial
-    // s.click.aliexpress.com/deep_link.htm apontando pro produto limpo.
-    if (loja === "aliexpress" && ali) {
-      const m = urlExpandida.match(/\/item\/(\d+)\.html/);
-      const alvo = m ? `https://pt.aliexpress.com/item/${m[1]}.html` : `${u.origin}${u.pathname}`;
-      return {
-        urlAfiliado: `https://s.click.aliexpress.com/deep_link.htm?aff_short_key=${encodeURIComponent(
-          ali
-        )}&dl_target_url=${encodeURIComponent(alvo)}`,
-        loja,
-        convertido: true,
-      };
-    }
-
-    // KaBuM! e Acer (fork): pagina da loja ou deep link Awin de outra pessoa vira deep link com o SEU ID
-    if (ehLojaAwin(loja)) {
-      const destino = destinoAwin(urlExpandida)?.destino || urlExpandida;
+    // KaBuM!, Acer e AliExpress (fork): pagina da loja ou deep link Awin/Portals de outra pessoa
+    // vira deep link da Awin com o SEU Publisher ID. AliExpress sem Awin cai no Portals abaixo.
+    if (ehLojaAwin(loja) && (awin || loja !== "aliexpress")) {
+      const destino = loja === "aliexpress" ? alvoAliExpress(urlExpandida) : destinoAwin(urlExpandida)?.destino || urlExpandida;
       const limpo = new URL(destino);
       removerParametrosCaseInsensitive(limpo, [...remover, "awc", "source", "sv1", "sv_campaign_id"]);
+      if (loja === "aliexpress") limpo.search = "";
       if (!awin) return { urlAfiliado: limpo.toString(), loja, convertido: false };
       return {
         urlAfiliado: `https://www.awin1.com/cread.php?awinmid=${LOJAS_AWIN[loja].mid}&awinaffid=${encodeURIComponent(
           awin
         )}&ued=${encodeURIComponent(limpo.toString())}`,
+        loja,
+        convertido: true,
+      };
+    }
+
+    // AliExpress Portals (so quando nao ha Publisher ID da Awin): a chave da conta (aff_short_key)
+    // vai no deep link oficial s.click.aliexpress.com/deep_link.htm apontando pro produto limpo.
+    if (loja === "aliexpress" && ali) {
+      const m = alvoAliExpress(urlExpandida).match(/\/item\/(\d+)\.html/);
+      const alvo = m ? `https://pt.aliexpress.com/item/${m[1]}.html` : `${u.origin}${u.pathname}`;
+      return {
+        urlAfiliado: `https://s.click.aliexpress.com/deep_link.htm?aff_short_key=${encodeURIComponent(
+          ali
+        )}&dl_target_url=${encodeURIComponent(alvo)}`,
         loja,
         convertido: true,
       };
@@ -684,10 +710,11 @@ export function linkComTagDoUsuario(
     const id = tagValida(marca.shopee_id);
     return Boolean(id) && u.searchParams.get("utm_source") === `an_${id}`;
   }
-  if (ehLojaAwin(loja)) {
+  if (ehLojaAwin(loja) && destinoAwin(url)) {
     const id = tagValida(marca.awin_id);
     return Boolean(id) && destinoAwin(url)?.loja === loja && u.searchParams.get("awinaffid") === id;
   }
+  if (ehLojaAwin(loja) && loja !== "aliexpress") return false;
   if (loja === "aliexpress") {
     const id = tagValida(marca.aliexpress_id);
     return (

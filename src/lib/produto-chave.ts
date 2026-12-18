@@ -36,6 +36,11 @@ export function chaveDaUrl(url: string | null | undefined): string | null {
     return null;
   }
   const host = u.hostname.toLowerCase();
+  // Deep link da Awin (KaBuM!, Acer, AliExpress): a chave vem da pagina de destino (ued)
+  if (/(^|\.)awin1\.com$/.test(host)) {
+    const destino = u.searchParams.get("ued") || u.searchParams.get("p");
+    return destino && !/(^|\.)awin1\.com$/i.test(destino.split("/")[2] || "") ? chaveDaUrl(destino) : null;
+  }
   const caminho = decodeURIComponent(u.pathname);
   if (/(^|\.)amazon\.com\.br$/.test(host) || /(^|\.)amazon\.com$/.test(host)) {
     const m = caminho.match(/\/(?:dp|gp\/product|gp\/aw\/d|exec\/obidos\/asin)\/([A-Z0-9]{10})(?:[/?#]|$)/i);

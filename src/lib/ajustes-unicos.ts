@@ -120,6 +120,33 @@ const AJUSTES: Array<{ chave: string; aplicar: () => void }> = [
     },
   },
   {
+    // 18/12/2026: KaBuM! e AliExpress aprovaram a inscricao na Awin. As duas saem com o deep link
+    // da Awin (lib/afiliado) e ficam ligadas em todos os destinos que escolhem lojas.
+    chave: "awin_kabum_aliexpress_2026_12_18",
+    aplicar: () => {
+      const db = getDb();
+      const novas = ["kabum", "aliexpress"];
+      const desde = new Date(Date.now() - 6 * 3600_000).toISOString();
+      const grupos = db.prepare("SELECT jid, lojas FROM grupos_auto WHERE lojas != ''").all() as Array<{ jid: string; lojas: string }>;
+      for (const g of grupos) {
+        const lojas = g.lojas.split(",").map((s) => s.trim()).filter(Boolean);
+        const faltam = novas.filter((l) => !lojas.includes(l));
+        if (!faltam.length) continue;
+        db.prepare("UPDATE grupos_auto SET lojas = ? WHERE jid = ?").run([...lojas, ...faltam].join(","), g.jid);
+        // Volta a triar o que caiu nas ultimas 6h so por a loja estar desmarcada
+        db.prepare(
+          `DELETE FROM grupo_esteira WHERE jid = ? AND status = 'descartada' AND manual = 0 AND criado_em >= ?
+             AND (motivo LIKE 'KaBuM%desmarcada%' OR motivo LIKE 'AliExpress%desmarcada%')`
+        ).run(g.jid, desde);
+      }
+      const regras = lerRegrasRedes();
+      const faltamRedes = novas.filter((l) => !(regras.lojas as string[]).includes(l));
+      if (regras.lojas.length && faltamRedes.length) {
+        salvarRegrasRedes({ ...regras, lojas: [...regras.lojas, ...faltamRedes] as typeof regras.lojas });
+      }
+    },
+  },
+  {
     // 10/12/2026: o grupo de ofertas do WhatsApp ficou em modo manual e parou de postar as 20:39;
     // volta para automatico. O Telegram acumulava fila a noite: intervalo cai de 10 para 5 min.
     chave: "whatsapp_auto_telegram_5min_2026_12_10",
