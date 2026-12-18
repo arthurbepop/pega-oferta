@@ -12,7 +12,7 @@ import { comissaoEstimada } from "./comissao";
 import type { AnalisePreco } from "./historico-preco";
 import { chaveDoProduto } from "./produto-chave";
 import { avaliarPreco, type AvaliacaoPreco } from "./referencia-preco";
-import { chaveCanonica, lerMercado, lerObs } from "./monitor-precos";
+import { chaveCanonica, lerMercado, lerObs, statusMercado } from "./monitor-precos";
 import type { ContextoNota } from "./nota-oferta";
 
 export interface OfertaComContexto {
@@ -126,20 +126,56 @@ export function tetoDoNicho(nichos: string | null | undefined): number {
   return tetos.length ? Math.min(...tetos) : TETO_TRANSICAO_PADRAO;
 }
 
-let cacheTransicao: { em: number; ativa: boolean } | null = null;
-/** A transicao vale enquanto nao houver nenhuma leitura de mercado nas ultimas 24 h. */
-export function transicaoAtiva(): boolean {
-  if (cacheTransicao && Date.now() - cacheTransicao.em < 5 * 60_000) return cacheTransicao.ativa;
-  let ativa = true;
+let cacheCatalogo: { em: number; ok: boolean } | null = null;
+/**
+ * O catalogo do Mercado Livre esta respondendo: houve leitura de mercado pela API do app (nao pela
+ * busca do Google) nas ultimas 6 h. Pelo banco, para valer em qualquer processo do bot.
+ */
+export function catalogoMLRespondendo(): boolean {
+  if (cacheCatalogo && Date.now() - cacheCatalogo.em < 60_000) return cacheCatalogo.ok;
+  let ok = false;
   try {
-    const desde = new Date(Date.now() - 24 * 3_600_000).toISOString();
-    const r = getDb().prepare("SELECT 1 FROM mercado_snap WHERE status = 'ok' AND checado_em >= ? LIMIT 1").get(desde);
-    ativa = !r;
+    const desde = new Date(Date.now() - 6 * 3_600_000).toISOString();
+    const r = getDb()
+      .prepare("SELECT 1 FROM mercado_snap WHERE status = 'ok' AND checado_em >= ? AND COALESCE(detalhe, '') NOT LIKE 'google:%' LIMIT 1")
+      .get(desde);
+    ok = Boolean(r);
   } catch {
-    ativa = true;
+    ok = false;
   }
-  cacheTransicao = { em: Date.now(), ativa };
-  return ativa;
+  cacheCatalogo = { em: Date.now(), ok };
+  return ok;
+}
+
+/**
+ * A transicao (decisao do dono em 13/12/2026) valia ate a API do ML funcionar. Agora desliga quando
+ * o catalogo do ML responde de verdade (a leitura do Google nao conta) e volta sozinha se a API
+ * ficar 6 h sem responder.
+ */
+export function transicaoAtiva(): boolean {
+  return !catalogoMLRespondendo();
+}
+
+/** Minutos que uma oferta do ML espera a conferencia no catalogo antes da triagem das redes. */
+export const ESPERA_CATALOGO_ML_MIN = 10;
+
+/**
+ * Oferta do ML ainda sem conferencia no catalogo (o monitor confere as do ML primeiro, em 1 a 2 min).
+ * A triagem das redes espera ate ESPERA_CATALOGO_ML_MIN para julgar com o preco de mercado em maos.
+ * Fonte confiavel (La Promotion / EconoMister) nao espera.
+ */
+export function aguardandoCatalogoML(o: OfertaComContexto & { criado_em?: string | null }): boolean {
+  if (o.loja !== "mercadolivre" || !o.criado_em) return false;
+  if (Date.now() - Date.parse(o.criado_em) > ESPERA_CATALOGO_ML_MIN * 60_000) return false;
+  if (!catalogoMLRespondendo()) return false;
+  if (fonteConfiavel(o)) return false;
+  let chave = "";
+  try {
+    chave = chaveDaOferta(o);
+  } catch {
+    return false;
+  }
+  return Boolean(chave) && statusMercado(chave) === null;
 }
 
 export function contextoDaNota(o: OfertaComContexto): ContextoNota {

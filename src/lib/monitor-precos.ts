@@ -18,12 +18,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { getDb } from "./db";
-import { appMLConfigurado, erroTokenML, getML, mlDisponivel, ultimoStatusML } from "./ml-api";
+import { appMLConfigurado, appMLRespondendo, erroTokenML, getML, mlDisponivel, ultimoStatusML } from "./ml-api";
 import { chaveDoProduto, mesmoProduto, tipoDaChave } from "./produto-chave";
 import { avaliarPreco, descontoInformado, type ObsPreco, type SnapMercado, type TipoObs } from "./referencia-preco";
 import { consultarMercadoGoogle, usarCota } from "./mercado-google";
 
 export const POR_VOLTA = 3;
+/** Com o app do ML respondendo, a volta confere mais produtos (a API do app aguenta bem mais). */
+export const POR_VOLTA_COM_APP = 6;
 const REVISAR_POSTADOS_H = 24;
 
 function agoraIso() {
@@ -60,6 +62,17 @@ export function lerObs(chave: string): ObsPreco[] {
   return getDb()
     .prepare("SELECT preco, tipo, criado_em FROM precos_obs WHERE chave = ? AND criado_em >= ? ORDER BY criado_em DESC LIMIT 600")
     .all(chave, desde) as unknown as ObsPreco[];
+}
+
+/** Status da ultima conferencia de mercado do produto (ok, sem_catalogo, sem_vendedores...), ou null se nunca foi conferido. */
+export function statusMercado(chave: string): string | null {
+  if (!chave) return null;
+  try {
+    const r = getDb().prepare("SELECT status FROM mercado_snap WHERE chave = ?").get(chave) as { status: string } | undefined;
+    return r?.status || null;
+  } catch {
+    return null;
+  }
 }
 
 export function lerMercado(chave: string): SnapMercado | null {
@@ -288,11 +301,14 @@ function proximasChaves(n: number): Array<{ chave: string; titulo: string }> {
       escolhidas.push({ chave, titulo: r.titulo });
     }
   };
-  considerar(
-    db
-      .prepare("SELECT titulo, url_original, url_afiliado FROM ofertas WHERE criado_em >= ? AND exemplo = 0 AND status != 'descartada' ORDER BY criado_em DESC LIMIT 400")
-      .all(desdeNovas) as Array<{ titulo: string; url_original: string; url_afiliado: string }>
-  );
+  const novas = db
+    .prepare("SELECT titulo, url_original, url_afiliado FROM ofertas WHERE criado_em >= ? AND exemplo = 0 AND status != 'descartada' ORDER BY criado_em DESC LIMIT 400")
+    .all(desdeNovas) as Array<{ titulo: string; url_original: string; url_afiliado: string }>;
+  // Ofertas do ML primeiro: a conferencia delas e direta no catalogo e a triagem espera por ela
+  const ehML = (r: { url_original: string; url_afiliado: string; titulo: string }) =>
+    ["mlp", "mli", "mlu"].includes(tipoDaChave(chaveCanonica(chaveDoProduto(r))));
+  considerar(novas.filter(ehML));
+  considerar(novas.filter((r) => !ehML(r)));
   if (escolhidas.length < n) {
     considerar(
       db
@@ -333,7 +349,7 @@ function gravarSituacao(s: Record<string, unknown>) {
  */
 export function mlFuncionando(): boolean {
   const app = appMLConfigurado();
-  return Boolean(app.client_id && app.tem_secret) && ultimoStatusML() === 200;
+  return Boolean(app.client_id && app.tem_secret) && appMLRespondendo();
 }
 
 const STATUS_SEM_ML = ["sem_match", "sem_catalogo", "sem_vendedores"];
@@ -416,7 +432,7 @@ export async function tickMonitorPrecos(): Promise<string[]> {
   try {
     const novas = registrarOfertasNovas();
     {
-      for (const { chave, titulo } of proximasChaves(POR_VOLTA)) {
+      for (const { chave, titulo } of proximasChaves(mlFuncionando() ? POR_VOLTA_COM_APP : POR_VOLTA)) {
         if (!mlDisponivel()) {
           notas.push(`API do ML pede app configurado (HTTP ${ultimoStatusML()})`);
           break;

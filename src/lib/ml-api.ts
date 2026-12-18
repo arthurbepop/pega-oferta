@@ -1,20 +1,34 @@
 /**
  * Fork: foto oficial do produto pela API do Mercado Livre.
  * A pagina do ML bloqueia robo (account-verification); a API com um app proprio nao.
- * Credenciais do app (developers.mercadolivre.com.br) em `configuracoes`:
- * ml_client_id e ml_client_secret. Token client_credentials, guardado em memoria ate expirar.
+ * Credenciais do app (developers.mercadolivre.com.br) em `configuracoes` (tela Config ML do painel):
+ * ml_client_id e ml_client_secret. Sem elas no banco, vale o .env (ML_CLIENT_ID / ML_CLIENT_SECRET).
+ * Token client_credentials, guardado em memoria ate expirar.
  */
 import { getDb } from "./db";
 
 let token: { valor: string; expira: number } | null = null;
 
+/** Nomes aceitos no .env para cada credencial (o painel tem prioridade). */
+const ENV_ML: Record<string, string[]> = {
+  ml_client_id: ["ML_CLIENT_ID", "MERCADOLIVRE_CLIENT_ID", "MELI_CLIENT_ID", "ML_APP_ID"],
+  ml_client_secret: ["ML_CLIENT_SECRET", "MERCADOLIVRE_CLIENT_SECRET", "MELI_CLIENT_SECRET", "ML_SECRET_KEY"],
+};
+
 function config(chave: string): string {
+  let valor = "";
   try {
     const r = getDb().prepare("SELECT valor FROM configuracoes WHERE chave = ?").get(chave) as { valor: string } | undefined;
-    return (r?.valor || "").trim();
+    valor = (r?.valor || "").trim();
   } catch {
-    return "";
+    valor = "";
   }
+  if (valor) return valor;
+  for (const nome of ENV_ML[chave] || []) {
+    const v = (process.env[nome] || "").trim();
+    if (v) return v;
+  }
+  return "";
 }
 
 export function salvarAppML(clientId: string, clientSecret: string) {
@@ -136,6 +150,14 @@ export function erroTokenML(): string {
 /** Ultimo HTTP status da API do ML (0 = nenhuma chamada ainda ou erro de rede). */
 export function ultimoStatusML(): number {
   return ultimoStatus;
+}
+
+/**
+ * O app do ML esta respondendo: tem token valido (so e guardado quando o ML aceita o app) e a
+ * ultima chamada nao foi recusada por falta de permissao.
+ */
+export function appMLRespondendo(): boolean {
+  return Boolean(token && token.expira > Date.now()) && ultimoStatus !== 401 && ultimoStatus !== 403;
 }
 
 /** A API do ML pode ser chamada agora (sem espera por falta de app)? */

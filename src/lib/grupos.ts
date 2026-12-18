@@ -5,7 +5,7 @@ import { FONTES_GERAIS, NICHOS, NICHOS_POR_ID, classificarNichos, lerListaNichos
 import { PREFIXO_TELEGRAM, dentroDaJanela, dispararOfertaEmGrupos, inicioDoDiaISO } from "./disparador";
 import { getDb } from "./db";
 import { notaOferta, type DadosNota } from "./nota-oferta";
-import { chaveDaOferta, contextoDaNota, fonteConfiavel } from "./contexto-nota";
+import { aguardandoCatalogoML, chaveDaOferta, contextoDaNota, fonteConfiavel } from "./contexto-nota";
 import { motivoDesconfianca } from "./confianca";
 import { comentarioDaOferta } from "./comentario";
 import { conferenciaLigada, conferirPrecoNaLoja } from "./conferir-preco";
@@ -572,6 +572,8 @@ export function triarGrupo(jid: string): { fila: number; descartadas: number } {
   const postados = postadosPorProduto(jid, new Date(Date.now() - diasRepetir * 86_400_000).toISOString());
   withTransaction(db, () => {
     for (const o of novas) {
+      // Redes: oferta do ML espera a conferencia no catalogo (fica de fora desta triagem e volta na proxima)
+      if (regras && aguardandoCatalogoML({ ...o, loja: detectarLoja(o.url_afiliado || "") || o.loja })) continue;
       if (jaEnviada.get(o.id, jid)) {
         ins.run(jid, o.id, "enviada", "", agora, agora);
         continue;
