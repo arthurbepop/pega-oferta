@@ -12,7 +12,8 @@ import { comissaoEstimada } from "./comissao";
 import type { AnalisePreco } from "./historico-preco";
 import { chaveDoProduto } from "./produto-chave";
 import { avaliarPreco, type AvaliacaoPreco } from "./referencia-preco";
-import { chaveCanonica, lerMercado, lerObs, statusMercado } from "./monitor-precos";
+import { STATUS_SEM_ML, chaveCanonica, lerMercado, lerObs, mlFuncionando, statusMercado } from "./monitor-precos";
+import { googleConfereAgora } from "./mercado-google";
 import type { ContextoNota } from "./nota-oferta";
 
 export interface OfertaComContexto {
@@ -160,14 +161,32 @@ export function transicaoAtiva(): boolean {
 export const ESPERA_CATALOGO_ML_MIN = 10;
 
 /**
- * Oferta do ML ainda sem conferencia no catalogo (o monitor confere as do ML primeiro, em 1 a 2 min).
- * A triagem das redes espera ate ESPERA_CATALOGO_ML_MIN para julgar com o preco de mercado em maos.
+ * Minutos que uma oferta da Amazon, KaBuM!, AliExpress ou Acer espera a conferencia antes da
+ * triagem das redes (decisao do dono em 18/12/2026). Mais que o ML porque sao dois passos: o
+ * cruzamento com o catalogo do ML (1 a 3 min) e, sem par, a busca do Google, que roda uma por
+ * minuto e so com cota liberada (ate 60 por dia, das 7h a meia-noite).
+ */
+export const ESPERA_CONFERENCIA_OUTRAS_MIN = 20;
+
+/** Lojas cujas ofertas esperam a conferencia de preco antes de serem julgadas para as redes. */
+export const LOJAS_QUE_ESPERAM_CONFERENCIA = ["mercadolivre", "amazon", "kabum", "aliexpress", "acer"];
+
+export function esperaDaLojaMin(loja: string): number {
+  return loja === "mercadolivre" ? ESPERA_CATALOGO_ML_MIN : ESPERA_CONFERENCIA_OUTRAS_MIN;
+}
+
+/**
+ * Oferta ainda sem preco de mercado conferido que vale esperar antes da triagem das redes.
+ * - ML: espera ate ESPERA_CATALOGO_ML_MIN pela conferencia direta no catalogo (1 a 2 min).
+ * - Amazon, KaBuM!, AliExpress, Acer: espera ate ESPERA_CONFERENCIA_OUTRAS_MIN pelo cruzamento
+ *   com o catalogo do ML e, se nao achar par, pela busca do Google. So espera o Google quando ele
+ *   pode rodar agora (ligado e com cota liberada); sem isso, julga na hora, como antes.
  * Fonte confiavel (La Promotion / EconoMister) nao espera.
  */
-export function aguardandoCatalogoML(o: OfertaComContexto & { criado_em?: string | null }): boolean {
-  if (o.loja !== "mercadolivre" || !o.criado_em) return false;
-  if (Date.now() - Date.parse(o.criado_em) > ESPERA_CATALOGO_ML_MIN * 60_000) return false;
-  if (!catalogoMLRespondendo()) return false;
+export function aguardandoConferencia(o: OfertaComContexto & { criado_em?: string | null }): boolean {
+  if (!o.criado_em || !LOJAS_QUE_ESPERAM_CONFERENCIA.includes(o.loja)) return false;
+  if (!(Date.now() - Date.parse(o.criado_em) <= esperaDaLojaMin(o.loja) * 60_000)) return false;
+  if (o.loja === "mercadolivre" && !catalogoMLRespondendo()) return false;
   if (fonteConfiavel(o)) return false;
   let chave = "";
   try {
@@ -175,7 +194,17 @@ export function aguardandoCatalogoML(o: OfertaComContexto & { criado_em?: string
   } catch {
     return false;
   }
-  return Boolean(chave) && statusMercado(chave) === null;
+  if (!chave) return false;
+  const status = statusMercado(chave);
+  if (o.loja === "mercadolivre") return status === null;
+  if (status === "ok" || status === "sem_google") return false;
+  if (status === null) {
+    // o monitor ainda vai cruzar com o catalogo do ML; sem o ML, o Google confere direto
+    if (catalogoMLRespondendo()) return true;
+    return !mlFuncionando() && googleConfereAgora();
+  }
+  // cruzou e o ML nao achou par: espera o Google, se ele puder rodar agora
+  return (STATUS_SEM_ML.includes(status) || !mlFuncionando()) && googleConfereAgora();
 }
 
 export function contextoDaNota(o: OfertaComContexto): ContextoNota {

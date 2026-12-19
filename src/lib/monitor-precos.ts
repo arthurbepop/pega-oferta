@@ -302,12 +302,15 @@ function proximasChaves(n: number): Array<{ chave: string; titulo: string }> {
     }
   };
   const novas = db
-    .prepare("SELECT titulo, url_original, url_afiliado FROM ofertas WHERE criado_em >= ? AND exemplo = 0 AND status != 'descartada' ORDER BY criado_em DESC LIMIT 400")
-    .all(desdeNovas) as Array<{ titulo: string; url_original: string; url_afiliado: string }>;
-  // Ofertas do ML primeiro: a conferencia delas e direta no catalogo e a triagem espera por ela
+    .prepare("SELECT id, titulo, url_original, url_afiliado FROM ofertas WHERE criado_em >= ? AND exemplo = 0 AND status != 'descartada' ORDER BY criado_em DESC LIMIT 400")
+    .all(desdeNovas) as Array<{ id: string; titulo: string; url_original: string; url_afiliado: string }>;
+  // Ofertas do ML primeiro: a conferencia delas e direta no catalogo e a triagem espera por ela.
+  // Depois as das outras lojas que a triagem das redes deixou esperando (18/12/2026).
   const ehML = (r: { url_original: string; url_afiliado: string; titulo: string }) =>
     ["mlp", "mli", "mlu"].includes(tipoDaChave(chaveCanonica(chaveDoProduto(r))));
+  const aguardando = lerAguardandoRedes();
   considerar(novas.filter(ehML));
+  considerar(novas.filter((r) => aguardando.has(r.id)));
   considerar(novas.filter((r) => !ehML(r)));
   if (escolhidas.length < n) {
     considerar(
@@ -352,7 +355,39 @@ export function mlFuncionando(): boolean {
   return Boolean(app.client_id && app.tem_secret) && appMLRespondendo();
 }
 
-const STATUS_SEM_ML = ["sem_match", "sem_catalogo", "sem_vendedores"];
+/** Status do catalogo do ML que deixam o produto para a busca do Google. */
+export const STATUS_SEM_ML = ["sem_match", "sem_catalogo", "sem_vendedores"];
+
+const CHAVE_AGUARDANDO_REDES = "redes_aguardando_conferencia";
+
+/**
+ * Ofertas que a triagem das redes deixou esperando a conferencia de preco (id -> criado_em).
+ * Fica no banco (configuracoes) para o monitor dar prioridade a elas na fila e no Google.
+ */
+export function lerAguardandoRedes(): Map<string, string> {
+  try {
+    const r = getDb().prepare("SELECT valor FROM configuracoes WHERE chave = ?").get(CHAVE_AGUARDANDO_REDES) as { valor: string } | undefined;
+    const obj = r ? (JSON.parse(r.valor) as Record<string, string>) : {};
+    return new Map(Object.entries(obj).filter(([, em]) => typeof em === "string"));
+  } catch {
+    return new Map();
+  }
+}
+
+/** Junta as ofertas que estao esperando agora e tira as que passaram de `janelaMin` desde que chegaram. */
+export function marcarAguardandoRedes(ofertas: Array<{ id: string; criado_em: string }>, janelaMin: number) {
+  const mapa = lerAguardandoRedes();
+  for (const o of ofertas) mapa.set(o.id, o.criado_em);
+  const limite = Date.now() - janelaMin * 60_000;
+  for (const [id, em] of mapa) if (!(Date.parse(em) >= limite)) mapa.delete(id);
+  try {
+    getDb()
+      .prepare("INSERT INTO configuracoes (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor")
+      .run(CHAVE_AGUARDANDO_REDES, JSON.stringify(Object.fromEntries(mapa)));
+  } catch {
+    /* sem banco (teste) */
+  }
+}
 
 /**
  * Proximo produto para a busca do Google: ofertas das ultimas 24 h sem preco de mercado valido,
@@ -367,16 +402,21 @@ function proximaChaveGoogle(): { chave: string; titulo: string } | null {
   const snap = db.prepare("SELECT status, detalhe, checado_em FROM mercado_snap WHERE chave = ?");
   // So o que algum canal vai (ou acabou de) postar: na fila de um grupo ou enviada. Oferta que todo
   // canal descartou (fora do nicho, cueca, camiseta de time) nao gasta busca (15/12/2026).
+  // Tambem as que a triagem das redes deixou esperando a conferencia (18/12/2026): passaram no
+  // filtro basico das redes (loja, nicho, foto) e so faltam o preco conferido. Essas vem primeiro.
+  const aguardando = JSON.stringify([...lerAguardandoRedes().keys()]);
   const ofertas = db
     .prepare(
       `SELECT o.titulo, o.preco, o.preco_antigo, o.desconto_pct, o.url_original, o.url_afiliado,
-              EXISTS (SELECT 1 FROM grupo_esteira x WHERE x.oferta_id = o.id AND x.status = 'fila') AS na_fila
+              EXISTS (SELECT 1 FROM grupo_esteira x WHERE x.oferta_id = o.id AND x.status = 'fila') AS na_fila,
+              o.id IN (SELECT value FROM json_each(?)) AS aguardando_redes
        FROM ofertas o
        WHERE o.criado_em >= ? AND o.exemplo = 0 AND o.status != 'descartada' AND o.preco > 0
-         AND EXISTS (SELECT 1 FROM grupo_esteira x WHERE x.oferta_id = o.id AND x.status IN ('fila', 'enviada'))
+         AND (EXISTS (SELECT 1 FROM grupo_esteira x WHERE x.oferta_id = o.id AND x.status IN ('fila', 'enviada'))
+              OR o.id IN (SELECT value FROM json_each(?)))
        ORDER BY o.criado_em DESC LIMIT 400`
     )
-    .all(desde) as Array<{ titulo: string; preco: number; preco_antigo: number | null; desconto_pct: number | null; url_original: string; url_afiliado: string; na_fila: number }>;
+    .all(aguardando, desde, aguardando) as Array<{ titulo: string; preco: number; preco_antigo: number | null; desconto_pct: number | null; url_original: string; url_afiliado: string; na_fila: number; aguardando_redes: number }>;
   const ml = mlFuncionando();
   const candidatas: Array<{ chave: string; titulo: string; peso: number }> = [];
   const vistas = new Set<string>();
@@ -390,7 +430,7 @@ function proximaChaveGoogle(): { chave: string; titulo: string } | null {
     // com o ML funcionando, o catalogo dele vem antes; o Google so cobre o que o ML nao achou
     if (ml && !(s && STATUS_SEM_ML.includes(s.status))) continue;
     const informado = descontoInformado(o.preco, o.preco_antigo, o.desconto_pct);
-    const peso = (o.na_fila ? 4 : 0) + (informado >= 25 ? 2 : 0) + (o.preco >= 300 ? 1 : 0);
+    const peso = (o.aguardando_redes ? 8 : 0) + (o.na_fila ? 4 : 0) + (informado >= 25 ? 2 : 0) + (o.preco >= 300 ? 1 : 0);
     candidatas.push({ chave, titulo: o.titulo, peso });
   }
   candidatas.sort((a, b) => b.peso - a.peso);

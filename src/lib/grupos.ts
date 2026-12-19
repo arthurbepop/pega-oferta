@@ -5,7 +5,8 @@ import { FONTES_GERAIS, NICHOS, NICHOS_POR_ID, classificarNichos, lerListaNichos
 import { PREFIXO_TELEGRAM, dentroDaJanela, dispararOfertaEmGrupos, inicioDoDiaISO } from "./disparador";
 import { getDb } from "./db";
 import { notaOferta, type DadosNota } from "./nota-oferta";
-import { aguardandoCatalogoML, chaveDaOferta, contextoDaNota, fonteConfiavel } from "./contexto-nota";
+import { ESPERA_CONFERENCIA_OUTRAS_MIN, aguardandoConferencia, chaveDaOferta, contextoDaNota, fonteConfiavel } from "./contexto-nota";
+import { marcarAguardandoRedes } from "./monitor-precos";
 import { motivoDesconfianca } from "./confianca";
 import { comentarioDaOferta } from "./comentario";
 import { conferenciaLigada, conferirPrecoNaLoja } from "./conferir-preco";
@@ -487,7 +488,11 @@ export function ehDestinoRede(jid: string) {
 }
 
 /** null = serve para o grupo. Texto = motivo do descarte. Nas outras redes vale tambem a nota minima. */
-export function motivoDescarte(g: GrupoAuto, o: OfertaTriagem, regras?: RegrasRedes): string | null {
+/**
+ * Regras que nao dependem da conferencia de preco (link, loja, nicho, preco, foto, faixa de preco).
+ * A oferta que ja cai aqui nao espera a conferencia nas redes nem gasta busca do Google.
+ */
+export function motivoAntesDaConferencia(g: GrupoAuto, o: OfertaTriagem): string | null {
   const loja = detectarLoja(o.url_afiliado || "");
   if (!linkDeLojaOficial(o.url_afiliado)) return "Sem link oficial de loja";
   if (g.lojas.length && !(g.lojas as string[]).includes(loja)) return `${NOME_LOJA[loja] || loja} desmarcada no grupo`;
@@ -497,6 +502,15 @@ export function motivoDescarte(g: GrupoAuto, o: OfertaTriagem, regras?: RegrasRe
   }
   if (!(o.preco > 0) && !o.cupom) return "Sem preço";
   if (!/^https?:\/\//i.test(o.imagem_url || "")) return "Sem foto do produto";
+  if (g.preco_min > 0 && o.preco < g.preco_min) return `Abaixo de R$ ${g.preco_min}`;
+  if (g.preco_max > 0 && o.preco > g.preco_max) return `Acima de R$ ${g.preco_max}`;
+  return null;
+}
+
+export function motivoDescarte(g: GrupoAuto, o: OfertaTriagem, regras?: RegrasRedes): string | null {
+  const loja = detectarLoja(o.url_afiliado || "");
+  const basico = motivoAntesDaConferencia(g, o);
+  if (basico) return basico;
   // Historico de precos + comissao (lib/contexto-nota): com historico, o desconto que vale e o real
   const contexto = contextoDaNota({ ...o, loja });
   // La Promotion / EconoMister (fonte confiavel): a verificacao de preco nao descarta
@@ -518,8 +532,6 @@ export function motivoDescarte(g: GrupoAuto, o: OfertaTriagem, regras?: RegrasRe
   const acessorio = motivoAcessorio({ titulo: o.titulo, nichos: o.nichos, desconto: descontoConhecido ? desconto : 0 });
   if (acessorio) return acessorio;
   if (g.desconto_min > 0 && descontoConhecido && desconto < g.desconto_min) return `Desconto ${desconto}% (mínimo ${g.desconto_min}%)`;
-  if (g.preco_min > 0 && o.preco < g.preco_min) return `Abaixo de R$ ${g.preco_min}`;
-  if (g.preco_max > 0 && o.preco > g.preco_max) return `Acima de R$ ${g.preco_max}`;
   if (regras && regras.nota_min > 0) {
     const { nota } = notaOferta({ ...o, loja }, contexto);
     if (nota < regras.nota_min) return `Nota ${nota} (mínimo ${regras.nota_min})`;
@@ -570,10 +582,15 @@ export function triarGrupo(jid: string): { fila: number; descartadas: number } {
   // Fork (13/12/2026): repeticao pelo PRODUTO (chave estavel), em todos os destinos
   const diasRepetir = regras?.nao_repetir_dias || DIAS_SEM_REPETIR_GRUPO;
   const postados = postadosPorProduto(jid, new Date(Date.now() - diasRepetir * 86_400_000).toISOString());
+  // Redes: oferta do ML, Amazon, KaBuM!, AliExpress ou Acer sem preco conferido fica de fora desta
+  // triagem e volta na proxima (lib/contexto-nota). Grupos nao esperam.
+  const esperando: Array<{ id: string; criado_em: string }> = [];
   withTransaction(db, () => {
     for (const o of novas) {
-      // Redes: oferta do ML espera a conferencia no catalogo (fica de fora desta triagem e volta na proxima)
-      if (regras && aguardandoCatalogoML({ ...o, loja: detectarLoja(o.url_afiliado || "") || o.loja })) continue;
+      if (regras && !motivoAntesDaConferencia(g, o) && aguardandoConferencia({ ...o, loja: detectarLoja(o.url_afiliado || "") || o.loja })) {
+        esperando.push({ id: o.id, criado_em: o.criado_em || "" });
+        continue;
+      }
       if (jaEnviada.get(o.id, jid)) {
         ins.run(jid, o.id, "enviada", "", agora, agora);
         continue;
@@ -591,6 +608,8 @@ export function triarGrupo(jid: string): { fila: number; descartadas: number } {
       else fila++;
     }
   });
+  // O monitor de precos confere essas primeiro (catalogo do ML e Google)
+  if (regras) marcarAguardandoRedes(esperando, ESPERA_CONFERENCIA_OUTRAS_MIN + 5);
   return { fila, descartadas };
 }
 

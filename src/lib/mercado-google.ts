@@ -168,6 +168,26 @@ export function cotaLiberadaAgora(agora = Date.now()): number {
   return Math.ceil((limiteDiario() * (hora - 6)) / 17);
 }
 
+/** Buscas do dia ja usadas (so leitura). */
+function usadasHoje(): number {
+  const hoje = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
+  try {
+    const lido = JSON.parse(fs.readFileSync(arquivoCota(), "utf8"));
+    return lido.dia === hoje ? Number(lido.usadas) || 0 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * A busca do Google pode conferir alguma oferta agora? (ligada, com chave e com cota liberada).
+ * So leitura: nao gasta cota. A triagem das redes usa para decidir se vale esperar (18/12/2026).
+ */
+export function googleConfereAgora(): boolean {
+  if (process.env.PEGA_MERCADO_GOOGLE === "0" || !process.env.GEMINI_API_KEY?.trim()) return false;
+  return usadasHoje() < cotaLiberadaAgora();
+}
+
 /** Usa uma busca do dia (false = cota do dia acabou). Guarda as ultimas consultas para conferencia. */
 export function usarCota(registro?: Record<string, unknown>): boolean {
   const hoje = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
