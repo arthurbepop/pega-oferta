@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { porExtenso, valorFalado, nomeFalado, escolherTexto, segundosEstimados, vozDoDia, planejarFalas, falasDoRoteiro, agendar } from "../src/lib/reel-narracao.ts";
+import { porExtenso, valorFalado, nomeFalado, escolherTexto, segundosEstimados, vozDoDia, planejarFalas, falasDoRoteiro, agendar, marcasPadrao } from "../src/lib/reel-narracao.ts";
 import { montarRoteiro } from "../src/lib/reel-roteiro.ts";
 
 test("números por extenso", () => {
@@ -28,8 +28,8 @@ test("narração do achado cabe no vídeo", () => {
 
 test("cada fala fica dentro da sua cena e nunca invade a seguinte", () => {
   const r = montarRoteiro({ titulo: "Monitor Gamer LG UltraGear 27GS60F 27 Polegadas", loja: "mercadolivre", preco: 799.9, preco_antigo: 1299, desconto_pct: 38, cupom: null }, 3);
-  const marcas = { gancho: 0, preco: 1.72, chamada: 15.229 };
-  const plano = planejarFalas(r, marcas, 19.114, "instagram");
+  const marcas = marcasPadrao(r);
+  const plano = planejarFalas(r, marcas, r.segundos, "instagram");
   assert.equal(plano.map((p) => p.marca).join(","), "gancho,preco,chamada");
   const agenda = agendar(plano.map((p) => ({ inicio: p.inicio, fim: p.fim, dur: segundosEstimados(p.texto, 1) })), 1);
   const tempos = Object.values(marcas).sort((a, b) => a - b);
@@ -38,7 +38,7 @@ test("cada fala fica dentro da sua cena e nunca invade a seguinte", () => {
     assert.ok(a, `${p.marca} não coube`);
     assert.ok(a.comeca >= marcas[p.marca], `${p.marca} começa antes da cena`);
     if (p.marca !== "gancho") {
-      const fimCena = tempos.find((t) => t > marcas[p.marca]) ?? 19.114;
+      const fimCena = tempos.find((t) => t > marcas[p.marca]) ?? r.segundos;
       assert.ok(a.termina < fimCena, `${p.marca} invade a cena seguinte`);
     }
     if (i > 0) assert.ok(a.comeca > agenda[i - 1].termina, "falas encavaladas");

@@ -65,3 +65,34 @@ test("narracao abre com a mesma pergunta da tela, ja no comeco", () => {
   const show = todas()[8];
   assert.match(falasDoRoteiro(show)[0].opcoes[0], /noventa e sete de cem/);
 });
+
+test("sem camera lenta: pausas em multiplos de 0,5s (musica no compasso) e duracoes de ~20s", async () => {
+  const R = await import("../src/lib/reel-roteiro.ts");
+  for (const p of [R.PAUSAS_ACHADO, R.PAUSAS_TOP3, R.PAUSAS_RAIOX, R.PAUSAS_SHOWNOTA]) {
+    for (const [, s] of p) assert.equal((s * 2) % 1, 0);
+    for (let i = 1; i < p.length; i++) assert.ok(p[i][0] > p[i - 1][0]);
+  }
+  assert.equal(R.SEGUNDOS, 19);
+  assert.equal(R.SEGUNDOS_TOP3, 21);
+  assert.equal(R.SEGUNDOS_RAIOX, 24.5);
+  assert.equal(R.SEGUNDOS_SHOWNOTA, 21);
+  // fora das pausas a batida anda 0,5s: 2 batidas antes da 1a pausa = 1s
+  assert.equal(R.segundosAte(2, R.PAUSAS_ACHADO), 1);
+  assert.equal(R.segundosAte(3.4, R.PAUSAS_ACHADO), 1.7);
+  assert.equal(R.segundosAte(3.44, R.PAUSAS_ACHADO), 2.72);
+});
+
+test("motor, roteiro e trilha usam as mesmas pausas", async () => {
+  const fs = await import("node:fs");
+  const R = await import("../src/lib/reel-roteiro.ts");
+  const motor = fs.readFileSync("assets/reel/motor.js", "utf8");
+  const py = fs.readFileSync("scripts/trilha-reels.py", "utf8");
+  const nomes = { PAUSAS_ACHADO: "achado", PAUSAS_TOP3: "top3", PAUSAS_RAIOX: "raiox", PAUSAS_SHOWNOTA: "shownota" };
+  for (const [k, m] of Object.entries(nomes)) {
+    const js = JSON.stringify(R[k]);
+    const noMotor = motor.match(new RegExp(`const ${k} = (\\[.*\\]);`))[1].replace(/\s/g, "");
+    assert.equal(noMotor, js, k);
+    const noPy = py.match(new RegExp(`"${m}": (\\[.*\\]),`))[1].replace(/\(/g, "[").replace(/\)/g, "]").replace(/\s/g, "");
+    assert.equal(noPy, js, `${k} no python`);
+  }
+});

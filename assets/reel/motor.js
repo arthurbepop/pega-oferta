@@ -18,37 +18,59 @@
   const FPS = 30;
   const BEAT = 0.5;
   /**
-   * Relogio com trechos de velocidade: [batida inicial, quanto mais lento]. A cena desenha em
-   * batidas (u) e o video corre em segundos (t); o meio fica mais lento para dar tempo de ler e de
-   * a narracao falar sem acelerar. As trilhas sao esticadas nos mesmos trechos (scripts/esticar-trilhas.py).
+   * Relogio com pausas: a animacao corre SEMPRE na velocidade real (1 batida = 0,5s) e, nos pontos
+   * em que a cena ja assentou, o tempo da cena para por alguns segundos (a narracao fala, o olho le).
+   * Nada de camera lenta: as molas e os empurroes sempre na velocidade certa, e a trilha e montada
+   * na duracao final (scripts/trilha-reels.py), sem esticar audio. Durante a pausa o que e "vivo"
+   * (brilhos, grade do fundo, raios) segue no relogio real (VIVO) e a camera respira de leve.
+   * PAUSAS: [[batida, segundos parados], ...], em ordem. Duracoes multiplas de 0,5s: a musica
+   * continua no compasso. Iguais em src/lib/reel-roteiro.ts e scripts/trilha-reels.py.
    */
-  function relogioDe(TRECHOS) {
+  function relogioDe(PAUSAS) {
     const uDe = (t) => {
       let s = 0;
-      for (let i = 0; i < TRECHOS.length; i++) {
-        const [a, f] = TRECHOS[i];
-        const b = i + 1 < TRECHOS.length ? TRECHOS[i + 1][0] : Infinity;
-        const dur = (b - a) * BEAT * f;
-        if (t <= s + dur) return a + (t - s) / (BEAT * f);
-        s += dur;
+      let uAnt = 0;
+      for (const [b, p] of PAUSAS) {
+        const anda = (b - uAnt) * BEAT;
+        if (t <= s + anda) return uAnt + (t - s) / BEAT;
+        s += anda;
+        if (t <= s + p) return b;
+        s += p;
+        uAnt = b;
       }
-      return 0;
+      return uAnt + (t - s) / BEAT;
     };
     const segDe = (u) => {
       let s = 0;
-      for (let i = 0; i < TRECHOS.length; i++) {
-        const [a, f] = TRECHOS[i];
-        const b = i + 1 < TRECHOS.length ? TRECHOS[i + 1][0] : Infinity;
-        if (u <= a) break;
-        s += (Math.min(u, b) - a) * BEAT * f;
+      let uAnt = 0;
+      for (const [b, p] of PAUSAS) {
+        if (u <= b) return s + (u - uAnt) * BEAT;
+        s += (b - uAnt) * BEAT + p;
+        uAnt = b;
       }
-      return s;
+      return s + (u - uAnt) * BEAT;
     };
-    return { uDe, segDe };
+    /** 0 fora das pausas; dentro, sobe e desce (seno) para a camera respirar sem "voltar" de repente. */
+    const respiro = (t) => {
+      let s = 0;
+      let uAnt = 0;
+      for (const [b, p] of PAUSAS) {
+        s += (b - uAnt) * BEAT;
+        if (t >= s && t <= s + p) return Math.sin((Math.PI * (t - s)) / p);
+        s += p;
+        uAnt = b;
+      }
+      return 0;
+    };
+    return { uDe, segDe, respiro };
   }
-  // trechos do achado (12s -> ~19s) e do top 3 / setup (16s -> ~21s); iguais em scripts/esticar-trilhas.py e reel-roteiro.ts
-  const TRECHOS_ACHADO = [[0, 1], [3.44, 1.8], [18.45, 1.4]];
-  const TRECHOS_TOP3 = [[0, 1], [4, 1.4], [24, 1.25]];
+  // pausas de cada modelo (batida, segundos); o total fica igual ao de antes (~19 a 25s)
+  const PAUSAS_ACHADO = [[3.4, 1], [6.6, 1.5], [13.5, 2], [17.95, 1], [23.1, 1.5]];
+  const PAUSAS_TOP3 = [[8.2, 1], [14.2, 1], [20.5, 1.5], [29, 1.5]];
+  const PAUSAS_RAIOX = [[5.6, 1], [7.5, 1], [11.4, 1.5], [13.6, 1.5], [16.8, 1], [21.5, 1.5], [23.4, 0.5], [28.5, 1.5]];
+  const PAUSAS_SHOWNOTA = [[8.3, 1.5], [14.3, 1.5], [17.5, 1], [23, 1], [28.5, 1]];
+  /** Relogio real em batidas, para o que e "vivo" (brilhos, fundo) seguir mexendo durante as pausas. */
+  let VIVO = 0;
   /** Familia dos numeros grandes (preco, desconto, podio): "Numeros" quando a fonte pincelada vem, senao Mono. */
   let NUM = "Mono";
   /** "chapado" (cor solida, padrao) ou "figurinha" (miolo branco, contorno e sombra). */
@@ -255,7 +277,7 @@
 
   // ---------- cena ----------
   function criarCena(d, rec) {
-    const { uDe, segDe } = relogioDe(TRECHOS_ACHADO);
+    const { uDe, segDe, respiro } = relogioDe(PAUSAS_ACHADO);
     const R = d.roteiro;
     const img = rec.img;
     const temDe = Boolean(R.precoAntigo);
@@ -333,7 +355,9 @@
       const lado = i % 2 === 0 ? -1 : 1;
       return { x: W / 2 + lado * (430 + r() * 80), y: 420 + r() * 1100, tam: 14 + r() * 14, fase: r() * TAU, vel: 0.25 + r() * 0.35 };
     });
-    function brilhosNoAr(ctx, u, cor) {
+    function brilhosNoAr(ctx, _u, cor) {
+      // relogio real: os brilhos seguem flutuando durante as pausas
+      const u = VIVO;
       for (const b of ar) {
         const y = b.y + Math.sin(u * b.vel + b.fase) * 26 - u * 3;
         const pisca = 0.75 + 0.25 * Math.sin(u * Math.PI + b.fase);
@@ -351,7 +375,7 @@
         ctx.drawImage(vinheta, 0, 0);
       }
       const passo = 54;
-      const off = (u * 7) % passo;
+      const off = (VIVO * 7) % passo;
       ctx.strokeStyle = azul ? "rgba(255,255,255,0.09)" : C.grade;
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -417,7 +441,11 @@
     }
 
     function cardProduto(ctx, r, u, esc = 1, rot = 0, kBrilho = -1, kRevela = 1) {
-      em(ctx, r.x + r.w / 2, r.y + r.h / 2, esc, esc, rot, 1, () => {
+      // o card flutua de leve no relogio real: a cena assentada continua viva
+      const fase = (r.x + r.y) * 0.01;
+      const boia = 7 * Math.sin(VIVO * Math.PI * 0.5 + fase);
+      const giro = 0.01 * Math.sin(VIVO * Math.PI * 0.33 + fase);
+      em(ctx, r.x + r.w / 2, r.y + r.h / 2 + boia, esc, esc, rot + giro, 1, () => {
         const x = -r.w / 2;
         const y = -r.h / 2;
         caixa(ctx, x, y, r.w, r.h, 34, kRevela >= 1 ? C.branco : C.amarelo, 14, 6);
@@ -473,7 +501,7 @@
 
     function pilulaDesconto(ctx, cx, cy, sx, sy, rot, kBrilho = -1) {
       if (!R.pct) return;
-      em(ctx, cx, cy, sx, sy, rot, 1, () => {
+      em(ctx, cx, cy + 5 * Math.sin(VIVO * Math.PI * 0.5 + 1.3), sx, sy, rot + 0.035 * Math.sin(VIVO * Math.PI * 0.4), 1, () => {
         fonte(ctx, 800, 100, NUM);
         const txt = `-${R.pct}%`;
         const w = ctx.measureText(txt).width + 80;
@@ -632,7 +660,7 @@
       // raios saindo do numero (a "explosao" do quadro 0), girando devagar
       ctx.save();
       ctx.translate(W / 2, yNum);
-      ctx.rotate(uu * 0.06);
+      ctx.rotate((parado ? 0 : VIVO) * 0.06);
       const nRaios = 18;
       for (let i = 0; i < nRaios; i++) {
         const a0 = (i / nRaios) * TAU;
@@ -1081,7 +1109,8 @@
       brilhosNoAr(ctx, u, C.amarelo);
       marca(ctx, true);
       const kM = mola(u, 18.6, MOLA.pulo);
-      const pulo = u > 19.8 ? -Math.abs(Math.sin((u - 19.8) * Math.PI)) * 16 : 0;
+      // o mascote segue pulando no relogio real (tambem na pausa da chamada)
+      const pulo = u > 19.8 ? -Math.abs(Math.sin((VIVO - segDe(19.8) / BEAT) * Math.PI)) * 16 : 0;
       const amasso = 0.1 * balanco(u - 19.15, 2, 4);
       // sombra no chao: o mascote pisa em algum lugar
       if (kM > 0.05) {
@@ -1110,7 +1139,7 @@
       const kMarca = E.outExpo(prog(u, 19.8, 20.4));
       linhaMascara(ctx, R.cta.destaque, W / 2, 1264, 98, 800, "Display", C.tinta, mola(u, 19.7, MOLA.rapida), { marcaTexto: C.amarelo, kMarca });
       const k3 = mola(u, 20.3, MOLA.pulo);
-      const flutua = u > 20.9 ? Math.sin((u - 20.9) * Math.PI) * 7 : 0;
+      const flutua = u > 20.9 ? Math.sin((VIVO - segDe(20.9) / BEAT) * Math.PI) * 7 : 0;
       const apBio = apertoEm(u, 21.6);
       em(ctx, W / 2, 1408 + flutua + (1 - k3) * 40 + 7 * apBio, k3, k3, 0, 1, () => {
         fonte(ctx, 800, 54, "Mono");
@@ -1248,6 +1277,7 @@
     return {
       // inicio de cada cena, em segundos: a narracao fala cada frase no comeco da sua cena
       marcas: { gancho: 0, preco: segDe(3.44), chamada: segDe(18.45) },
+      respiro,
       desenhar,
       amostras,
       kit: { fundo, marca, linhaMascara, cardProduto, pilulaDesconto, pilulaLoja, blocoPreco, sticker, brilhosNoAr, toque, apertoEm, abertura },
@@ -1257,7 +1287,7 @@
   // ---------- modelo "top 3 do dia" (16s, 32 batidas) ----------
   // 0-2s podio com "?" | 2-5s 3o lugar | 5-8s 2o | 8-12s 1o (drop) | 12-16s resumo salvavel | volta ao podio
   function criarCenaTop3(d, rec) {
-    const { uDe, segDe } = relogioDe(TRECHOS_TOP3);
+    const { uDe, segDe, respiro } = relogioDe(PAUSAS_TOP3);
     const R = d.roteiro;
     const img = rec.img;
     const itens = R.itens;
@@ -1583,7 +1613,7 @@
       }
       ctx.restore();
     }
-    return { desenhar, amostras, marcas: { gancho: 0, terceiro: segDe(4), segundo: segDe(10), primeiro: segDe(16), resumo: segDe(24) } };
+    return { desenhar, amostras, respiro, marcas: { gancho: 0, terceiro: segDe(4), segundo: segDe(10), primeiro: segDe(16), resumo: segDe(24) } };
   }
 
 
@@ -1592,7 +1622,7 @@
   // 2-12s  3 pecas, uma por vez: papel da peca, card, preco, e o total sobe a cada uma
   // 12-16s resumo: as 3 pecas, o total grande, link e "salva"
   function criarCenaSetup(d, rec) {
-    const { uDe, segDe } = relogioDe(TRECHOS_TOP3);
+    const { uDe, segDe, respiro } = relogioDe(PAUSAS_TOP3);
     const R = d.roteiro;
     const img = rec.img;
     const itens = R.itens;
@@ -1852,7 +1882,7 @@
       }
       ctx.restore();
     }
-    return { desenhar, amostras, marcas: { gancho: 0, peca1: segDe(4), peca2: segDe(10), peca3: segDe(16), resumo: segDe(24) } };
+    return { desenhar, amostras, respiro, marcas: { gancho: 0, peca1: segDe(4), peca2: segDe(10), peca3: segDe(16), resumo: segDe(24) } };
   }
 
   // ---------- modelo "raio-x do preco" (16s, 32 batidas): o loop da dopamina ----------
@@ -1916,7 +1946,7 @@
     function fundoEscuro(ctx, u) {
       ctx.drawImage(escuro, 0, 0);
       const passo = 60;
-      const off = (u * 9) % passo;
+      const off = (VIVO * 9) % passo;
       ctx.strokeStyle = "rgba(94,234,212,0.06)";
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -2398,34 +2428,7 @@
       etiqueta(ctx, u, 26.4, 30, R.cta.envio, 1440, { claro: true, destaque: R.variante === "caroubarato" ? "chute" : "raio-x", tam: 40 });
     }
 
-    // ritmo por trecho: gancho rapido, o meio (raio-x, prova, virada) bem mais lento para ler as etiquetas,
-    // veredito e chamada no meio-termo. [batida inicial, quanto mais lento]
-    const TRECHOS = [
-      [0, 1],
-      [4, 2.2],
-      [18, 1.25],
-    ];
-    const segDe = (u) => {
-      let s = 0;
-      for (let i = 0; i < TRECHOS.length; i++) {
-        const [a, f] = TRECHOS[i];
-        const b = i + 1 < TRECHOS.length ? TRECHOS[i + 1][0] : Infinity;
-        if (u <= a) break;
-        s += (Math.min(u, b) - a) * BEAT * f;
-      }
-      return s;
-    };
-    const uDe = (t) => {
-      let s = 0;
-      for (let i = 0; i < TRECHOS.length; i++) {
-        const [a, f] = TRECHOS[i];
-        const b = i + 1 < TRECHOS.length ? TRECHOS[i + 1][0] : Infinity;
-        const dur = (b - a) * BEAT * f;
-        if (t <= s + dur) return a + (t - s) / (BEAT * f);
-        s += dur;
-      }
-      return 0;
-    };
+    const { uDe, segDe, respiro } = relogioDe(PAUSAS_RAIOX);
     function amostras(t) {
       const u = uDe(t);
       const rapido = [
@@ -2532,7 +2535,7 @@
       }
       ctx.restore();
     }
-    return { desenhar, amostras, marcas: { gancho: 0, scan: segDe(4), prova: segDe(8.3), veredito: segDe(18.3), chamada: segDe(24.2) } };
+    return { desenhar, amostras, respiro, marcas: { gancho: 0, scan: segDe(4), prova: segDe(8.3), veredito: segDe(18.3), chamada: segDe(24.2) } };
   }
 
   // ---------- modelo "show da nota" (~21s): game show das notas do dois pila ----------
@@ -2558,33 +2561,7 @@
       { i: 2, u0: 4, u1: 10 },
       { i: 1, u0: 10, u1: 16 },
     ];
-    const TRECHOS = [
-      [0, 1],
-      [4, 1.6],
-      [18, 1.3],
-      [24, 1.25],
-    ];
-    const segDe = (u) => {
-      let s = 0;
-      for (let i = 0; i < TRECHOS.length; i++) {
-        const [a, f] = TRECHOS[i];
-        const b = i + 1 < TRECHOS.length ? TRECHOS[i + 1][0] : Infinity;
-        if (u <= a) break;
-        s += (Math.min(u, b) - a) * BEAT * f;
-      }
-      return s;
-    };
-    const uDe = (t) => {
-      let s = 0;
-      for (let i = 0; i < TRECHOS.length; i++) {
-        const [a, f] = TRECHOS[i];
-        const b = i + 1 < TRECHOS.length ? TRECHOS[i + 1][0] : Infinity;
-        const dur = (b - a) * BEAT * f;
-        if (t <= s + dur) return a + (t - s) / (BEAT * f);
-        s += dur;
-      }
-      return 0;
-    };
+    const { uDe, segDe, respiro } = relogioDe(PAUSAS_SHOWNOTA);
     const TOTAL = Math.round(segDe(30));
 
     const palco = new OffscreenCanvas(W, H);
@@ -2612,7 +2589,7 @@
       // canhoes de luz balancando, convergindo no alvo
       for (let k = 0; k < 2; k++) {
         const ox = k === 0 ? 120 : W - 120;
-        const balanco = 0.08 * Math.sin(u * Math.PI * 0.5 + k * 2);
+        const balanco = 0.08 * Math.sin(VIVO * Math.PI * 0.5 + k * 2);
         const ang = Math.atan2(1300, alvoX - ox) + balanco;
         ctx.save();
         ctx.translate(ox, -40);
@@ -3000,7 +2977,7 @@
       }
       ctx.restore();
     }
-    return { desenhar, amostras, marcas: { gancho: 0, terceiro: segDe(4), segundo: segDe(10), suspense: segDe(16), vencedor: segDe(18), chamada: segDe(24) } };
+    return { desenhar, amostras, respiro, marcas: { gancho: 0, terceiro: segDe(4), segundo: segDe(10), suspense: segDe(16), vencedor: segDe(18), chamada: segDe(24) } };
   }
 
   // ---------- codificacao ----------
@@ -3154,15 +3131,28 @@
     };
 
     // desfoque de movimento por acumulacao de sub-quadros onde ha pressa
+    // a cena desenhada com o relogio real (VIVO) e a camera respirando nas pausas
+    const desenharEm = (c, t) => {
+      VIVO = t / BEAT;
+      const r = cena.respiro ? cena.respiro(t) : 0;
+      c.save();
+      // camera viva o tempo todo (flutua devagar, nunca abaixo de 1x para nao mostrar borda) + respiro nas pausas
+      const z = 1.012 + 0.01 * Math.sin((TAU * t) / 7) + 0.022 * r;
+      c.translate(W / 2 + 6 * Math.sin((TAU * t) / 9), H * 0.46 + 5 * Math.sin((TAU * t) / 11));
+      c.scale(z, z);
+      c.translate(-W / 2, -H * 0.46);
+      cena.desenhar(c, t);
+      c.restore();
+    };
     const quadro = (f) => {
       const tr = f / FPS;
       const t0 = Math.min(tr, d.roteiro.segundos - 1 / FPS);
       const n = cena.amostras(t0);
       if (n <= 1) {
-        cena.desenhar(ctx, t0);
+        desenharEm(ctx, t0);
       } else {
         for (let k = 0; k < n; k++) {
-          cena.desenhar(bctx, t0 + (k / n) * (0.5 / FPS));
+          desenharEm(bctx, t0 + (k / n) * (0.5 / FPS));
           ctx.globalAlpha = 1 / (k + 1);
           ctx.drawImage(buf, 0, 0);
         }

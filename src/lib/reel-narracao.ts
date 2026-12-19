@@ -18,6 +18,7 @@ import { localizarNavegador } from "./navegador-local";
 import type { AudioAac } from "./mp4-simples";
 import { serieDoReel } from "./reel-serie";
 import type { Abertura, RoteiroRaioX, RoteiroReel, RoteiroSetup, RoteiroShowNota, RoteiroTop3 } from "./reel-roteiro";
+import { PAUSAS_ACHADO, PAUSAS_TOP3, segundosAte } from "./reel-roteiro";
 
 type Roteiro = RoteiroReel | RoteiroTop3 | RoteiroRaioX | RoteiroShowNota | RoteiroSetup;
 
@@ -349,9 +350,10 @@ export function escolherTexto(r: Roteiro, marcas?: Record<string, number>, durac
 /** Marcas iguais as do motor, so para testes e para quando o video nao informar (nao deve acontecer). */
 export function marcasPadrao(r: Roteiro): Record<string, number> {
   const modelo = "modelo" in r ? r.modelo : "adivinha";
-  if (modelo === "top3") return { gancho: 0, terceiro: 2, segundo: 6.2, primeiro: 10.4, resumo: 16 };
-  if (modelo === "setup") return { gancho: 0, peca1: 2, peca2: 6.2, peca3: 10.4, resumo: 16 };
-  if (modelo === "adivinha") return { gancho: 0, preco: 1.72, chamada: 15.229 };
+  const t = (u: number, p: Array<[number, number]>) => Number(segundosAte(u, p).toFixed(3));
+  if (modelo === "top3") return { gancho: 0, terceiro: t(4, PAUSAS_TOP3), segundo: t(10, PAUSAS_TOP3), primeiro: t(16, PAUSAS_TOP3), resumo: t(24, PAUSAS_TOP3) };
+  if (modelo === "setup") return { gancho: 0, peca1: t(4, PAUSAS_TOP3), peca2: t(10, PAUSAS_TOP3), peca3: t(16, PAUSAS_TOP3), resumo: t(24, PAUSAS_TOP3) };
+  if (modelo === "adivinha") return { gancho: 0, preco: t(3.44, PAUSAS_ACHADO), chamada: t(18.45, PAUSAS_ACHADO) };
   return {}; // raio-x e show da nota tem tempo variavel: so o motor sabe as marcas
 
 }

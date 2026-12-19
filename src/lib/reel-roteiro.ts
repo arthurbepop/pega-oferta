@@ -74,23 +74,29 @@ export interface RoteiroReel {
   abertura: Abertura;
 }
 
-/** Mesmos trechos de velocidade do motor (assets/reel/motor.js): [batida, quanto mais lento]. */
+/**
+ * Mesmas pausas do motor (assets/reel/motor.js) e da trilha (scripts/trilha-reels.py): a animacao corre na
+ * velocidade real e para nos pontos assentados. [batida, segundos parados].
+ */
 const BATIDA = 0.5;
-const TRECHOS_ACHADO: Array<[number, number]> = [[0, 1], [3.44, 1.8], [18.45, 1.4]];
-const TRECHOS_TOP3: Array<[number, number]> = [[0, 1], [4, 1.4], [24, 1.25]];
-function segundosAte(u: number, trechos: Array<[number, number]>): number {
+export const PAUSAS_ACHADO: Array<[number, number]> = [[3.4, 1], [6.6, 1.5], [13.5, 2], [17.95, 1], [23.1, 1.5]];
+export const PAUSAS_TOP3: Array<[number, number]> = [[8.2, 1], [14.2, 1], [20.5, 1.5], [29, 1.5]];
+export const PAUSAS_RAIOX: Array<[number, number]> = [[5.6, 1], [7.5, 1], [11.4, 1.5], [13.6, 1.5], [16.8, 1], [21.5, 1.5], [23.4, 0.5], [28.5, 1.5]];
+export const PAUSAS_SHOWNOTA: Array<[number, number]> = [[8.3, 1.5], [14.3, 1.5], [17.5, 1], [23, 1], [28.5, 1]];
+/** Segundo do video em que a batida u acontece (igual ao segDe do motor). */
+export function segundosAte(u: number, pausas: Array<[number, number]>): number {
   let s = 0;
-  for (let i = 0; i < trechos.length; i++) {
-    const [a, f] = trechos[i];
-    const b = i + 1 < trechos.length ? trechos[i + 1][0] : Infinity;
-    if (u <= a) break;
-    s += (Math.min(u, b) - a) * BATIDA * f;
+  let uAnt = 0;
+  for (const [b, p] of pausas) {
+    if (u <= b) return s + (u - uAnt) * BATIDA;
+    s += (b - uAnt) * BATIDA + p;
+    uAnt = b;
   }
-  return s;
+  return s + (u - uAnt) * BATIDA;
 }
 
-/** Achado: 24 batidas, com o meio mais lento para ler e para a narracao (~19s). */
-export const SEGUNDOS = Number(segundosAte(24, TRECHOS_ACHADO).toFixed(3));
+/** Achado: 24 batidas na velocidade real + pausas para ler e para a narracao (~19s). */
+export const SEGUNDOS = Number(segundosAte(24, PAUSAS_ACHADO).toFixed(3));
 export const BPM = 120;
 
 const LOJAS: Record<string, string> = {
@@ -209,7 +215,7 @@ export function montarRoteiro(o: OfertaRoteiro, semente: number): RoteiroReel {
       ? { tipo: "cupom", codigo: cupom, selo: "cupom" }
       : { tipo: "urgencia", linha: urgencias[Math.abs(semente) % urgencias.length], selo: Math.abs(semente) % 2 ? "corre" : "piscou-subiu" },
     cta: { linha1: "o link tá no", destaque: "grupo do whats", pilula: "tá na bio", envio: "manda pra quem vive caçando desconto" },
-    capaMs: Math.round(segundosAte(13.8, TRECHOS_ACHADO) * 1000),
+    capaMs: Math.round(segundosAte(13.8, PAUSAS_ACHADO) * 1000),
     abertura: aberturaAchado(pct, Boolean(cupom), o.preco),
   };
 }
@@ -251,8 +257,8 @@ export function aberturaTop3(itens: ItemTop3[]): Abertura {
   return { topo: "só 3 passaram hoje", numero: "3", base: "qual é o melhor?", fala: ["[curious] só três achados passaram hoje. qual é o melhor?", "[curious] qual é o melhor?"], valor: { tipo: "misterio", n: 0 } };
 }
 
-/** Top 3 e setup: 32 batidas, com os lugares/pecas mais lentos (~21s). */
-export const SEGUNDOS_TOP3 = Number(segundosAte(32, TRECHOS_TOP3).toFixed(3));
+/** Top 3 e setup: 32 batidas na velocidade real + pausas em cada lugar/peca (~21s). */
+export const SEGUNDOS_TOP3 = Number(segundosAte(32, PAUSAS_TOP3).toFixed(3));
 
 /** As 3 ofertas ja vem ordenadas pela nota (1o lugar primeiro). */
 export function montarRoteiroTop3(ofertas: OfertaRoteiro[]): RoteiroTop3 {
@@ -271,7 +277,7 @@ export function montarRoteiroTop3(ofertas: OfertaRoteiro[]): RoteiroTop3 {
     itens,
     abertura: aberturaTop3(itens),
     // capa: o resumo com os 3 produtos e precos (salvavel)
-    capaMs: Math.round(segundosAte(27.2, TRECHOS_TOP3) * 1000),
+    capaMs: Math.round(segundosAte(27.2, PAUSAS_TOP3) * 1000),
   };
 }
 
@@ -314,7 +320,7 @@ export interface RoteiroRaioX {
   abertura: Abertura;
 }
 
-export const SEGUNDOS_RAIOX = 24.9;
+export const SEGUNDOS_RAIOX = Number(segundosAte(30, PAUSAS_RAIOX).toFixed(3));
 
 /** Raio-x: o desconto que a loja anuncia vira a pergunta; caro ou barato abre com o preco e a foto. */
 export function aberturaRaioX(preco: number, pctLoja: number, inflado: boolean, chute: boolean): Abertura {
@@ -379,7 +385,7 @@ export function montarRoteiroRaioX(o: OfertaRoteiro, p: ProvaRaioX, variante?: "
     leituras: p.leituras,
     cta: { linha1: "o link tá no", destaque: "grupo do whats", envio: chute ? "segue que amanhã tem outro chute" : "segue que amanhã tem mais raio-x" },
     // capa: o veredito (carimbo + preco), no centro seguro
-    capaMs: 19_300,
+    capaMs: Math.round(segundosAte(21.05, PAUSAS_RAIOX) * 1000),
     abertura: aberturaRaioX(o.preco, descontoReal(o), p.inflado, chute),
   };
 }
@@ -421,7 +427,7 @@ export function aberturaShowNota(nota: number): Abertura {
   };
 }
 
-export const SEGUNDOS_SHOWNOTA = 20.9;
+export const SEGUNDOS_SHOWNOTA = Number(segundosAte(30, PAUSAS_SHOWNOTA).toFixed(3));
 
 /** Nome curto das partes da nota para a tela (as do sistema sao longas). */
 export function nomeDaParte(nome: string): string {
@@ -457,7 +463,7 @@ export function montarRoteiroShowNota(ofertas: Array<OfertaRoteiro & { nota: num
     })),
     cta: { linha1: "o link tá no", destaque: "grupo do whats", envio: "segue que amanhã tem mais show" },
     // capa: a campea revelada com a nota cheia e a medalha
-    capaMs: 15_600,
+    capaMs: Math.round(segundosAte(21.7, PAUSAS_SHOWNOTA) * 1000),
     abertura: aberturaShowNota(Math.max(0, Math.min(100, Math.round(tres[0].nota)))),
   };
 }
@@ -522,7 +528,7 @@ export function montarRoteiroSetup(ofertas: Array<OfertaRoteiro & { papel: strin
     itens,
     total: Math.round(itens.reduce((t, it) => t + it.preco, 0) * 100) / 100,
     // capa: o resumo com as 3 pecas e o total
-    capaMs: Math.round(segundosAte(27.2, TRECHOS_TOP3) * 1000),
+    capaMs: Math.round(segundosAte(27.2, PAUSAS_TOP3) * 1000),
     abertura: ABERTURA_SETUP,
   };
 }

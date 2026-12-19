@@ -63,7 +63,7 @@ test("roteiro: gancho verdadeiro, selo pelo desconto, prova com cupom ou urgenci
   assert.equal(r.prova.tipo, "urgencia");
   assert.ok(r.titulo.length <= 60 && r.titulo === r.titulo.toLowerCase());
   assert.ok(r.capaMs > 10_000 && r.capaMs < 12_000, "capa depois do preco bater (~11s, video de ~19s)");
-  // trilha esticada para ~19s (scripts/esticar-trilhas.py): nao fecha mais em compasso inteiro
+  // ~19s: animacao na velocidade real + pausas (scripts/trilha-reels.py monta a trilha nessa duracao)
   assert.ok(r.segundos > 18 && r.segundos < 20);
   for (let i = 0; i < 6; i++) for (const t of montarRoteiro(base, i).gancho) assert.doesNotMatch(t, /—/);
   assert.equal(montarRoteiro({ ...base, preco: 300, preco_antigo: 700 }, 0).seloGancho, "achadao");
