@@ -22,6 +22,7 @@ import { getDbGrupos } from "./grupos";
 import { gerarArteCorre } from "./arte-corre";
 import { enviarFotoPrivada, enviarTextoPrivado } from "./operacao-respostas";
 import { relogioNoFuso } from "./fuso";
+import { gerandoAmostrasReels } from "./reel-trava";
 import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
@@ -603,11 +604,14 @@ export async function tickPostsEspeciais(): Promise<string[]> {
       }
     }
     // Amostra do Reels (uma vez por versao, sem postar): confere no PC que o video e o som saem
-    if (cfg.reels_ligado && cfg.reels_amostra !== VERSAO_AMOSTRA_REEL) {
+    // amostras narradas rodando (botao do painel): os Reels esperam o proximo minuto, dentro da janela do horario
+    const reelsLivres = !gerandoAmostrasReels();
+    if (!reelsLivres && cfg.reels_ligado) notas.push("reels: esperando as amostras narradas terminarem");
+    if (reelsLivres && cfg.reels_ligado && cfg.reels_amostra !== VERSAO_AMOSTRA_REEL) {
       notas.push(`reels amostra: ${await gerarAmostraReel()}`);
     }
     // Reels do dia no Instagram e no TikTok, 1 vez por dia (o mesmo modelo e as mesmas ofertas nas duas redes)
-    if (cfg.reels_ligado) {
+    if (reelsLivres && cfg.reels_ligado) {
       const desde = minuto - minutoDe(cfg.reels_hora);
       if (desde >= 0 && desde <= TOLERANCIA_MIN) {
         const { diaDoAno, semana } = agoraNoFuso();
@@ -672,7 +676,7 @@ export async function tickPostsEspeciais(): Promise<string[]> {
     }
     // Fork (15/12/2026): videos extras so no TikTok, cada horario com um modelo diferente do dia
     // (12h: bomba/raio-x, 18h: top 3 ou show da nota; sem oferta para isso, cai no adivinha)
-    if (cfg.reels_ligado && cfg.tiktok_canal) {
+    if (reelsLivres && cfg.reels_ligado && cfg.tiktok_canal) {
       const extras = cfg.tiktok_extras || [];
       for (let i = 0; i < extras.length; i++) {
         const hora = extras[i];

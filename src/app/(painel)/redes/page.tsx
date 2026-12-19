@@ -9,6 +9,7 @@ import { AbaArte } from "@/components/redes/aba-arte";
 import { AbaTextos } from "@/components/redes/aba-textos";
 import { AbaPosts } from "@/components/redes/aba-posts";
 import { AbaContas, FormChave } from "@/components/redes/aba-contas";
+import { AmostrasReels } from "@/components/redes/amostras-reels";
 
 type Aba = "canais" | "arte" | "textos" | "posts" | "contas";
 const ABAS: Aba[] = ["canais", "arte", "textos", "posts", "contas"];
@@ -321,7 +322,12 @@ export default function OutrasRedesPage() {
           />
         )}
         {aba === "textos" && <AbaTextos estado={estado} />}
-        {aba === "posts" && <AbaPosts estado={estado} recarregar={versaoPosts} />}
+        {aba === "posts" && (
+          <div className="space-y-6">
+            <AmostrasReels />
+            <AbaPosts estado={estado} recarregar={versaoPosts} />
+          </div>
+        )}
         {aba === "contas" && <AbaContas estado={estado} acao={acao} ocupado={ocupado} />}
       </div>
     </div>
