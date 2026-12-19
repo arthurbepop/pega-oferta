@@ -13,6 +13,8 @@ import { lerConfigPostsEspeciais, ofertasDoDiaParaReel, pecasDoSetupParaReel } f
 import { ofertaParaRaioX } from "./raiox";
 import { relogioNoFuso } from "./fuso";
 import { marcarAmostrasRodando } from "./reel-trava";
+import { clipeDoModelo } from "./clipes-antecipacao";
+import type { ClipeAntecipacao } from "./reel-video";
 
 export const MODELOS_AMOSTRA: ModeloReel[] = ["adivinha", "top3", "setup", "raiox", "caroubarato", "shownota"];
 
@@ -28,12 +30,18 @@ export interface ItemAmostra {
   bytes?: number;
   critica?: string;
   titulo?: string;
+  /** So nas previas com antecipacao: o clipe real usado, de onde veio e a licenca. */
+  clipe?: { desfecho: string; pagina: string; autor: string; base: string; licenca: string };
+  /** Por que a previa saiu sem o clipe (sem chave, download falhou). */
+  semClipe?: string;
 }
 
 export interface EstadoAmostras {
   rodando: boolean;
   modelo_atual?: ModeloReel;
   pasta?: string;
+  /** true quando a rodada abre cada video com o clipe real de antecipacao. */
+  antecipacao?: boolean;
   inicio?: string;
   fim?: string;
   itens: ItemAmostra[];
@@ -76,14 +84,19 @@ function nomeDaPasta(): string {
   return `${r.dia}_${String(r.h).padStart(2, "0")}h${String(r.m).padStart(2, "0")}`;
 }
 
-/** Comeca a rodada em segundo plano; devolve false se ja tem uma rodando. */
-export function iniciarAmostrasReels(): boolean {
+/**
+ * Comeca a rodada em segundo plano; devolve false se ja tem uma rodando. Com antecipacao, cada video
+ * abre com o clipe real (Pexels/Pixabay) e corta pro dois pila antes do desfecho. So nas amostras:
+ * o agendador nao passa clipe nenhum.
+ */
+export function iniciarAmostrasReels(opcoes: { antecipacao?: boolean } = {}): boolean {
   if (ESTADO.rodando) return false;
-  const pasta = nomeDaPasta();
+  const antecipacao = Boolean(opcoes.antecipacao);
+  const pasta = nomeDaPasta() + (antecipacao ? "-antecipacao" : "");
   // o agendador espera as amostras terminarem antes de gerar um Reels (o selo da serie e global)
   marcarAmostrasRodando(true);
-  Object.assign(ESTADO, { rodando: true, modelo_atual: undefined, pasta, inicio: new Date().toISOString(), fim: undefined, itens: [] });
-  void rodar(pasta).finally(() => {
+  Object.assign(ESTADO, { rodando: true, modelo_atual: undefined, pasta, antecipacao, inicio: new Date().toISOString(), fim: undefined, itens: [] });
+  void rodar(pasta, antecipacao).finally(() => {
     marcarAmostrasRodando(false);
     ESTADO.rodando = false;
     ESTADO.modelo_atual = undefined;
@@ -103,7 +116,7 @@ function gravarResumo(pasta: string): void {
   }
 }
 
-async function rodar(pasta: string): Promise<void> {
+async function rodar(pasta: string, antecipacao: boolean): Promise<void> {
   const dir = path.join(pastaAmostras(), pasta);
   fs.mkdirSync(dir, { recursive: true });
   // as ofertas de hoje, sem descontar as que ja foram ao ar (amostra nao gasta oferta)
@@ -113,14 +126,19 @@ async function rodar(pasta: string): Promise<void> {
   const series = lerConfigPostsEspeciais().reels_series || {};
   const semente = relogioNoFuso().diaDoAno;
 
-  const gerar: Record<ModeloReel, () => { titulo: string; video: () => Promise<VideoReel> } | string> = {
-    adivinha: () => (ofertas[0] ? { titulo: ofertas[0].titulo, video: () => gerarReel(ofertas[0], semente) } : "nenhuma oferta com foto hoje"),
-    top3: () => (ofertas.length >= 3 ? { titulo: ofertas[0].titulo, video: () => gerarReelTop3(ofertas) } : "menos de 3 ofertas hoje"),
-    setup: () => (setup ? { titulo: setup[0].titulo, video: () => gerarReelSetup(setup) } : "sem 3 peças de setup hoje"),
-    raiox: () => (raiox ? { titulo: raiox.oferta.titulo, video: () => gerarReelRaioX(raiox.oferta, raiox.prova) } : "nenhuma oferta com histórico para o raio-x hoje"),
+  type Gerador = (clipe?: ClipeAntecipacao) => Promise<VideoReel>;
+  const comClipe = (clipe?: ClipeAntecipacao) => (clipe ? { clipe } : {});
+  const gerar: Record<ModeloReel, () => { titulo: string; video: Gerador } | string> = {
+    adivinha: () => (ofertas[0] ? { titulo: ofertas[0].titulo, video: (c) => gerarReel(ofertas[0], semente, comClipe(c)) } : "nenhuma oferta com foto hoje"),
+    top3: () => (ofertas.length >= 3 ? { titulo: ofertas[0].titulo, video: (c) => gerarReelTop3(ofertas, comClipe(c)) } : "menos de 3 ofertas hoje"),
+    setup: () => (setup ? { titulo: setup[0].titulo, video: (c) => gerarReelSetup(setup, comClipe(c)) } : "sem 3 peças de setup hoje"),
+    raiox: () =>
+      raiox ? { titulo: raiox.oferta.titulo, video: (c) => gerarReelRaioX(raiox.oferta, raiox.prova, comClipe(c)) } : "nenhuma oferta com histórico para o raio-x hoje",
     caroubarato: () =>
-      raiox ? { titulo: raiox.oferta.titulo, video: () => gerarReelRaioX(raiox.oferta, raiox.prova, { variante: "caroubarato" }) } : "nenhuma oferta com histórico para o caro ou barato hoje",
-    shownota: () => (ofertas.length >= 3 ? { titulo: ofertas[0].titulo, video: () => gerarReelShowNota(ofertas) } : "menos de 3 ofertas hoje"),
+      raiox
+        ? { titulo: raiox.oferta.titulo, video: (c) => gerarReelRaioX(raiox.oferta, raiox.prova, { variante: "caroubarato", ...comClipe(c) }) }
+        : "nenhuma oferta com histórico para o caro ou barato hoje",
+    shownota: () => (ofertas.length >= 3 ? { titulo: ofertas[0].titulo, video: (c) => gerarReelShowNota(ofertas, comClipe(c)) } : "menos de 3 ofertas hoje"),
   };
 
   for (const modelo of MODELOS_AMOSTRA) {
@@ -133,8 +151,19 @@ async function rodar(pasta: string): Promise<void> {
     }
     try {
       // versao do TikTok (selo da serie e o "doispila.me" digitado no fim), como o agendador faz
+      let clipe: ClipeAntecipacao | undefined;
+      let infoClipe: ItemAmostra["clipe"];
+      let semClipe: string | undefined;
+      if (antecipacao) {
+        const c = await clipeDoModelo(modelo);
+        if ("motivo" in c) semClipe = c.motivo;
+        else {
+          clipe = c.clipe;
+          infoClipe = { desfecho: c.info.desfecho, pagina: c.info.pagina, autor: c.info.autor, base: c.info.base, licenca: c.licenca };
+        }
+      }
       definirSerieDoReel({ ...montarSerie(modelo, (series[modelo] || 0) + 1, plano.titulo), rede: "tiktok" });
-      const v = await plano.video();
+      const v = await plano.video(clipe);
       const arquivo = `${modelo}.mp4`;
       fs.writeFileSync(path.join(dir, arquivo), v.mp4);
       const c = criticarReel(v);
@@ -148,6 +177,8 @@ async function rodar(pasta: string): Promise<void> {
         bytes: v.mp4.length,
         critica: c.graves.length ? c.graves.join("; ") : "aprovado",
         titulo: plano.titulo,
+        ...(infoClipe ? { clipe: infoClipe } : {}),
+        ...(semClipe ? { semClipe } : {}),
       });
     } catch (e) {
       ESTADO.itens.push({ modelo, status: `erro: ${e instanceof Error ? e.message : String(e)}`, titulo: plano.titulo });

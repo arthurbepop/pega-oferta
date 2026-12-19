@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Clapperboard, Loader2 } from "lucide-react";
-import { botaoForte } from "./comum";
+import { Clapperboard, Film, Loader2 } from "lucide-react";
+import { botao, botaoForte } from "./comum";
 
 interface Item {
   modelo: string;
@@ -13,12 +13,16 @@ interface Item {
   segundos?: number;
   critica?: string;
   titulo?: string;
+  clipe?: { desfecho: string; pagina: string; autor: string; base: string; licenca: string };
+  semClipe?: string;
 }
 
 interface Estado {
   rodando: boolean;
   modelo_atual?: string;
   pasta?: string;
+  antecipacao?: boolean;
+  chavesQueFaltam?: string[];
   inicio?: string;
   fim?: string;
   itens: Item[];
@@ -55,9 +59,13 @@ export function AmostrasReels() {
     return () => clearInterval(t);
   }, [estado?.rodando, carregar]);
 
-  async function gerar() {
+  async function gerar(antecipacao: boolean) {
     setErro("");
-    const r = await fetch("/api/reels/amostras", { method: "POST" }).catch(() => null);
+    const r = await fetch("/api/reels/amostras", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ antecipacao }),
+    }).catch(() => null);
     if (!r) return setErro("Sem resposta do painel. Ele está rodando?");
     const d = await r.json();
     if (!r.ok) return setErro(d.erro || "Não deu certo.");
@@ -77,11 +85,27 @@ export function AmostrasReels() {
             ficam aqui e na pasta <code className="text-xs">dados/amostras-reels</code>. Cada rodada gasta caracteres da cota da ElevenLabs.
           </p>
         </div>
-        <button type="button" className={botaoForte} onClick={gerar} disabled={rodando}>
-          {rodando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Clapperboard className="h-4 w-4" />}
-          {rodando ? `Gerando ${Math.min(feitos + 1, TOTAL)} de ${TOTAL}` : "Gerar amostras narradas"}
-        </button>
+        <div className="flex flex-col gap-2">
+          <button type="button" className={botaoForte} onClick={() => gerar(false)} disabled={rodando}>
+            {rodando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Clapperboard className="h-4 w-4" />}
+            {rodando ? `Gerando ${Math.min(feitos + 1, TOTAL)} de ${TOTAL}` : "Gerar amostras narradas"}
+          </button>
+          <button type="button" className={botao} onClick={() => gerar(true)} disabled={rodando}>
+            <Film className="h-4 w-4" />
+            Prévias com antecipação
+          </button>
+        </div>
       </div>
+
+      <p className="mt-3 max-w-xl text-xs text-tinta-3">
+        As prévias com antecipação abrem com um clipe real (Pexels ou Pixabay, uso comercial liberado), cortam pro dois pila logo antes do desfecho e
+        mostram o desfecho no fim. Os clipes baixam pela API de cada banco e ficam em <code>dados/clipes</code>.
+        {estado?.chavesQueFaltam && estado.chavesQueFaltam.length > 0 && (
+          <span className="mt-1 block font-semibold text-erro">
+            Falta no .env: {estado.chavesQueFaltam.join(" e ")}. Sem a chave, a prévia sai sem o clipe daquele banco.
+          </span>
+        )}
+      </p>
 
       {erro && (
         <p role="alert" className="mt-4 rounded-[12px] bg-erro-suave px-4 py-3 text-sm font-medium text-erro">
@@ -115,6 +139,16 @@ export function AmostrasReels() {
                     </span>
                   </>
                 )}
+                {it.clipe && (
+                  <span className="block">
+                    clipe:{" "}
+                    <a className="underline" href={it.clipe.pagina} target="_blank" rel="noreferrer">
+                      {it.clipe.desfecho}
+                    </a>{" "}
+                    · {it.clipe.autor} no {it.clipe.base === "pexels" ? "Pexels" : "Pixabay"}
+                  </span>
+                )}
+                {it.semClipe && <span className="block font-semibold text-erro">sem clipe: {it.semClipe}</span>}
                 {it.titulo && <span className="block truncate text-tinta-3">{it.titulo}</span>}
               </figcaption>
             </figure>

@@ -3020,7 +3020,69 @@
     const cena = d.roteiro.modelo === "setup" ? criarCenaSetup(d, { img }) : d.roteiro.modelo === "top3" ? criarCenaTop3(d, { img }) : d.roteiro.modelo === "raiox" ? criarCenaRaioX(d, { img }) : d.roteiro.modelo === "shownota" ? criarCenaShowNota(d, { img }) : criarCena(d, { img });
     // TikTok ganha um final mais longo (o endereco parado na tela pra dar tempo de ler)
     const EXTRA = d.buscaFinal ? 2.5 : 0;
-    const total = Math.round((d.roteiro.segundos + EXTRA) * FPS);
+    // Clipe real de antecipacao (so nas previas por enquanto): abre com o clipe ate o instante antes do
+    // desfecho (INTRO), corta pro video do dois pila e mostra o desfecho no fim (OUTRO), antes de recomecar.
+    // d.clipe = { url, inicio, corte, intro, outro } em segundos do clipe.
+    const CL = d.clipe || null;
+    const INTRO_Q = CL ? Math.round(CL.intro * FPS) : 0;
+    const OUTRO_Q = CL ? Math.round(CL.outro * FPS) : 0;
+    const CENA_Q = Math.round((d.roteiro.segundos + EXTRA) * FPS);
+    const total = CENA_Q + INTRO_Q + OUTRO_Q;
+    let video = null;
+    if (CL) {
+      const blob = await (await fetch(CL.url)).blob();
+      video = document.createElement("video");
+      video.muted = true;
+      video.preload = "auto";
+      video.src = URL.createObjectURL(blob);
+      await new Promise((ok, erro) => {
+        video.onloadeddata = ok;
+        video.onerror = () => erro(new Error("o clipe não abriu no navegador"));
+        setTimeout(() => erro(new Error("o clipe demorou demais para abrir")), 30000);
+      });
+    }
+    /** Segundo do clipe que o quadro f mostra, ou null quando o quadro e do video do dois pila. */
+    const tempoDoClipe = (f) => {
+      if (!CL) return null;
+      if (f < INTRO_Q) {
+        // os 2 ultimos quadros antes do corte ficam parados no instante decisivo
+        const fc = Math.min(f, INTRO_Q - 3);
+        return CL.inicio + fc / FPS;
+      }
+      const depois = f - INTRO_Q - CENA_Q;
+      return depois >= 0 ? CL.corte + depois / FPS : null;
+    };
+    const buscarClipe = (t) =>
+      new Promise((ok) => {
+        if (Math.abs(video.currentTime - t) < 0.002) return ok();
+        let feito = false;
+        const fim = () => {
+          if (feito) return;
+          feito = true;
+          video.removeEventListener("seeked", fim);
+          ok();
+        };
+        video.addEventListener("seeked", fim);
+        video.currentTime = Math.min(t, Math.max(0, (video.duration || t) - 0.04));
+        setTimeout(fim, 4000);
+      });
+    /** Desenha o quadro atual do clipe preenchendo a tela 9:16 (corta as sobras), com um leve avanco de camera. */
+    const desenharClipe = (c, f) => {
+      const vw = video.videoWidth || W;
+      const vh = video.videoHeight || H;
+      const intro = f < INTRO_Q;
+      const k = intro ? f / Math.max(1, INTRO_Q) : (f - INTRO_Q - CENA_Q) / Math.max(1, OUTRO_Q);
+      const z = Math.max(W / vw, H / vh) * (intro ? 1 + 0.05 * k : 1.05 - 0.05 * E.outCubic(k));
+      c.fillStyle = "#000";
+      c.fillRect(0, 0, W, H);
+      c.drawImage(video, (W - vw * z) / 2, (H - vh * z) / 2, vw * z, vh * z);
+      // vinheta curta para o olho ir pro centro
+      const g = c.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.75);
+      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(1, "rgba(0,0,0,0.35)");
+      c.fillStyle = g;
+      c.fillRect(0, 0, W, H);
+    };
 
     // selo da serie ("raio-x do preço #12") no alto, so no comeco: diz o que e e puxa o proximo episodio
     const seloSerie = (c, t) => {
@@ -3144,7 +3206,12 @@
       cena.desenhar(c, t);
       c.restore();
     };
-    const quadro = (f) => {
+    const quadro = (fTotal) => {
+      if (CL && tempoDoClipe(fTotal) !== null) {
+        desenharClipe(ctx, fTotal);
+        return;
+      }
+      const f = fTotal - INTRO_Q;
       const tr = f / FPS;
       const t0 = Math.min(tr, d.roteiro.segundos - 1 / FPS);
       const n = cena.amostras(t0);
@@ -3160,11 +3227,21 @@
       }
       seloSerie(ctx, tr);
       fimBusca(ctx, tr);
+      // corte seco do clipe pro dois pila: um clarao de 3 quadros marca a virada
+      if (CL && f < 3) {
+        ctx.fillStyle = `rgba(255,255,255,${0.55 * (1 - f / 3)})`;
+        ctx.fillRect(0, 0, W, H);
+      }
+    };
+    const prepararQuadro = async (f) => {
+      const tc = tempoDoClipe(f);
+      if (tc !== null) await buscarClipe(tc);
     };
 
     if (d.soQuadros) {
       const saida = {};
       for (const f of d.soQuadros) {
+        await prepararQuadro(f);
         quadro(f);
         const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 });
         saida[f] = b64(new Uint8Array(await blob.arrayBuffer()));
@@ -3197,7 +3274,7 @@
     });
     enc.configure({ codec, width: W, height: H, bitrate: 12_000_000, framerate: FPS, latencyMode: "quality", avc: { format: "avc" } });
     // quadros medidos: o primeiro (gancho), a capa e um a cada 2s
-    const capa = Math.round(((d.roteiro.capaMs || 0) / 1000) * FPS);
+    const capa = INTRO_Q + Math.round(((d.roteiro.capaMs || 0) / 1000) * FPS);
     const medidas = [];
     const medir = (f) => {
       const im = ctx.getImageData(0, 0, W, H).data;
@@ -3214,6 +3291,7 @@
       medidas.push({ t: +(f / FPS).toFixed(2), desvio: +Math.sqrt(Math.max(0, soma2 / n - media * media)).toFixed(1) });
     };
     for (let f = 0; f < total; f++) {
+      await prepararQuadro(f);
       quadro(f);
       if (f === 0 || f === capa || f % (FPS * 2) === 0) medir(f);
       const vf = new VideoFrame(canvas, { timestamp: Math.round((f * 1e6) / FPS), duration: Math.round(1e6 / FPS) });
@@ -3226,6 +3304,6 @@
     enc.close();
     if (falha) return { erro: falha };
     for (let i = 1; i < quadros.length; i++) if (quadros[i].ts <= quadros[i - 1].ts) return { erro: "codificador gerou quadros fora de ordem" };
-    return { codec, avcC, quadros: quadros.map((q) => ({ b64: q.b64, chave: q.chave })), critica: { avisos: AVISOS, medidas }, marcas: cena.marcas || {}, duracao: total / FPS };
+    return { codec, avcC, quadros: quadros.map((q) => ({ b64: q.b64, chave: q.chave })), critica: { avisos: AVISOS, medidas }, marcas: cena.marcas || {}, duracao: CENA_Q / FPS, intro: INTRO_Q / FPS, outro: OUTRO_Q / FPS };
   };
 })();

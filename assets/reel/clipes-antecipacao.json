@@ -1,0 +1,17 @@
+{
+  "sobre": "Clipes reais do gancho de antecipacao (so nas previas por enquanto). O video abre com o clipe ate o instante antes do desfecho (corte), corta pro dois pila e mostra o desfecho no fim. Corte estimado pela pagina do clipe: conferir na previa e ajustar aqui.",
+  "intro": 1.2,
+  "outro": 1.0,
+  "modelos": {
+    "adivinha": { "id": "balao-agua-vertical", "base": "pexels", "numero": 9667863, "pagina": "https://www.pexels.com/video/a-person-popping-a-balloon-with-water-9667863/", "autor": "cottonbro studio", "corte": 3.0, "desfecho": "balão d'água estourando" },
+    "top3": { "id": "domino-mao", "base": "pexels", "numero": 9760429, "pagina": "https://www.pexels.com/video/hand-knocking-down-domino-blocks-9760429/", "autor": "Ron Lach", "corte": 2.0, "desfecho": "dominós caindo" },
+    "setup": { "id": "jenga-vertical", "base": "pexels", "numero": 9196825, "pagina": "https://www.pexels.com/video/a-person-pulling-a-jenga-piece-with-a-written-word-9196825/", "autor": "Ron Lach", "corte": 5.0, "desfecho": "a peça saindo da torre" },
+    "raiox": { "id": "pote-vidro-estilhacando", "base": "pexels", "numero": 31637076, "pagina": "https://www.pexels.com/video/high-speed-shattering-glass-jar-impact-31637076/", "autor": "Just For Music And Film", "corte": 1.5, "desfecho": "o pote estilhaçando" },
+    "caroubarato": { "id": "moeda-girando", "base": "pixabay", "numero": 12564, "pagina": "https://pixabay.com/videos/coin-spinning-wobbling-currency-12564/", "autor": "ARTXROOM", "corte": 16.0, "desfecho": "a moeda deitando" },
+    "shownota": { "id": "geiser-islandia-vertical", "base": "pexels", "numero": 31661627, "pagina": "https://www.pexels.com/video/captivating-eruption-of-icelandic-geysir-31661627/", "autor": "Edvinas Jakunskas", "corte": 2.0, "desfecho": "o jato do gêiser" }
+  },
+  "licencas": {
+    "pexels": "Licença Pexels: grátis, uso comercial liberado, crédito opcional. Não pode sugerir que uma pessoa do vídeo recomenda o produto. https://www.pexels.com/license/",
+    "pixabay": "Licença de Conteúdo Pixabay: grátis, uso comercial liberado, crédito opcional. Pessoa reconhecível pode exigir autorização. https://pixabay.com/service/license-summary/"
+  }
+}

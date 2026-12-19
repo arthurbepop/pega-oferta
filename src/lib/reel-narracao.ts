@@ -420,7 +420,9 @@ async function mixar(
   trilhaAdts: Buffer,
   falas: Array<{ mp3: Buffer; inicio: number; fim: number }>,
   duracao: number,
-  executavel?: string
+  executavel?: string,
+  /** Clipe real de antecipacao antes do video (atraso) e o desfecho dele no fim (cauda), em segundos. */
+  clipe: { atraso: number; cauda: number } = { atraso: 0, cauda: 0 }
 ): Promise<SaidaMix> {
   const navegador = await chromium.launch({ executablePath: executavel || localizarNavegador(), headless: true });
   try {
@@ -460,21 +462,23 @@ async function mixar(
         if (longas.length) return { longas, duracoes: cortes.map((c) => c.dur) };
         const taxas = agenda.map((a) => a!.taxa);
 
-        const ctx = new OfflineAudioContext(2, Math.round(d.duracao * TAXA), TAXA);
+        // com clipe: a trilha e as falas andam d.atraso pra frente; o desfecho do clipe ganha d.cauda no fim
+        const A = d.atraso;
+        const ctx = new OfflineAudioContext(2, Math.round((A + d.duracao + d.cauda) * TAXA), TAXA);
         const gM = ctx.createGain();
         gM.gain.setValueAtTime(1, 0);
         // trilha abaixa enquanto cada fala toca e volta entre elas
         d.falas.forEach((f, i) => {
-          const ini = agenda[i]!.comeca;
-          const fimReal = agenda[i]!.termina;
+          const ini = agenda[i]!.comeca + A;
+          const fimReal = agenda[i]!.termina + A;
           gM.gain.setValueAtTime(1, Math.max(0, ini - 0.2));
           gM.gain.linearRampToValueAtTime(0.28, ini + 0.05);
           gM.gain.setValueAtTime(0.28, fimReal);
-          gM.gain.linearRampToValueAtTime(1, Math.min(d.duracao, fimReal + 0.35));
+          gM.gain.linearRampToValueAtTime(1, Math.min(A + d.duracao, fimReal + 0.35));
         });
         // fecha a trilha suave no fim do video
-        gM.gain.setValueAtTime(gM.gain.value, Math.max(0, d.duracao - 0.4));
-        gM.gain.linearRampToValueAtTime(0, d.duracao);
+        gM.gain.setValueAtTime(gM.gain.value, Math.max(0, A + d.duracao - 0.4));
+        gM.gain.linearRampToValueAtTime(0, A + d.duracao);
         const sM = ctx.createBufferSource();
         sM.buffer = musica;
         sM.connect(gM);
@@ -505,14 +509,51 @@ async function mixar(
         gM.connect(limitador);
         gV.connect(limitador);
         limitador.connect(ctx.destination);
-        sM.start(0);
+        sM.start(A);
+        if (A > 0) {
+          // tensao no clipe (ruido subindo) e um impacto grave no corte pro video
+          const ruido = ctx.createBuffer(1, Math.round(A * TAXA), TAXA);
+          const r = ruido.getChannelData(0);
+          let lp = 0;
+          for (let i = 0; i < r.length; i++) {
+            const k = i / r.length;
+            lp = 0.85 * lp + 0.15 * (Math.random() * 2 - 1);
+            r[i] = lp * k * k * 0.5;
+          }
+          const sR = ctx.createBufferSource();
+          sR.buffer = ruido;
+          sR.connect(limitador);
+          sR.start(0);
+          const osc = ctx.createOscillator();
+          const gO = ctx.createGain();
+          osc.frequency.setValueAtTime(140, A);
+          osc.frequency.exponentialRampToValueAtTime(40, A + 0.35);
+          gO.gain.setValueAtTime(0.0001, A - 0.005);
+          gO.gain.exponentialRampToValueAtTime(0.9, A + 0.01);
+          gO.gain.exponentialRampToValueAtTime(0.0001, A + 0.5);
+          osc.connect(gO);
+          gO.connect(limitador);
+          osc.start(A - 0.01);
+          osc.stop(A + 0.55);
+        }
+        if (d.cauda > 0) {
+          // o desfecho entra com um estalo curto
+          const n = Math.round(0.25 * TAXA);
+          const b = ctx.createBuffer(1, n, TAXA);
+          const x = b.getChannelData(0);
+          for (let i = 0; i < n; i++) x[i] = (Math.random() * 2 - 1) * Math.exp(-i / (0.04 * TAXA)) * 0.6;
+          const sB = ctx.createBufferSource();
+          sB.buffer = b;
+          sB.connect(limitador);
+          sB.start(A + d.duracao);
+        }
         d.falas.forEach((f, i) => {
           const s = ctx.createBufferSource();
           s.buffer = vozes[i];
           s.playbackRate.value = taxas[i];
           s.connect(gV);
           // toca so o trecho falado, comecando no inicio da janela da cena e parando antes do fim dela
-          s.start(agenda[i]!.comeca, cortes[i].ini, cortes[i].dur);
+          s.start(agenda[i]!.comeca + A, cortes[i].ini, cortes[i].dur);
         });
         const mix = await ctx.startRendering();
 
@@ -561,11 +602,25 @@ async function mixar(
         falas: falas.map((f) => ({ mp3: f.mp3.toString("base64"), inicio: f.inicio, fim: f.fim })),
         duracao,
         aceleraMax: ACELERA_MAX,
+        atraso: clipe.atraso,
+        cauda: clipe.cauda,
       }
     )) as SaidaMix;
   } finally {
     await navegador.close().catch(() => {});
   }
+}
+
+/** Sem narracao, mas com clipe de antecipacao: a trilha so precisa andar pra depois do clipe (mesma mixagem, sem falas). */
+export async function trilhaComClipe(
+  trilhaAdts: Buffer,
+  duracao: number,
+  clipe: { atraso: number; cauda: number },
+  executavel?: string
+): Promise<AudioAac | null> {
+  const m = await mixar(trilhaAdts, [], duracao, executavel, clipe);
+  if (m.erro || !m.quadros?.length || !m.asc) return null;
+  return { asc: Buffer.from(m.asc, "base64"), quadros: m.quadros.map((q) => Buffer.from(q, "base64")), taxa: m.taxa || 48000, canais: m.canais || 2 };
 }
 
 function registrarVoz(linha: Record<string, unknown>): void {
@@ -584,7 +639,7 @@ function registrarVoz(linha: Record<string, unknown>): void {
 export async function trilhaNarrada(
   r: Roteiro,
   trilhaAdts: Buffer,
-  opcoes: { executavel?: string; voz?: NomeVoz; marcas?: Record<string, number>; duracao?: number } = {}
+  opcoes: { executavel?: string; voz?: NomeVoz; marcas?: Record<string, number>; duracao?: number; clipe?: { atraso: number; cauda: number } } = {}
 ): Promise<{ audio: AudioAac | null; voz?: NomeVoz; texto?: string; motivo?: string }> {
   if (process.env.ELEVENLABS_DESLIGADO === "1") return { audio: null, motivo: "narração desligada" };
   if (!(process.env.ELEVENLABS_API_KEY || "").trim()) return { audio: null, motivo: "sem chave da ElevenLabs" };
@@ -597,7 +652,7 @@ export async function trilhaNarrada(
     let plano = planejarFalas(r, opcoes.marcas, opcoes.duracao, rede);
     for (let rodada = 0; rodada < 8 && plano.length; rodada++) {
       const mp3s = await Promise.all(plano.map((p) => falar(p.texto, voz, VELOCIDADE_VOZ)));
-      const m = await mixar(trilhaAdts, plano.map((p, i) => ({ mp3: mp3s[i], inicio: p.inicio, fim: p.fim })), opcoes.duracao, opcoes.executavel);
+      const m = await mixar(trilhaAdts, plano.map((p, i) => ({ mp3: mp3s[i], inicio: p.inicio, fim: p.fim })), opcoes.duracao, opcoes.executavel, opcoes.clipe);
       if (m.longas?.length) {
         // a voz real saiu mais longa que a estimativa: essas falas vao para a versao mais curta, ou saem
         const i = m.longas[0];

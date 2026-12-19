@@ -11,7 +11,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { chromium } from "playwright-core";
 import { localizarNavegador } from "./navegador-local";
-import { trilhaNarrada } from "./reel-narracao";
+import { trilhaComClipe, trilhaNarrada } from "./reel-narracao";
 import { montarMp4, type AudioAac, type QuadroH264 } from "./mp4-simples";
 import { baixarFotoAlta } from "./marca-dagua";
 import { montarRoteiro, montarRoteiroRaioX, montarRoteiroSetup, montarRoteiroShowNota, montarRoteiroTop3, type OfertaRoteiro, type ProvaRaioX, type RoteiroRaioX, type RoteiroReel, type RoteiroSetup, type RoteiroShowNota, type RoteiroTop3 } from "./reel-roteiro";
@@ -126,9 +126,21 @@ type Resultado = {
   critica?: CriticaMotor;
   /** Inicio de cada cena, em segundos (a narracao se ancora nelas). */
   marcas?: Record<string, number>;
-  /** Duracao real do video, em segundos. */
+  /** Duracao real do video, em segundos (sem o clipe de antecipacao). */
   duracao?: number;
+  /** Clipe de antecipacao: segundos antes do video (intro) e depois dele (outro). */
+  intro?: number;
+  outro?: number;
 };
+
+/** Clipe real de antecipacao (previas): o mp4 e os pontos do corte, em segundos do clipe. */
+export interface ClipeAntecipacao {
+  bytes: Buffer;
+  inicio: number;
+  corte: number;
+  intro: number;
+  outro: number;
+}
 
 /** O que o motor mediu enquanto desenhava (para a critica automatica antes de postar). */
 export interface CriticaMotor {
@@ -186,10 +198,16 @@ async function audioDoReel(
   video?: Resultado
 ): Promise<{ audio: AudioAac | null; voz?: string; narracao: string }> {
   const b = bytesDaTrilha(r);
+  // com clipe de antecipacao, a trilha e a voz comecam depois dele e o desfecho ganha um trecho no fim
+  const clipe = video?.intro || video?.outro ? { atraso: video.intro || 0, cauda: video.outro || 0 } : undefined;
   if (b) {
-    const n = await trilhaNarrada(r, b, { executavel, marcas: video?.marcas, duracao: video?.duracao });
+    const n = await trilhaNarrada(r, b, { executavel, marcas: video?.marcas, duracao: video?.duracao, clipe });
     if (n.audio) return { audio: n.audio, voz: n.voz, narracao: "ok" };
     if (n.motivo && !/desligada|sem chave/.test(n.motivo)) console.warn(`[reels] sem narração: ${n.motivo}`);
+    if (clipe && video?.duracao) {
+      const a = await trilhaComClipe(b, video.duracao, clipe, executavel);
+      return { audio: a, narracao: n.motivo || "sem narração" };
+    }
     return { audio: trilha(r), narracao: n.motivo || "sem narração" };
   }
   return { audio: null, narracao: "sem trilha" };
@@ -200,11 +218,22 @@ async function rodarMotor(dados: Record<string, unknown>, executavel?: string): 
   try {
     const pagina = await navegador.newPage();
     // WebCodecs so existe em contexto seguro: localhost servido aqui mesmo, sem rede
-    await pagina.route("http://localhost/**", (r) => r.fulfill({ contentType: "text/html", body: "<!doctype html><title>reel</title>" }));
+    // o clipe de antecipacao (quando vem) e servido aqui mesmo, sem rede: o motor le em http://localhost/clipe.mp4
+    const clipe = dados.clipe as ClipeAntecipacao | undefined;
+    await pagina.route("http://localhost/**", (r) =>
+      clipe && r.request().url().endsWith("/clipe.mp4")
+        ? r.fulfill({ contentType: "video/mp4", body: clipe.bytes })
+        : r.fulfill({ contentType: "text/html", body: "<!doctype html><title>reel</title>" })
+    );
     await pagina.goto("http://localhost/reel");
     await pagina.addScriptTag({ content: fs.readFileSync(arquivo("assets", "reel", "motor.js"), "utf8") });
     // selo da serie ("raio-x do preço #12"): o agendador define antes de gerar
-    const comSelo = { ...dados, selo: serieDoReel()?.selo || "", buscaFinal: serieDoReel()?.rede === "tiktok" ? "doispila.me" : "" };
+    const comSelo = {
+      ...dados,
+      clipe: clipe ? { url: "http://localhost/clipe.mp4", inicio: clipe.inicio, corte: clipe.corte, intro: clipe.intro, outro: clipe.outro } : undefined,
+      selo: serieDoReel()?.selo || "",
+      buscaFinal: serieDoReel()?.rede === "tiktok" ? "doispila.me" : "",
+    };
     return (await pagina.evaluate((d) => (window as unknown as { renderReel: (x: unknown) => Promise<unknown> }).renderReel(d), comSelo)) as Resultado;
   } finally {
     await navegador.close().catch(() => {});
@@ -227,11 +256,11 @@ export interface VideoReel {
 export async function gerarReel(
   oferta: OfertaRoteiro & { imagem_url: string },
   semente: number,
-  opcoes: { executavel?: string; fotoPronta?: Buffer } = {}
+  opcoes: { executavel?: string; fotoPronta?: Buffer; clipe?: ClipeAntecipacao } = {}
 ): Promise<VideoReel> {
   const roteiro = montarRoteiro(oferta, semente);
   const imagens = await imagensDoReel(roteiro, oferta.loja, oferta.imagem_url, opcoes.fotoPronta);
-  const r = await rodarMotor({ roteiro, imagens, fontes: fontes() }, opcoes.executavel);
+  const r = await rodarMotor({ roteiro, imagens, fontes: fontes(), ...(opcoes.clipe ? { clipe: opcoes.clipe } : {}) }, opcoes.executavel);
   if (r.erro || !r.avcC || !r.quadros?.length) throw new Error(`Vídeo do Reels falhou: ${r.erro || "sem quadros"}`);
   const quadros: QuadroH264[] = r.quadros.map((q) => ({ dados: Buffer.from(q.b64, "base64"), chave: q.chave }));
   const { audio, voz, narracao } = await audioDoReel(roteiro, opcoes.executavel, r);
@@ -244,11 +273,11 @@ export async function quadrosDoReel(
   oferta: OfertaRoteiro & { imagem_url: string },
   semente: number,
   quadros: number[],
-  opcoes: { executavel?: string; fotoPronta?: Buffer } = {}
+  opcoes: { executavel?: string; fotoPronta?: Buffer; clipe?: ClipeAntecipacao } = {}
 ): Promise<Record<number, Buffer>> {
   const roteiro = montarRoteiro(oferta, semente);
   const imagens = await imagensDoReel(roteiro, oferta.loja, oferta.imagem_url, opcoes.fotoPronta);
-  const r = await rodarMotor({ roteiro, imagens, fontes: fontes(), soQuadros: quadros }, opcoes.executavel);
+  const r = await rodarMotor({ roteiro, imagens, fontes: fontes(), soQuadros: quadros, ...(opcoes.clipe ? { clipe: opcoes.clipe } : {}) }, opcoes.executavel);
   return Object.fromEntries(Object.entries(r.quadrosJpeg || {}).map(([k, v]) => [Number(k), Buffer.from(v, "base64")]));
 }
 
@@ -265,11 +294,11 @@ async function imagensDoTop3(ofertas: Array<OfertaRoteiro & { imagem_url: string
 /** Reels "top 3 do dia": as ofertas vem do 1o ao 3o lugar. */
 export async function gerarReelTop3(
   ofertas: Array<OfertaRoteiro & { imagem_url: string }>,
-  opcoes: { executavel?: string; fotosProntas?: Buffer[]; soQuadros?: number[] } = {}
+  opcoes: { executavel?: string; fotosProntas?: Buffer[]; soQuadros?: number[]; clipe?: ClipeAntecipacao } = {}
 ): Promise<VideoReel & { quadrosJpeg?: Record<number, Buffer> }> {
   const roteiro = montarRoteiroTop3(ofertas);
   const imagens = await imagensDoTop3(ofertas.slice(0, 3), opcoes.fotosProntas);
-  const r = await rodarMotor({ roteiro, imagens, fontes: fontes(), ...(opcoes.soQuadros ? { soQuadros: opcoes.soQuadros } : {}) }, opcoes.executavel);
+  const r = await rodarMotor({ roteiro, imagens, fontes: fontes(), ...(opcoes.soQuadros ? { soQuadros: opcoes.soQuadros } : {}), ...(opcoes.clipe ? { clipe: opcoes.clipe } : {}) }, opcoes.executavel);
   if (opcoes.soQuadros) {
     const quadrosJpeg = Object.fromEntries(Object.entries(r.quadrosJpeg || {}).map(([k, v]) => [Number(k), Buffer.from(v, "base64")]));
     return { mp4: Buffer.alloc(0), roteiro, audio: "", quadrosJpeg };
@@ -309,11 +338,11 @@ async function imagensDoRaioX(r: RoteiroRaioX, loja: string, fotoUrl: string, fo
 export async function gerarReelRaioX(
   oferta: OfertaRoteiro & { imagem_url: string },
   prova: ProvaRaioX,
-  opcoes: { executavel?: string; fotoPronta?: Buffer; soQuadros?: number[]; variante?: "caroubarato" } = {}
+  opcoes: { executavel?: string; fotoPronta?: Buffer; soQuadros?: number[]; variante?: "caroubarato"; clipe?: ClipeAntecipacao } = {}
 ): Promise<VideoReel & { quadrosJpeg?: Record<number, Buffer> }> {
   const roteiro = montarRoteiroRaioX(oferta, prova, opcoes.variante);
   const imagens = await imagensDoRaioX(roteiro, oferta.loja, oferta.imagem_url, opcoes.fotoPronta);
-  const r = await rodarMotor({ roteiro, imagens, fontes: fontes(), ...(opcoes.soQuadros ? { soQuadros: opcoes.soQuadros } : {}) }, opcoes.executavel);
+  const r = await rodarMotor({ roteiro, imagens, fontes: fontes(), ...(opcoes.soQuadros ? { soQuadros: opcoes.soQuadros } : {}), ...(opcoes.clipe ? { clipe: opcoes.clipe } : {}) }, opcoes.executavel);
   if (opcoes.soQuadros) {
     const quadrosJpeg = Object.fromEntries(Object.entries(r.quadrosJpeg || {}).map(([k, v]) => [Number(k), Buffer.from(v, "base64")]));
     return { mp4: Buffer.alloc(0), roteiro, audio: "", quadrosJpeg };
@@ -330,7 +359,7 @@ type OfertaShowNota = OfertaRoteiro & { imagem_url: string; nota: number; partes
 /** Reels "show da nota": 3 ofertas do dia, reveladas da menor para a maior nota. */
 export async function gerarReelShowNota(
   ofertas: OfertaShowNota[],
-  opcoes: { executavel?: string; fotosProntas?: Buffer[]; soQuadros?: number[] } = {}
+  opcoes: { executavel?: string; fotosProntas?: Buffer[]; soQuadros?: number[]; clipe?: ClipeAntecipacao } = {}
 ): Promise<VideoReel & { quadrosJpeg?: Record<number, Buffer> }> {
   const ordenadas = [...ofertas.slice(0, 3)].sort((a, b) => b.nota - a.nota);
   const fotosProntas = opcoes.fotosProntas ? ordenadas.map((o) => opcoes.fotosProntas![ofertas.indexOf(o)]) : undefined;
@@ -348,7 +377,7 @@ export async function gerarReelShowNota(
   ];
   const pngs = await Promise.all(extras.map(([, pasta, nome, alt]) => marca(pasta, nome, alt)));
   extras.forEach(([k], i) => (imagens[k] = pngs[i]));
-  const r = await rodarMotor({ roteiro, imagens, fontes: fontes(), ...(opcoes.soQuadros ? { soQuadros: opcoes.soQuadros } : {}) }, opcoes.executavel);
+  const r = await rodarMotor({ roteiro, imagens, fontes: fontes(), ...(opcoes.soQuadros ? { soQuadros: opcoes.soQuadros } : {}), ...(opcoes.clipe ? { clipe: opcoes.clipe } : {}) }, opcoes.executavel);
   if (opcoes.soQuadros) {
     const quadrosJpeg = Object.fromEntries(Object.entries(r.quadrosJpeg || {}).map(([k, v]) => [Number(k), Buffer.from(v, "base64")]));
     return { mp4: Buffer.alloc(0), roteiro, audio: "", quadrosJpeg };
@@ -363,13 +392,13 @@ export async function gerarReelShowNota(
 /** Reels "setup com ofertas de hoje": 3 pecas de grupos diferentes e o total no fim (batida do top 3). */
 export async function gerarReelSetup(
   ofertas: Array<OfertaRoteiro & { imagem_url: string; papel: string }>,
-  opcoes: { executavel?: string; fotosProntas?: Buffer[]; soQuadros?: number[] } = {}
+  opcoes: { executavel?: string; fotosProntas?: Buffer[]; soQuadros?: number[]; clipe?: ClipeAntecipacao } = {}
 ): Promise<VideoReel & { quadrosJpeg?: Record<number, Buffer> }> {
   const roteiro = montarRoteiroSetup(ofertas);
   const imagens = await imagensDoTop3(ofertas.slice(0, 3), opcoes.fotosProntas);
   const marca = (pasta: string, nome: string, alt?: number) => pngDe(lerSeExiste(arquivo("public", "marca", pasta, `${nome}.png`)), alt);
   imagens.pl_comemorando = await marca("pilinha", "pilinha-comemorando", 600);
-  const r = await rodarMotor({ roteiro, imagens, fontes: fontes(), ...(opcoes.soQuadros ? { soQuadros: opcoes.soQuadros } : {}) }, opcoes.executavel);
+  const r = await rodarMotor({ roteiro, imagens, fontes: fontes(), ...(opcoes.soQuadros ? { soQuadros: opcoes.soQuadros } : {}), ...(opcoes.clipe ? { clipe: opcoes.clipe } : {}) }, opcoes.executavel);
   if (opcoes.soQuadros) {
     const quadrosJpeg = Object.fromEntries(Object.entries(r.quadrosJpeg || {}).map(([k, v]) => [Number(k), Buffer.from(v, "base64")]));
     return { mp4: Buffer.alloc(0), roteiro, audio: "", quadrosJpeg };
