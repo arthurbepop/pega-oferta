@@ -617,6 +617,148 @@
       }
     }
 
+    /**
+     * Abertura de impacto (0 a ~1,7s): o gancho no quadro 0, sem logo nem introducao.
+     * Numero gigante (ou "?") no centro, uma linha curta em cima e a pergunta embaixo com marca amarela.
+     * Tudo ja legivel no 1o quadro; o movimento vem da camera (soco de zoom), dos raios girando
+     * e do quique na batida. O fundo fica por conta de quem chama (cada modelo tem o seu).
+     * A = roteiro.abertura: { topo, numero, sufixo?, base, foto? }.
+     */
+    function abertura(ctx, u, A, parado = false, { escuro = false } = {}) {
+      if (!A) return;
+      const uu = parado ? 8 : u;
+      const comFoto = Boolean(A.foto && img.foto);
+      const yNum = comFoto ? 720 : 930;
+      // raios saindo do numero (a "explosao" do quadro 0), girando devagar
+      ctx.save();
+      ctx.translate(W / 2, yNum);
+      ctx.rotate(uu * 0.06);
+      const nRaios = 18;
+      for (let i = 0; i < nRaios; i++) {
+        const a0 = (i / nRaios) * TAU;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, 1700, a0, a0 + (TAU / nRaios) * 0.5);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(255,255,255,0.07)";
+        ctx.fill();
+      }
+      ctx.restore();
+      // soco de zoom: comeca grande no quadro 0 e assenta com mola; quique em cada batida
+      const kSoco = parado ? 1 : mola(uu, 0, MOLA.pulo);
+      const quique = parado ? 0 : 0.035 * Math.max(0, balanco(uu - Math.max(1, Math.floor(uu)), 2, 6)) * (uu >= 1 ? 1 : 0);
+      const escNum = lerp(1.14, 1, kSoco) + quique;
+      const misterio = /\?/.test(A.numero);
+      const familia = misterio ? "Display" : NUM;
+      // tamanho do numero: o maior que cabe em 900px (com o sufixo)
+      let tam = comFoto ? 250 : 320;
+      const largura = () => {
+        fonte(ctx, 800, tam, familia);
+        let w = ctx.measureText(A.numero).width;
+        if (A.sufixo) {
+          fonte(ctx, 800, tam * 0.36, NUM);
+          w += ctx.measureText(A.sufixo).width + 16;
+        }
+        return w;
+      };
+      while (tam > 120 && largura() > 840) tam -= 10;
+      const wTotal = largura();
+      // brilhos em volta do numero, piscando na batida
+      [
+        [-1, -0.9, 46, 0.2],
+        [1, -0.75, 34, 0.45],
+        [0.92, 0.95, 40, 0.7],
+        [-0.95, 0.85, 28, 0.95],
+      ].forEach(([sx, sy, r, u0], i) => {
+        const k = parado ? 1 : mola(uu, u0 - 0.3, MOLA.geleia);
+        const pisca = 0.82 + 0.18 * Math.cos((uu - u0) * Math.PI * 2);
+        brilho(ctx, W / 2 + sx * (wTotal / 2 + 40), yNum + sy * tam * 0.55, r * k * pisca, uu * 0.3 + i, i % 2 ? C.branco : C.amarelo);
+      });
+      em(ctx, W / 2, yNum, escNum, escNum, -0.035 + 0.02 * (parado ? 0 : balanco(uu, 1.6, 3)), 1, () => {
+        fonte(ctx, 800, tam, familia);
+        const wN = ctx.measureText(A.numero).width;
+        const x0 = -wTotal / 2;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.lineJoin = "round";
+        ctx.miterLimit = 2;
+        const sombra = tam * 0.07;
+        const pintar = (txt, x, y, t, fam) => {
+          fonte(ctx, 800, t, fam);
+          ctx.lineWidth = t * 0.12;
+          ctx.strokeStyle = C.tinta;
+          ctx.fillStyle = C.tinta;
+          ctx.strokeText(txt, x + sombra, y + sombra);
+          ctx.fillText(txt, x + sombra, y + sombra);
+          ctx.strokeText(txt, x, y);
+          ctx.fillStyle = C.amarelo;
+          ctx.fillText(txt, x, y);
+        };
+        pintar(A.numero, x0, tam * 0.04, tam, familia);
+        if (A.sufixo) pintar(A.sufixo, x0 + wN + 16, tam * 0.2, tam * 0.36, NUM);
+      });
+      // linha de cima: pilula de tinta, entra girando de leve
+      const yTopo = yNum - tam * 0.5 - 120;
+      const kTopo = parado ? 1 : mola(uu, -0.35, MOLA.rapida);
+      em(ctx, W / 2, yTopo + (1 - kTopo) * 30, 1, 1, -0.03 + 0.03 * (parado ? 0 : balanco(uu, 1.8, 4)), 1, () => {
+        let t = 76;
+        fonte(ctx, 800, t, "Display");
+        while (t > 44 && ctx.measureText(A.topo).width > 820) fonte(ctx, 800, (t -= 4), "Display");
+        const w = ctx.measureText(A.topo).width + 80;
+        // no fundo escuro (raio-x, show) a pilula vira branca para nao sumir
+        caixa(ctx, -w / 2, -t * 0.82, w, t * 1.64, t * 0.82, escuro ? C.branco : C.tinta, 0, 0);
+        ctx.fillStyle = escuro ? C.tinta : C.branco;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(A.topo, 0, t * 0.05);
+      });
+      // foto do produto (raio-x / caro ou barato): polaroide torta que balanca na batida
+      let yBase = yNum + tam * 0.55 + 120;
+      if (comFoto) {
+        const f = img.foto;
+        const kF = parado ? 1 : mola(uu, -0.2, MOLA.pulo);
+        const cw = 560;
+        const ch = 440;
+        const cy = yNum + tam * 0.5 + 60 + ch / 2;
+        em(ctx, W / 2, cy + (1 - kF) * 60, lerp(0.9, 1, kF), lerp(0.9, 1, kF), 0.045 + 0.02 * (parado ? 0 : Math.sin(uu * Math.PI)), 1, () => {
+          caixa(ctx, -cw / 2, -ch / 2, cw, ch, 26, C.branco, 12, 6);
+          const k = Math.min((cw - 70) / f.width, (ch - 70) / f.height);
+          ctx.drawImage(f, (-f.width * k) / 2, (-f.height * k) / 2, f.width * k, f.height * k);
+        });
+        yBase = cy + ch / 2 + 110;
+      }
+      // pergunta embaixo com a marca amarela correndo por tras
+      let tb = 92;
+      fonte(ctx, 800, tb, "Display");
+      while (tb > 56 && ctx.measureText(A.base).width > 900) fonte(ctx, 800, (tb -= 4), "Display");
+      // a marca ja vem inteira no quadro 0 (legivel em qualquer fundo); o movimento e o soco + um brilho passando
+      const kBase = parado ? 1 : mola(uu, 0.15, MOLA.pulo);
+      const escBase = lerp(1.1, 1, kBase);
+      ctx.save();
+      ctx.translate(W / 2, yBase);
+      ctx.rotate(0.012);
+      ctx.scale(escBase, escBase);
+      ctx.translate(-W / 2, -yBase);
+      linhaMascara(ctx, A.base, W / 2, yBase, tb, 800, "Display", C.tinta, 1, { marcaTexto: C.amarelo, kMarca: 1 });
+      const kBr = parado ? -1 : prog(uu, 0.5, 1.4);
+      if (kBr > 0 && kBr < 1) {
+        fonte(ctx, 800, tb, "Display");
+        const w = ctx.measureText(A.base).width + 44;
+        ctx.translate(W / 2, yBase);
+        rr(ctx, -w / 2, -tb * 0.56, w, tb * 1.1, 12);
+        ctx.clip();
+        const bx = lerp(-w * 0.7, w * 0.7, E.inOutCubic(kBr));
+        ctx.rotate(0.35);
+        const g = ctx.createLinearGradient(bx - 60, 0, bx + 60, 0);
+        g.addColorStop(0, "rgba(255,255,255,0)");
+        g.addColorStop(0.5, "rgba(255,255,255,0.7)");
+        g.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(bx - 60, -tb * 2, 120, tb * 4);
+      }
+      ctx.restore();
+    }
+
     // ---------- cenas ----------
     const cardA = { x: 80, y: 680, w: 920, h: 760 };
     const cardC = { x: 170, y: 616, w: 740, h: 480 };
@@ -878,6 +1020,9 @@
     }
 
     const U_TOQUE = 15.5;
+    /** Abertura de impacto do achado: ate a batida 1,7; o empurrao pousa na revelacao (batida 2,1). */
+    const U_ABRE = 1.7;
+    const U_ABRE_FIM = 2.1;
     function apertoEm(u, u0) {
       return u >= u0 ? Math.max(0, 1 - (u - u0) / 0.35) : prog(u, u0 - 0.15, u0);
     }
@@ -986,6 +1131,7 @@
       const u = uDe(t);
       // empurroes de tela inteira andam muito por quadro: mais sub-quadros para nao virar "eco"
       const empurrao = [
+        [U_ABRE, U_ABRE_FIM + 0.05],
         [3.4, 4.05],
         [18.4, 19.05],
         [23.1, 24],
@@ -1007,6 +1153,7 @@
         const a = amp * Math.exp(-(u - u0) / 0.35);
         if (a > 0.1) ctx.translate(a * ruido1(u * 24, 3), a * ruido1(u * 24, 12));
       };
+      if (R.abertura) tremer(0, 16);
       tremer(2, 12);
       tremer(12, 14);
 
@@ -1023,7 +1170,23 @@
         interacaoPreco(ctx, uu);
         ctx.restore();
       };
-      if (u < 3.44) {
+      if (R.abertura && u < U_ABRE) {
+        fundo(ctx, u, true);
+        abertura(ctx, u, R.abertura);
+      } else if (R.abertura && u < U_ABRE_FIM) {
+        // empurrao vertical: a abertura sobe e a revelacao do produto chega por baixo
+        const k = E.inOutExpo(prog(u, U_ABRE, U_ABRE_FIM));
+        ctx.save();
+        ctx.translate(0, -k * H);
+        fundo(ctx, u, true);
+        abertura(ctx, u, R.abertura);
+        ctx.restore();
+        ctx.save();
+        ctx.translate(0, (1 - k) * H);
+        fundo(ctx, u, false);
+        cenaGancho(ctx, u, false);
+        ctx.restore();
+      } else if (u < 3.44) {
         fundo(ctx, u, false);
         cenaGancho(ctx, u, false);
       } else if (u < 18.45) {
@@ -1064,8 +1227,14 @@
         ctx.restore();
         ctx.save();
         ctx.translate((1 - kVolta) * W, 0);
-        fundo(ctx, u, false);
-        cenaGancho(ctx, 24, true);
+        if (R.abertura) {
+          // fecha em loop no quadro da abertura
+          fundo(ctx, 0, true);
+          abertura(ctx, 0, R.abertura, true);
+        } else {
+          fundo(ctx, u, false);
+          cenaGancho(ctx, 24, true);
+        }
         ctx.restore();
       }
       // flash curto so no tempo forte do preco (o momento estrutural)
@@ -1081,7 +1250,7 @@
       marcas: { gancho: 0, preco: segDe(3.44), chamada: segDe(18.45) },
       desenhar,
       amostras,
-      kit: { fundo, marca, linhaMascara, cardProduto, pilulaDesconto, pilulaLoja, blocoPreco, sticker, brilhosNoAr, toque, apertoEm },
+      kit: { fundo, marca, linhaMascara, cardProduto, pilulaDesconto, pilulaLoja, blocoPreco, sticker, brilhosNoAr, toque, apertoEm, abertura },
     };
   }
 
@@ -1171,7 +1340,10 @@
       });
     }
 
+    // abertura de impacto (numero absurdo no quadro 0, sem logo) quando o roteiro traz uma
+    const AZ = Boolean(R.abertura);
     function cenaAbertura(ctx, u, parado) {
+      if (R.abertura) return K.abertura(ctx, parado ? 0 : u, R.abertura, parado);
       const uu = parado ? 6 : u;
       K.brilhosNoAr(ctx, uu, C.amarelo);
       K.marca(ctx, false);
@@ -1363,6 +1535,7 @@
         const a = amp * Math.exp(-(u - u0) / 0.35);
         if (a > 0.1) ctx.translate(a * ruido1(u * 24, 3), a * ruido1(u * 24, 12));
       };
+      if (AZ) tremer(0, 16);
       tremer(16, 18);
       // empurrao lateral entre as cenas (as duas na tela), sempre pousando na batida
       const empurra = (a, b, desenhaA, desenhaB, azulB = false, azulA = false) => {
@@ -1379,10 +1552,10 @@
         ctx.restore();
       };
       if (u < 3.5) {
-        K.fundo(ctx, u, false);
+        K.fundo(ctx, u, AZ);
         cenaAbertura(ctx, u, false);
       } else if (u < 4) {
-        empurra(3.5, 4, () => cenaAbertura(ctx, u, false), () => cenaItem(ctx, u, ENTRADA[0]));
+        empurra(3.5, 4, () => cenaAbertura(ctx, u, false), () => cenaItem(ctx, u, ENTRADA[0]), false, AZ);
       } else if (u < 9.5) {
         K.fundo(ctx, u, false);
         cenaItem(ctx, u, ENTRADA[0]);
@@ -1402,7 +1575,7 @@
         K.fundo(ctx, u, true);
         cenaResumo(ctx, u);
       } else {
-        empurra(31.2, 32, () => cenaResumo(ctx, u), () => cenaAbertura(ctx, u, true), false, true);
+        empurra(31.2, 32, () => cenaResumo(ctx, u), () => cenaAbertura(ctx, u, true), AZ, true);
       }
       if (u >= 16 && u < 16.25) {
         ctx.fillStyle = `rgba(255,255,255,${0.25 * (1 - prog(u, 16, 16.25))})`;
@@ -1485,7 +1658,9 @@
         });
       });
     }
+    const AZ = Boolean(R.abertura);
     function cenaAbertura(ctx, u, parado) {
+      if (R.abertura) return K.abertura(ctx, parado ? 0 : u, R.abertura, parado);
       const uu = parado ? 6 : u;
       K.brilhosNoAr(ctx, uu, C.amarelo);
       K.marca(ctx, false);
@@ -1646,10 +1821,15 @@
         desenhaB();
         ctx.restore();
       };
+      // soco de camera no quadro 0 da abertura
+      if (AZ) {
+        const a = 16 * Math.exp(-u / 0.35);
+        if (a > 0.1) ctx.translate(a * ruido1(u * 24, 3), a * ruido1(u * 24, 12));
+      }
       if (u < 3.5) {
-        K.fundo(ctx, u, false);
+        K.fundo(ctx, u, AZ);
         cenaAbertura(ctx, u, false);
-      } else if (u < 4) empurra(3.5, 4, () => cenaAbertura(ctx, u, false), () => cenaItem(ctx, u, ENTRADA[0]));
+      } else if (u < 4) empurra(3.5, 4, () => cenaAbertura(ctx, u, false), () => cenaItem(ctx, u, ENTRADA[0]), false, AZ);
       else if (u < 9.5) {
         K.fundo(ctx, u, false);
         cenaItem(ctx, u, ENTRADA[0]);
@@ -1665,7 +1845,7 @@
       else if (u < 31.2) {
         K.fundo(ctx, u, true);
         cenaResumo(ctx, u);
-      } else empurra(31.2, 32, () => cenaResumo(ctx, u), () => cenaAbertura(ctx, u, true), false, true);
+      } else empurra(31.2, 32, () => cenaResumo(ctx, u), () => cenaAbertura(ctx, u, true), AZ, true);
       if (u >= 25.4 && u < 25.65) {
         ctx.fillStyle = `rgba(255,255,255,${0.22 * (1 - prog(u, 25.4, 25.65))})`;
         ctx.fillRect(-100, -100, W + 200, H + 200);
@@ -2249,7 +2429,7 @@
     function amostras(t) {
       const u = uDe(t);
       const rapido = [
-        [3.6, 4.1],
+        [3.45, 4.1],
         [7.7, 8.3],
         [15.15, 15.7],
         [17.7, 18.3],
@@ -2267,7 +2447,9 @@
         const a = amp * Math.exp(-(u - u0) / 0.3);
         if (a > 0.1) ctx.translate(a * ruido1(u * 24, 3), a * ruido1(u * 24, 12));
       };
-      tremer(0.6, 8);
+      const AB = R.abertura;
+      if (AB) tremer(0, 16);
+      else tremer(0.6, 8);
       if (R.inflado) tremer(12.3, 22);
       tremer(15.6, 10);
       tremer(17.3, 26);
@@ -2305,7 +2487,14 @@
         K.fundo(ctx, u, true);
         cenaCta(ctx, u);
       };
-      if (u < 3.7) A();
+      // abertura de impacto: a pergunta com o numero no quadro 0, depois empurrao direto pro raio-x
+      const AB0 = () => {
+        fundoEscuro(ctx, u);
+        K.abertura(ctx, u, AB, false, { escuro: true });
+      };
+      if (AB && u < 3.5) AB0();
+      else if (AB && u < 4) empurra(3.5, 4, AB0, S);
+      else if (u < 3.7) A();
       else if (u < 4) {
         // corte em zoom: o card cresce e vira o scanner
         const k = E.inOutExpo(prog(u, 3.7, 4));
@@ -2325,10 +2514,12 @@
       else if (u < 29.3) T();
       else empurra(29.3, 30, T, () => {
         fundoEscuro(ctx, u);
-        cenaGancho(ctx, 3, true);
+        if (AB) K.abertura(ctx, 0, AB, true, { escuro: true });
+        else cenaGancho(ctx, 3, true);
       });
       const claro = u >= 18.3 && u < 29.3;
-      if (u < 29.3) barra(ctx, u, claro && u < 24.2);
+      // a barra de capitulos so entra depois da abertura (o quadro 0 fica limpo)
+      if (u < 29.3 && (!AB || u >= 3.75)) barra(ctx, u, claro && u < 24.2);
       // flashes so nos dois momentos estruturais (maquiado e virada)
       for (const [u0, a] of [
         [R.inflado ? 12 : -9, 0.3],
@@ -2738,7 +2929,7 @@
     function amostras(t) {
       const u = uDe(t);
       const rapido = [
-        [3.6, 4.1],
+        [3.45, 4.1],
         [8.8, 9.9],
         [14.8, 15.9],
         [17.8, 18.4],
@@ -2756,6 +2947,8 @@
         const a = amp * Math.exp(-(u - u0) / 0.3);
         if (a > 0.1) ctx.translate(a * ruido1(u * 24, 3), a * ruido1(u * 24, 12));
       };
+      const AB = R.abertura;
+      if (AB) tremer(0, 16);
       tremer(18.2, 24);
       tremer(20.4, 10);
       const empurra = (a, b, desA, desB) => {
@@ -2773,7 +2966,13 @@
         K.fundo(ctx, u, true);
         cenaCta(ctx, u);
       };
-      if (u < 4) cenaGancho(ctx, u, false);
+      const AB0 = () => {
+        fundoPalco(ctx, u);
+        K.abertura(ctx, u, AB, false, { escuro: true });
+      };
+      if (AB && u < 3.5) AB0();
+      else if (AB && u < 4) empurra(3.5, 4, AB0, () => cenaRodada(ctx, u));
+      else if (u < 4) cenaGancho(ctx, u, false);
       else if (u < 16) cenaRodada(ctx, u);
       else if (u < 18) cenaSuspense(ctx, u);
       else if (u < 23.7) cenaVencedor(ctx, u);
@@ -2787,10 +2986,13 @@
         ctx.restore();
         ctx.save();
         ctx.translate((1 - k) * W, 0);
-        cenaGancho(ctx, 3, true);
+        if (AB) {
+          fundoPalco(ctx, 0);
+          K.abertura(ctx, 0, AB, true, { escuro: true });
+        } else cenaGancho(ctx, 3, true);
         ctx.restore();
       }
-      if (u < 23.7) barra(ctx, u);
+      if (u < 23.7 && (!AB || u >= 3.75)) barra(ctx, u);
       // flash so na revelacao da campea
       if (u >= 18.2 && u < 18.5) {
         ctx.fillStyle = `rgba(255,255,255,${0.45 * (1 - prog(u, 18.2, 18.5))})`;
@@ -2846,7 +3048,9 @@
     // selo da serie ("raio-x do preço #12") no alto, so no comeco: diz o que e e puxa o proximo episodio
     const seloSerie = (c, t) => {
       if (!d.selo) return;
-      const a = Math.min(prog(t, 0.25, 0.6), 1 - prog(t, 3.6, 4.0));
+      // com a abertura de impacto o selo so entra depois dela: o quadro 0 e so o gancho
+      const s0 = d.roteiro.abertura ? 2.1 : 0.25;
+      const a = Math.min(prog(t, s0, s0 + 0.35), 1 - prog(t, s0 + 3.35, s0 + 3.75));
       if (a <= 0) return;
       const m = d.selo.match(/^(.*?)(#\d+)$/) || [null, d.selo, ""];
       const nome = m[1].trim().toUpperCase();
@@ -2862,7 +3066,7 @@
       const w = pad * 2 + wn + gap + wk + (num ? 24 : 0);
       const h = 72;
       const x = (W - w) / 2;
-      const y = 92 + (1 - E.outCubic(prog(t, 0.25, 0.6))) * -40;
+      const y = 92 + (1 - E.outCubic(prog(t, s0, s0 + 0.35))) * -40;
       c.shadowColor = "rgba(0,0,0,0.35)";
       c.shadowBlur = 18;
       c.fillStyle = "#111";

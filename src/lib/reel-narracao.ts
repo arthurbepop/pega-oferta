@@ -17,7 +17,7 @@ import { chromium } from "playwright-core";
 import { localizarNavegador } from "./navegador-local";
 import type { AudioAac } from "./mp4-simples";
 import { serieDoReel } from "./reel-serie";
-import type { RoteiroRaioX, RoteiroReel, RoteiroSetup, RoteiroShowNota, RoteiroTop3 } from "./reel-roteiro";
+import type { Abertura, RoteiroRaioX, RoteiroReel, RoteiroSetup, RoteiroShowNota, RoteiroTop3 } from "./reel-roteiro";
 
 type Roteiro = RoteiroReel | RoteiroTop3 | RoteiroRaioX | RoteiroShowNota | RoteiroSetup;
 
@@ -132,7 +132,27 @@ function nomeCurto(t: string): string {
   return nomeFalado(t).split(" ").slice(0, 3).join(" ");
 }
 
+/** Numero da abertura falado: "quarenta e três por cento", "cento e noventa e nove reais", "noventa e sete". */
+function numeroDaAbertura(v: Abertura["valor"]): string {
+  if (v.tipo === "pct") return `${porExtenso(v.n)} por cento`;
+  if (v.tipo === "reais") return valorFalado(v.n);
+  if (v.tipo === "nota") return porExtenso(v.n);
+  return "";
+}
+
+/** A fala da abertura de impacto: a mesma pergunta/numero que esta na tela no quadro 0. */
+export function falaDaAbertura(a: Abertura): Fala {
+  const n = numeroDaAbertura(a.valor);
+  return { marca: "gancho", opcoes: a.fala.map((t) => t.replace(/\{n\}/g, n).replace(/\s+/g, " ").trim()) };
+}
+
 export function falasDoRoteiro(r: Roteiro): Fala[] {
+  const falas = falasBase(r);
+  const a = (r as { abertura?: Abertura }).abertura;
+  return a ? falas.map((f) => (f.marca === "gancho" ? falaDaAbertura(a) : f)) : falas;
+}
+
+function falasBase(r: Roteiro): Fala[] {
   const modelo = "modelo" in r ? r.modelo : "adivinha";
   if (modelo === "top3") {
     const t = r as RoteiroTop3;
@@ -218,7 +238,9 @@ export function falasDoRoteiro(r: Roteiro): Fala[] {
       x.variante === "caroubarato"
         ? ["[playful] chuta aí antes de ver."]
         : x.inflado
-          ? [`a loja diz ${porExtenso(x.pctLoja)} por cento off.`, "olha o que a loja diz."]
+          ? x.abertura
+            ? ["[playful] bora passar no raio-x."]
+            : [`a loja diz ${porExtenso(x.pctLoja)} por cento off.`, "olha o que a loja diz."]
           : ["[playful] bora conferir."];
     return [
       { marca: "gancho", opcoes: gancho },
@@ -303,7 +325,8 @@ export function planejarFalas(r: Roteiro, marcas: Record<string, number>, duraca
     const inicioCena = marcas[f.marca];
     if (!Number.isFinite(inicioCena)) continue;
     const gancho = f.marca === "gancho";
-    const inicio = inicioCena + (inicioCena === 0 ? 0.25 : ATRASO_FALA);
+    // a abertura fala ja no comeco (o gancho falado e visual chegam juntos no 1o segundo)
+    const inicio = inicioCena + (inicioCena === 0 ? 0.08 : ATRASO_FALA);
     const fim = (gancho ? fimDaCena(fimDaCena(inicioCena)) : fimDaCena(inicioCena)) - FOLGA_FIM;
     const comeca = Math.max(inicio, livre + 0.08);
     const textos = f.opcoes.map((t) => paraRede(t, rede));

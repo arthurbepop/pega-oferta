@@ -19,6 +19,41 @@ export interface OfertaRoteiro {
   cupom: string | null;
 }
 
+/**
+ * Abertura de impacto: o que aparece e e falado nos 2 primeiros segundos, antes de qualquer logo.
+ * No TikTok o tempo medio assistido era de 1,7 a 3,3s: o quadro 0 precisa abrir uma lacuna
+ * (pergunta ou numero absurdo, sempre tirado dos dados reais da oferta, nunca inventado).
+ */
+export interface Abertura {
+  /** Linha curta em cima do numero ("caiu", "a loja diz"). */
+  topo: string;
+  /** O numero gigante ja formatado ("43%", "R$ 480", "97") ou um misterio ("?", "R$ ?"). */
+  numero: string;
+  /** Complemento pequeno colado no numero ("/100"). */
+  sufixo?: string;
+  /** A pergunta embaixo, com marca amarela. */
+  base: string;
+  /** Mostra a foto do produto (raio-x e caro ou barato: a pergunta e sobre aquele produto). */
+  foto?: boolean;
+  /** Narracao da abertura, da mais completa para a mais curta; "{n}" vira o numero falado. */
+  fala: string[];
+  /** Como falar o numero: porcentagem, reais, nota (inteiro) ou nada (misterio). */
+  valor: { tipo: "pct" | "reais" | "nota" | "misterio"; n: number };
+}
+
+/** Valor exato na tela da abertura: centavos so quando existem (nunca arredonda R$ 799,90 para R$ 800). */
+export function reaisTela(v: number): string {
+  const semCentavos = Number.isInteger(Math.round(v * 100) / 100);
+  return new Intl.NumberFormat("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+    minimumFractionDigits: semCentavos ? 0 : 2,
+    maximumFractionDigits: semCentavos ? 0 : 2,
+  })
+    .format(v)
+    .replace(/\s/g, " ");
+}
+
 export interface RoteiroReel {
   segundos: number;
   bpm: number;
@@ -36,6 +71,7 @@ export interface RoteiroReel {
   cta: { linha1: string; destaque: string; pilula: string; envio: string };
   /** Momento da capa, em milissegundos. */
   capaMs: number;
+  abertura: Abertura;
 }
 
 /** Mesmos trechos de velocidade do motor (assets/reel/motor.js): [batida, quanto mais lento]. */
@@ -131,6 +167,28 @@ function gancho(pct: number, cupom: boolean, semente: number): [string, string] 
   return opcoes[Math.abs(semente) % opcoes.length];
 }
 
+/** Achado: o desconto real e o numero absurdo; sem desconto, o preco (sem dizer o produto). */
+export function aberturaAchado(pct: number, cupom: boolean, preco: number): Abertura {
+  if (pct > 0)
+    return {
+      topo: cupom ? "tem cupom e caiu" : "caiu",
+      numero: `${pct}%`,
+      base: "adivinha em quê?",
+      fala: cupom
+        ? ["[curious] tem cupom e caiu {n}. adivinha em quê?", "[curious] adivinha o que caiu {n}?", "[curious] caiu {n}. em quê?", "[curious] adivinha o quê?"]
+        : ["[curious] adivinha o que caiu {n} hoje?", "[curious] adivinha o que caiu {n}?", "[curious] caiu {n}. em quê?", "[curious] adivinha o quê?"],
+      valor: { tipo: "pct", n: pct },
+    };
+  if (cupom) return { topo: "tem cupom pra isso aqui", numero: "?", base: "adivinha o quê", fala: ["[curious] tem cupom pra uma coisa hoje. adivinha o quê?", "[curious] tem cupom hoje. adivinha pra quê?"], valor: { tipo: "misterio", n: 0 } };
+  return {
+    topo: "o que custa",
+    numero: reaisTela(preco),
+    base: "hoje? adivinha",
+    fala: ["[curious] o que custa {n} hoje? adivinha.", "[curious] {n}. adivinha o quê?", "[curious] adivinha o quê?"],
+    valor: { tipo: "reais", n: preco },
+  };
+}
+
 export function montarRoteiro(o: OfertaRoteiro, semente: number): RoteiroReel {
   const pct = descontoReal(o);
   const antigo = o.preco_antigo && o.preco_antigo > o.preco ? o.preco_antigo : null;
@@ -152,6 +210,7 @@ export function montarRoteiro(o: OfertaRoteiro, semente: number): RoteiroReel {
       : { tipo: "urgencia", linha: urgencias[Math.abs(semente) % urgencias.length], selo: Math.abs(semente) % 2 ? "corre" : "piscou-subiu" },
     cta: { linha1: "o link tá no", destaque: "grupo do whats", pilula: "tá na bio", envio: "manda pra quem vive caçando desconto" },
     capaMs: Math.round(segundosAte(13.8, TRECHOS_ACHADO) * 1000),
+    abertura: aberturaAchado(pct, Boolean(cupom), o.preco),
   };
 }
 
@@ -172,6 +231,24 @@ export interface RoteiroTop3 {
   /** Do 1o ao 3o lugar. */
   itens: ItemTop3[];
   capaMs: number;
+  abertura: Abertura;
+}
+
+/** Top 3: a economia somada (numero absurdo de verdade); sem preco "de", o maior desconto. */
+export function aberturaTop3(itens: ItemTop3[]): Abertura {
+  const soma = Math.round(itens.reduce((t, it) => t + (it.precoAntigo ? it.precoAntigo - it.preco : 0), 0));
+  if (soma >= 20)
+    return {
+      topo: "economia de",
+      numero: reaisTela(soma),
+      base: "em 3 achados de hoje",
+      fala: ["[excited] {n} a menos, em três achados de hoje.", "[excited] {n} a menos em três achados.", "[excited] {n} a menos!", "[excited] olha esses três achados!"],
+      valor: { tipo: "reais", n: soma },
+    };
+  const maior = Math.max(0, ...itens.map((it) => it.pct || 0));
+  if (maior > 0)
+    return { topo: "até", numero: `-${maior}%`, base: "nos 3 achados de hoje", fala: ["[excited] até {n} off, nos três achados de hoje.", "[excited] até {n} off.", "[excited] olha esses três achados!"], valor: { tipo: "pct", n: maior } };
+  return { topo: "só 3 passaram hoje", numero: "3", base: "qual é o melhor?", fala: ["[curious] só três achados passaram hoje. qual é o melhor?", "[curious] qual é o melhor?"], valor: { tipo: "misterio", n: 0 } };
 }
 
 /** Top 3 e setup: 32 batidas, com os lugares/pecas mais lentos (~21s). */
@@ -180,17 +257,19 @@ export const SEGUNDOS_TOP3 = Number(segundosAte(32, TRECHOS_TOP3).toFixed(3));
 /** As 3 ofertas ja vem ordenadas pela nota (1o lugar primeiro). */
 export function montarRoteiroTop3(ofertas: OfertaRoteiro[]): RoteiroTop3 {
   if (ofertas.length < 3) throw new Error("Top 3 precisa de 3 ofertas.");
+  const itens = ofertas.slice(0, 3).map((o) => ({
+    titulo: nomeCurto(o.titulo),
+    loja: nomeLoja(o.loja),
+    preco: o.preco,
+    precoAntigo: o.preco_antigo && o.preco_antigo > o.preco ? o.preco_antigo : null,
+    pct: descontoReal(o),
+  }));
   return {
     modelo: "top3",
     segundos: SEGUNDOS_TOP3,
     bpm: BPM,
-    itens: ofertas.slice(0, 3).map((o) => ({
-      titulo: nomeCurto(o.titulo),
-      loja: nomeLoja(o.loja),
-      preco: o.preco,
-      precoAntigo: o.preco_antigo && o.preco_antigo > o.preco ? o.preco_antigo : null,
-      pct: descontoReal(o),
-    })),
+    itens,
+    abertura: aberturaTop3(itens),
     // capa: o resumo com os 3 produtos e precos (salvavel)
     capaMs: Math.round(segundosAte(27.2, TRECHOS_TOP3) * 1000),
   };
@@ -232,9 +311,43 @@ export interface RoteiroRaioX {
   leituras: number;
   cta: { linha1: string; destaque: string; envio: string };
   capaMs: number;
+  abertura: Abertura;
 }
 
 export const SEGUNDOS_RAIOX = 24.9;
+
+/** Raio-x: o desconto que a loja anuncia vira a pergunta; caro ou barato abre com o preco e a foto. */
+export function aberturaRaioX(preco: number, pctLoja: number, inflado: boolean, chute: boolean): Abertura {
+  if (chute)
+    return {
+      topo: "pagaria",
+      numero: reaisTela(preco),
+      base: "nisso? caro ou barato?",
+      foto: true,
+      fala: ["[curious] pagaria {n} nisso? caro ou barato?", "[curious] {n}. caro ou barato?", "[curious] caro ou barato?"],
+      valor: { tipo: "reais", n: preco },
+    };
+  const temPct = pctLoja > 0;
+  const numero = temPct ? `-${pctLoja}%` : reaisTela(preco);
+  const valor = temPct ? { tipo: "pct" as const, n: pctLoja } : { tipo: "reais" as const, n: preco };
+  if (inflado)
+    return {
+      topo: "a loja diz",
+      numero,
+      base: "é de verdade?",
+      foto: true,
+      fala: temPct ? ["[skeptical] {n} off. é de verdade?", "[skeptical] é de verdade?"] : ["[skeptical] {n}. esse desconto é de verdade?", "[skeptical] é de verdade?"],
+      valor,
+    };
+  return {
+    topo: "bom demais",
+    numero,
+    base: "pra ser verdade?",
+    foto: true,
+    fala: temPct ? ["[curious] {n} off. bom demais pra ser verdade?", "[curious] bom demais pra ser verdade?"] : ["[curious] {n}. bom demais pra ser verdade?", "[curious] bom demais pra ser verdade?"],
+    valor,
+  };
+}
 
 /**
  * So vale fazer o raio-x quando a historia tem final verdadeiro: hoje e o menor preco em 30 dias
@@ -267,6 +380,7 @@ export function montarRoteiroRaioX(o: OfertaRoteiro, p: ProvaRaioX, variante?: "
     cta: { linha1: "o link tá no", destaque: "grupo do whats", envio: chute ? "segue que amanhã tem outro chute" : "segue que amanhã tem mais raio-x" },
     // capa: o veredito (carimbo + preco), no centro seguro
     capaMs: 19_300,
+    abertura: aberturaRaioX(o.preco, descontoReal(o), p.inflado, chute),
   };
 }
 
@@ -292,6 +406,19 @@ export interface RoteiroShowNota {
   itens: ItemShowNota[];
   cta: { linha1: string; destaque: string; envio: string };
   capaMs: number;
+  abertura: Abertura;
+}
+
+/** Show da nota: a nota da campea e o numero; quem tirou fica pro fim. */
+export function aberturaShowNota(nota: number): Abertura {
+  return {
+    topo: "uma oferta tirou",
+    numero: String(nota),
+    sufixo: "/100",
+    base: "adivinha qual",
+    fala: ["[curious] uma oferta tirou {n} de cem hoje. adivinha qual?", "[curious] nota {n} de cem. adivinha qual?", "[curious] nota {n}. qual?", "[curious] adivinha qual?"],
+    valor: { tipo: "nota", n: nota },
+  };
 }
 
 export const SEGUNDOS_SHOWNOTA = 20.9;
@@ -331,6 +458,7 @@ export function montarRoteiroShowNota(ofertas: Array<OfertaRoteiro & { nota: num
     cta: { linha1: "o link tá no", destaque: "grupo do whats", envio: "segue que amanhã tem mais show" },
     // capa: a campea revelada com a nota cheia e a medalha
     capaMs: 15_600,
+    abertura: aberturaShowNota(Math.max(0, Math.min(100, Math.round(tres[0].nota)))),
   };
 }
 
@@ -348,7 +476,17 @@ export interface RoteiroSetup {
   itens: ItemSetup[];
   total: number;
   capaMs: number;
+  abertura: Abertura;
 }
+
+/** Setup: o total e o final do video, entao a abertura e o chute (numero misterioso). */
+export const ABERTURA_SETUP: Abertura = {
+  topo: "montei um setup",
+  numero: "R$ ?",
+  base: "chuta quanto deu",
+  fala: ["[curious] montei um setup só com ofertas de hoje. chuta quanto deu?", "[curious] chuta quanto deu esse setup?"],
+  valor: { tipo: "misterio", n: 0 },
+};
 
 /** Papel da peca no setup pela categoria do gancho (ganchos.ts); null = nao e peca de setup. */
 export const GRUPOS_SETUP: Array<{ grupo: string; papel: string; categorias: string[] }> = [
@@ -385,5 +523,6 @@ export function montarRoteiroSetup(ofertas: Array<OfertaRoteiro & { papel: strin
     total: Math.round(itens.reduce((t, it) => t + it.preco, 0) * 100) / 100,
     // capa: o resumo com as 3 pecas e o total
     capaMs: Math.round(segundosAte(27.2, TRECHOS_TOP3) * 1000),
+    abertura: ABERTURA_SETUP,
   };
 }
