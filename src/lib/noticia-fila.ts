@@ -46,7 +46,8 @@ function pasta(): string {
 export function lerModoNoticia(): ModoNoticia {
   const row = getDb().prepare("SELECT valor FROM configuracoes WHERE chave = 'noticia_modo'").get() as { valor: string } | undefined;
   const v = row?.valor;
-  return v === "previa" || v === "desligado" ? v : "ativo";
+  // padrao "previa": o formato so publica sozinho depois que o arthur aprovar (noticia_modo = ativo)
+  return v === "ativo" || v === "desligado" ? v : "previa";
 }
 
 export function definirModoNoticia(m: ModoNoticia): void {
