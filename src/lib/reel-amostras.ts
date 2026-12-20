@@ -138,6 +138,7 @@ async function rodar(pasta: string, antecipacao: boolean): Promise<void> {
       raiox
         ? { titulo: raiox.oferta.titulo, video: (c) => gerarReelRaioX(raiox.oferta, raiox.prova, { variante: "caroubarato", ...comClipe(c) }) }
         : "nenhuma oferta com histórico para o caro ou barato hoje",
+    noticia: () => "notícia sai pela API /api/v1/noticia (precisa da notícia conferida)",
     shownota: () => (ofertas.length >= 3 ? { titulo: ofertas[0].titulo, video: (c) => gerarReelShowNota(ofertas, comClipe(c)) } : "menos de 3 ofertas hoje"),
   };
 

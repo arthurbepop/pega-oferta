@@ -1,0 +1,24 @@
+{
+  "acao": "publicar",
+  "noticia": {
+    "manchete": ["um perfume brasileiro", "passou a dior e a armani"],
+    "fonte": "bloomberg · euromonitor",
+    "data": "17/12/2026",
+    "fonte_url": "https://www.bloomberglinea.com.br/negocios/como-o-boticario-superou-dior-e-armani-e-virou-um-gigante-global-da-beleza-de-r-38-bi/",
+    "numero": { "valor": "1º", "rotulo": "linha masculina mais vendida do mundo em 2025" },
+    "vencedor": "malbec",
+    "rivais": ["dior", "1 million", "acqua di gio"],
+    "curiosidade": { "titulo": "o segredo vem do vinho", "texto": "álcool de uva envelhecido em barril de carvalho francês. a ideia tem mais de 20 anos e hoje são mais de 14 versões." },
+    "pergunta": "qual malbec vale cada pila?",
+    "grupo": "grupo de perfumes",
+    "foto_url": "https://http2.mlstatic.com/D_NQ_NP_2X_718925-MLA115206200231_072026-F.webp",
+    "falas": {
+      "gancho": ["[surprised] um perfume brasileiro passou a dior e a armani. e você provavelmente já sentiu esse cheiro.", "[surprised] um perfume brasileiro passou a dior e a armani."],
+      "numero": ["[excited] é o malbec, do boticário. segundo a bloomberg, a linha mais vendida do mundo em 2025.", "[excited] é o malbec, o mais vendido do mundo em 2025."],
+      "ranking": ["[playful] passou dior, um milhão e acqua di gio. de uma vez.", "[playful] passou os três de uma vez."],
+      "curiosidade": ["[curious] o segredo? álcool de uva, envelhecido em barril de carvalho.", "[curious] o segredo vem do vinho."],
+      "chamada": ["[friendly] e aí, qual malbec vale cada pila? responde aqui embaixo.", "[friendly] qual malbec vale cada pila?"]
+    },
+    "legenda": "um perfume brasileiro passou a dior e a armani 😳\n\nsegundo a bloomberg (dados da euromonitor, 17/12), a linha malbec, do boticário, foi a fragrância masculina mais vendida do mundo no varejo em 2025. passou dior, rabanne 1 million e acqua di gio.\n\nqual malbec vale cada pila pra você? comenta aqui 👇\n\nmalbec com preço conferido no grupo de perfumes do dois pila, de graça: link na bio.\n\n#malbec #boticario #perfumemasculino #perfume #doispila"
+  }
+}

@@ -2538,6 +2538,413 @@
     return { desenhar, amostras, respiro, marcas: { gancho: 0, scan: segDe(4), prova: segDe(8.3), veredito: segDe(18.3), chamada: segDe(24.2) } };
   }
 
+  // ---------- modelo "noticia" (~22,5s): plantao do dois pila ----------
+  // 0s     abertura: manchete + foto ja no quadro 0, faixa de plantao com a fonte
+  // ~4,5s  o numero: o dado central bate na tela (carimbo), com a fonte embaixo
+  // ~9s    o ranking: o vencedor sobe ao topo e os rivais sao riscados um a um
+  // ~13,5s a curiosidade: o "por que" em uma frase
+  // ~17,5s a chamada: pergunta para os comentarios + grupo
+  // fim    empurrao de volta para a abertura (loop)
+  const PAUSAS_NOTICIA = [[6, 1], [14, 1], [21.5, 1], [27.5, 1], [33.5, 0.5]];
+  function criarCenaNoticia(d, rec) {
+    const R = d.roteiro;
+    const img = rec.img;
+    const base = criarCena(
+      { roteiro: { titulo: R.vencedor, loja: "", preco: 1, precoAntigo: null, pct: 0, gancho: ["", ""], prova: { tipo: "urgencia", linha: "", selo: "corre" }, seloGancho: "achadao", cta: {} } },
+      { img }
+    );
+    const K = base.kit;
+    const ESC = "#0b1020";
+    const VERM = "#ff3b30";
+    const { uDe, segDe, respiro } = relogioDe(PAUSAS_NOTICIA);
+    const FIM = 36;
+
+    const escuro = new OffscreenCanvas(W, H);
+    {
+      const g = escuro.getContext("2d");
+      const grad = g.createRadialGradient(W / 2, H * 0.4, 80, W / 2, H * 0.4, H * 0.85);
+      grad.addColorStop(0, "#1b2442");
+      grad.addColorStop(1, ESC);
+      g.fillStyle = grad;
+      g.fillRect(0, 0, W, H);
+      const rnd = mulberry32(31);
+      for (let i = 0; i < 7000; i++) {
+        g.fillStyle = rnd() < 0.5 ? "rgba(255,255,255,0.025)" : "rgba(0,0,0,0.25)";
+        g.fillRect(rnd() * W, rnd() * H, 2, 2);
+      }
+    }
+    function fundoEscuro(ctx) {
+      ctx.drawImage(escuro, 0, 0);
+      const passo = 60;
+      const off = (VIVO * 9) % passo;
+      ctx.strokeStyle = "rgba(250,202,21,0.05)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let x = -passo + off; x < W + passo; x += passo) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, H);
+      }
+      for (let y = -passo + off; y < H + passo; y += passo) {
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+      }
+      ctx.stroke();
+    }
+    /** Faixa de plantao: "AO VIVO" piscando + fonte e data correndo (relogio real). */
+    function faixa(ctx, y, k = 1) {
+      if (k <= 0) return;
+      ctx.save();
+      ctx.translate(0, (1 - k) * -140);
+      ctx.fillStyle = C.tinta;
+      ctx.fillRect(0, y, W, 76);
+      ctx.fillStyle = C.amarelo;
+      ctx.fillRect(0, y + 76, W, 6);
+      // selo fixo
+      fonte(ctx, 800, 34, "Mono");
+      const selo = "PLANTÃO";
+      const ws = ctx.measureText(selo).width + 70;
+      ctx.fillStyle = VERM;
+      ctx.fillRect(0, y, ws + 20, 76);
+      const pisca = 0.55 + 0.45 * Math.sin(VIVO * Math.PI * 2);
+      ctx.beginPath();
+      ctx.arc(30, y + 38, 9, 0, TAU);
+      ctx.fillStyle = `rgba(255,255,255,${pisca})`;
+      ctx.fill();
+      ctx.fillStyle = C.branco;
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "left";
+      ctx.fillText(selo, 52, y + 40);
+      // letreiro correndo
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(ws + 20, y, W, 76);
+      ctx.clip();
+      fonte(ctx, 800, 32, "Mono");
+      const txt = `   ${R.fonte.toUpperCase()} · ${R.data}   ·   ${R.vencedor.toUpperCase()}   ·  CADA PILA CONFERIDO  `;
+      const wt = ctx.measureText(txt).width;
+      const off = (VIVO * 110) % wt;
+      ctx.fillStyle = C.branco;
+      for (let x = ws + 20 - off; x < W; x += wt) ctx.fillText(txt, x, y + 40);
+      ctx.restore();
+      ctx.restore();
+    }
+    function etiqueta(ctx, u, u0, u1, txt, y, { destaque = "", claro = false, tam = 50 } = {}) {
+      if (u < u0 - 0.05 || u > u1 + 0.3) return;
+      const k = u0 < 0 ? 1 : mola(u, u0, MOLA.pulo);
+      const sai = E.inCubic(prog(u, u1, u1 + 0.25));
+      fonte(ctx, 800, tam, "Mono");
+      const partes = destaque ? txt.split(destaque) : [txt];
+      const wTxt = ctx.measureText(txt.toUpperCase()).width;
+      const w = wTxt + 64;
+      em(ctx, W / 2, y + sai * 20, k * (1 - sai * 0.3), k, 0, 1 - sai, () => {
+        caixa(ctx, -w / 2, -tam * 0.88, w, tam * 1.76, 14, claro ? C.branco : C.tinta, 0, 0);
+        let x = -wTxt / 2;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        partes.forEach((p, i) => {
+          const s = p.toUpperCase();
+          ctx.fillStyle = claro ? C.tinta : C.branco;
+          ctx.fillText(s, x, 4);
+          x += ctx.measureText(s).width;
+          if (i < partes.length - 1) {
+            const d2 = destaque.toUpperCase();
+            const wd = ctx.measureText(d2).width;
+            rr(ctx, x - 6, -tam * 0.6, wd + 12, tam * 1.24, 8);
+            ctx.fillStyle = C.amarelo;
+            ctx.fill();
+            ctx.fillStyle = C.tinta;
+            ctx.fillText(d2, x, 4);
+            x += wd;
+          }
+        });
+      });
+    }
+    /** Chip da fonte (sempre com a data): a prova de que a noticia foi conferida. */
+    function chipFonte(ctx, y, k, claro) {
+      if (k <= 0) return;
+      em(ctx, W / 2, y + (1 - k) * 30, 1, 1, 0, k, () => {
+        fonte(ctx, 500, 34, "Mono");
+        const t = `fonte: ${R.fonte} · ${R.data}`;
+        const w = ctx.measureText(t).width + 56;
+        rr(ctx, -w / 2, -32, w, 64, 32);
+        ctx.fillStyle = claro ? "rgba(17,24,39,0.08)" : "rgba(255,255,255,0.10)";
+        ctx.fill();
+        ctx.fillStyle = claro ? C.tinta : "rgba(255,255,255,0.85)";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(t, 0, 2);
+      });
+    }
+    /** Barra de progresso fina no pe (mostra que e curto e quanto falta). */
+    function progresso(ctx, u, claro) {
+      const k = clamp(u / FIM);
+      ctx.fillStyle = claro ? "rgba(17,24,39,0.15)" : "rgba(255,255,255,0.15)";
+      ctx.fillRect(110, 1760, W - 220, 6);
+      ctx.fillStyle = C.amarelo;
+      ctx.fillRect(110, 1760, (W - 220) * k, 6);
+    }
+    function pilinha(ctx, im, x, y, largura, k, rot = 0) {
+      if (!im || k <= 0) return;
+      em(ctx, x, y + (1 - k) * 160, k, k, rot, 1, () => imagemCentrada(ctx, im, 0, 0, largura));
+    }
+
+    // ---- cenas ----
+    const card = { x: 190, y: 760, w: 700, h: 640 };
+    function cenaGancho(ctx, u, parado) {
+      const uu = parado ? 5 : u;
+      faixa(ctx, 150, 1);
+      // manchete ja inteira no quadro 0; o marca-texto passa por baixo nos primeiros meio segundo
+      const tam = R.manchete[0].length > 20 || R.manchete[1].length > 20 ? 80 : 94;
+      K.linhaMascara(ctx, R.manchete[0], W / 2, 430, tam, 800, "Display", C.branco, 1);
+      K.linhaMascara(ctx, R.manchete[1], W / 2, 430 + tam * 1.22, tam, 800, "Display", C.tinta, 1, { marcaTexto: C.amarelo, kMarca: 1 });
+      const resp = 0.012 * Math.max(0, balanco(uu - Math.floor(uu), 2, 6));
+      K.cardProduto(ctx, card, uu, 1 + resp, -0.02, prog(uu, 1, 1.8), 1);
+      pilinha(ctx, img.pl_chocado, 900, 1330, 240, parado ? 1 : mola(uu, 1.6, MOLA.geleia), 0.12);
+      chipFonte(ctx, 1520, parado ? 1 : mola(uu, 2.2, MOLA.rapida), false);
+    }
+    function cenaNumero(ctx, u) {
+      K.brilhosNoAr(ctx, u, C.amarelo);
+      faixa(ctx, 150, 1);
+      // carimbo do numero com poeira de tinta no impacto
+      const u0 = 7.6;
+      const kk = prog(u, u0, u0 + 0.35);
+      const s = lerp(2.4, 1, E.outExpo(kk)) * (1 + 0.06 * balanco(u - u0 - 0.35, 2.5, 6));
+      if (u > u0 + 0.3 && u < u0 + 1.6) {
+        const kp = prog(u, u0 + 0.3, u0 + 1.6);
+        for (let i = 0; i < 16; i++) {
+          const r = mulberry32(700 + i);
+          const ang = r() * TAU;
+          const dist = lerp(160, 420, E.outCubic(kp)) * (0.7 + r() * 0.5);
+          ctx.beginPath();
+          ctx.arc(W / 2 + Math.cos(ang) * dist, 720 + Math.sin(ang) * dist * 0.6, (1 - kp) * (7 + r() * 11), 0, TAU);
+          ctx.fillStyle = i % 2 ? C.amarelo : C.laranja;
+          ctx.fill();
+        }
+      }
+      em(ctx, W / 2, 720, s, s, -0.03, clamp(kk * 3), () => {
+        const v = R.numero.valor;
+        const tam = v.length <= 3 ? 400 : v.length <= 5 ? 300 : 220;
+        fonte(ctx, 900, tam, NUM === "Numeros" ? "Numeros" : "Display");
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const w = ctx.measureText(v).width + 120;
+        caixa(ctx, -w / 2, -tam * 0.62, w, tam * 1.24, 40, C.amarelo, 16, 8);
+        numero(ctx, v, 0, tam * 0.04, tam, C.tinta);
+      });
+      // rotulo em ate 2 linhas, subindo da mascara
+      fonte(ctx, 800, 70, "Display");
+      const linhas = quebrarLinhas(ctx, R.numero.rotulo, 900, 2);
+      linhas.forEach((l, i) => K.linhaMascara(ctx, l, W / 2, 1110 + i * 88, 70, 800, "Display", C.tinta, mola(u, 8.4 + i * 0.3, MOLA.rapida)));
+      // miniatura do produto entrando pela lateral
+      const km = mola(u, 9.2, MOLA.pulo);
+      if (img.foto && km > 0) em(ctx, 230 - (1 - km) * 400, 1400, km, km, -0.08, 1, () => {
+        caixa(ctx, -120, -120, 240, 240, 30, C.branco, 10, 5);
+        ctx.save();
+        rr(ctx, -112, -112, 224, 224, 24);
+        ctx.clip();
+        const k = Math.min(200 / img.foto.width, 200 / img.foto.height);
+        ctx.drawImage(img.foto, (-img.foto.width * k) / 2, (-img.foto.height * k) / 2, img.foto.width * k, img.foto.height * k);
+        ctx.restore();
+      });
+      pilinha(ctx, img.pl_surpreso, 900, 1440, 210, mola(u, 9.6, MOLA.geleia), 0.08);
+      chipFonte(ctx, 1640, mola(u, 9, MOLA.rapida), true);
+    }
+    function cenaRanking(ctx, u) {
+      faixa(ctx, 150, 1);
+      etiqueta(ctx, u, 15.2, 40, "o ranking", 360, { destaque: "ranking", tam: 56 });
+      const nomes = [...R.rivais, R.vencedor];
+      const n = nomes.length;
+      const alto = 150;
+      const gap = 34;
+      const y0 = 520;
+      // vencedor comeca embaixo e sobe para o topo (16,5 a 18); os rivais descem uma posicao
+      const kSobe = E.inOutCubic(prog(u, 16.4, 18));
+      const posDe = (i) => (i === n - 1 ? lerp(n - 1, 0, kSobe) : lerp(i, i + 1, kSobe));
+      nomes.forEach((nome, i) => {
+        const ehV = i === n - 1;
+        const kE = mola(u, 15.4 + i * 0.25, MOLA.pulo);
+        if (kE <= 0) return;
+        const pos = posDe(i);
+        const y = y0 + pos * (alto + gap);
+        const x = W / 2 + (1 - kE) * (i % 2 ? 900 : -900);
+        const esc = ehV ? 1 + 0.06 * Math.sin(Math.PI * kSobe) : 1;
+        // risco do rival: um por um depois da subida
+        const kR = ehV ? 0 : E.outCubic(prog(u, 18.4 + i * 0.55, 18.8 + i * 0.55));
+        em(ctx, x, y + alto / 2, esc, esc, ehV ? -0.01 * kSobe : 0, 1, () => {
+          const w = 860;
+          caixa(ctx, -w / 2, -alto / 2, w, alto, 26, ehV ? C.amarelo : kR > 0 ? "#e5e7eb" : C.branco, ehV ? 14 : 8, 6);
+          // posicao
+          const lugar = Math.round(pos) + 1;
+          fonte(ctx, 800, 58, "Mono");
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = C.tinta;
+          ctx.fillText(`${lugar}º`, -w / 2 + 40, 4);
+          fonte(ctx, 800, nome.length > 16 ? 52 : 62, "Display");
+          ctx.fillStyle = kR > 0 ? C.cinza : C.tinta;
+          ctx.fillText(nome, -w / 2 + 170, 4);
+          if (ehV && img.foto) {
+            ctx.save();
+            rr(ctx, w / 2 - 140, -alto / 2 + 14, 122, alto - 28, 18);
+            ctx.clip();
+            ctx.fillStyle = C.branco;
+            ctx.fill();
+            const k = Math.min(110 / img.foto.width, (alto - 36) / img.foto.height);
+            ctx.drawImage(img.foto, w / 2 - 79 - (img.foto.width * k) / 2, -(img.foto.height * k) / 2, img.foto.width * k, img.foto.height * k);
+            ctx.restore();
+          }
+          if (kR > 0) {
+            ctx.save();
+            ctx.strokeStyle = VERM;
+            ctx.lineWidth = 12;
+            ctx.lineCap = "round";
+            ctx.beginPath();
+            const xa = -w / 2 + 150;
+            const xb = lerp(xa, w / 2 - 40, kR);
+            ctx.moveTo(xa, 8);
+            ctx.lineTo(xb, -2);
+            ctx.stroke();
+            ctx.restore();
+          }
+        });
+      });
+      const kc = mola(u, 18.2, MOLA.geleia);
+      pilinha(ctx, img.pl_comemorando, 880, 1520, 300, kc, 0.06 * Math.sin(u * Math.PI));
+      chipFonte(ctx, 1640, mola(u, 16, MOLA.rapida), false);
+    }
+    function cenaCuriosidade(ctx, u) {
+      K.brilhosNoAr(ctx, u, C.amarelo);
+      K.marca(ctx, false);
+      etiqueta(ctx, u, 22.7, 40, "por quê?", 470, { destaque: "por quê?", tam: 52 });
+      fonte(ctx, 800, 84, "Display");
+      const tl = quebrarLinhas(ctx, R.curiosidade.titulo, 920, 2);
+      tl.forEach((l, i) => K.linhaMascara(ctx, l, W / 2, 640 + i * 104, 84, 800, "Display", C.tinta, mola(u, 23.1 + i * 0.25, MOLA.rapida), i === tl.length - 1 ? { marcaTexto: C.amarelo, kMarca: E.outCubic(prog(u, 23.6, 24.3)) } : {}));
+      const yT = 640 + tl.length * 104 + 60;
+      const kc = mola(u, 24, MOLA.pulo);
+      em(ctx, W / 2, yT + 170, kc, kc, -0.012, 1, () => {
+        caixa(ctx, -450, -170, 900, 340, 30, C.branco, 12, 6);
+        fonte(ctx, 500, 46, "Display");
+        const ls = quebrarLinhas(ctx, R.curiosidade.texto, 800, 4);
+        ctx.fillStyle = C.tinta;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        const y0 = -((ls.length - 1) * 62) / 2;
+        ls.forEach((l, i) => {
+          const k = clamp(prog(u, 24.3 + i * 0.35, 24.7 + i * 0.35));
+          ctx.globalAlpha = k;
+          ctx.fillText(l, -400, y0 + i * 62 + (1 - k) * 14);
+        });
+        ctx.globalAlpha = 1;
+      });
+      pilinha(ctx, img.pl_lupa, 860, 1560, 300, mola(u, 25, MOLA.geleia), 0.05 * Math.sin(u * Math.PI * 0.5));
+    }
+    function cenaCta(ctx, u) {
+      K.brilhosNoAr(ctx, u, C.amarelo);
+      K.marca(ctx, true);
+      pilinha(ctx, img.pl_celular, W / 2, 700, 380, mola(u, 28.7, MOLA.pulo) * 0.92, 0.04 * Math.sin(u * Math.PI));
+      fonte(ctx, 800, 84, "Display");
+      const pl = quebrarLinhas(ctx, R.pergunta, 900, 2);
+      pl.forEach((l, i) => K.linhaMascara(ctx, l, W / 2, 1140 + i * 106, 84, 800, "Display", i === pl.length - 1 ? C.tinta : C.branco, mola(u, 29 + i * 0.3, MOLA.rapida), i === pl.length - 1 ? { marcaTexto: C.amarelo, kMarca: E.outCubic(prog(u, 29.5, 30.2)) } : {}));
+      etiqueta(ctx, u, 30.6, 40, "responde nos comentários", 1420, { claro: true, destaque: "comentários", tam: 40 });
+      etiqueta(ctx, u, 31.4, 40, `${R.grupo}, de graça: link na bio`, 1540, { claro: true, destaque: "de graça", tam: 36 });
+      K.toque(ctx, u, 31.8, W / 2 + 300, 1540);
+    }
+
+    function amostras(t) {
+      const u = uDe(t);
+      const rapido = [
+        [6.8, 7.4],
+        [7.6, 8.1],
+        [14.6, 15.2],
+        [16.4, 18],
+        [22.1, 22.6],
+        [28.1, 28.6],
+        [35.3, 36],
+      ];
+      return rapido.some(([a, b]) => u >= a && u <= b) ? 8 : 1;
+    }
+
+    function desenhar(ctx, t) {
+      const u = uDe(t);
+      ctx.save();
+      const tremer = (u0, amp) => {
+        if (u < u0) return;
+        const a = amp * Math.exp(-(u - u0) / 0.3);
+        if (a > 0.1) ctx.translate(a * ruido1(u * 24, 3), a * ruido1(u * 24, 12));
+      };
+      tremer(0, 14);
+      tremer(7.6, 26);
+      tremer(18, 12);
+      const empurra = (a, b, desA, desB, dir = "x") => {
+        const k = E.inOutExpo(prog(u, a, b));
+        const dx = dir === "x" ? W : 0;
+        const dy = dir === "y" ? H : 0;
+        ctx.save();
+        ctx.translate(-k * dx, -k * dy);
+        desA();
+        ctx.restore();
+        ctx.save();
+        ctx.translate((1 - k) * dx, (1 - k) * dy);
+        desB();
+        ctx.restore();
+      };
+      // camera: avanco lento na abertura (escala log)
+      const A = () => {
+        fundoEscuro(ctx);
+        ctx.save();
+        const z = zoomLog(1, 1.04, clamp(u / 7));
+        ctx.translate(W / 2, H / 2);
+        ctx.scale(z, z);
+        ctx.translate(-W / 2, -H / 2);
+        cenaGancho(ctx, u, false);
+        ctx.restore();
+      };
+      const N = () => {
+        K.fundo(ctx, u, false);
+        cenaNumero(ctx, u);
+      };
+      const RK = () => {
+        fundoEscuro(ctx);
+        cenaRanking(ctx, u);
+      };
+      const CU = () => {
+        K.fundo(ctx, u, false);
+        cenaCuriosidade(ctx, u);
+      };
+      const T = () => {
+        K.fundo(ctx, u, true);
+        cenaCta(ctx, u);
+      };
+      if (u < 6.8) A();
+      else if (u < 7.3) empurra(6.8, 7.3, A, N, "y");
+      else if (u < 14.6) N();
+      else if (u < 15.1) empurra(14.6, 15.1, N, RK);
+      else if (u < 22.1) RK();
+      else if (u < 22.6) empurra(22.1, 22.6, RK, CU, "y");
+      else if (u < 28.1) CU();
+      else if (u < 28.6) empurra(28.1, 28.6, CU, T);
+      else if (u < 35.3) T();
+      else empurra(35.3, 36, T, () => {
+        fundoEscuro(ctx);
+        cenaGancho(ctx, 5, true);
+      });
+      const claro = (u >= 7.3 && u < 14.6) || (u >= 22.6 && u < 28.1);
+      if (u < 35.3) progresso(ctx, u, claro);
+      // flash no carimbo do numero e na subida do vencedor
+      for (const [u0, a] of [
+        [7.6, 0.4],
+        [18, 0.3],
+      ]) {
+        if (u >= u0 && u < u0 + 0.3) {
+          ctx.fillStyle = `rgba(255,255,255,${a * (1 - prog(u, u0, u0 + 0.3))})`;
+          ctx.fillRect(-100, -100, W + 200, H + 200);
+        }
+      }
+      ctx.restore();
+    }
+    return { desenhar, amostras, respiro, marcas: { gancho: 0, numero: segDe(7), ranking: segDe(15), curiosidade: segDe(22.5), chamada: segDe(28.5) } };
+  }
+
   // ---------- modelo "show da nota" (~21s): game show das notas do dois pila ----------
   // 0-2s   gancho: palco, 3 silhuetas misteriosas, "qual oferta leva a maior nota hoje?"
   // 2-7s   3o lugar: iris revela o produto, anel de nota enche, vai pro placar
@@ -3077,7 +3484,7 @@
     const bctx = buf.getContext("2d", { alpha: false });
     ctx.imageSmoothingQuality = "high";
     bctx.imageSmoothingQuality = "high";
-    const cena = d.roteiro.modelo === "setup" ? criarCenaSetup(d, { img }) : d.roteiro.modelo === "top3" ? criarCenaTop3(d, { img }) : d.roteiro.modelo === "raiox" ? criarCenaRaioX(d, { img }) : d.roteiro.modelo === "shownota" ? criarCenaShowNota(d, { img }) : criarCena(d, { img });
+    const cena = d.roteiro.modelo === "setup" ? criarCenaSetup(d, { img }) : d.roteiro.modelo === "top3" ? criarCenaTop3(d, { img }) : d.roteiro.modelo === "raiox" ? criarCenaRaioX(d, { img }) : d.roteiro.modelo === "shownota" ? criarCenaShowNota(d, { img }) : d.roteiro.modelo === "noticia" ? criarCenaNoticia(d, { img }) : criarCena(d, { img });
     // TikTok ganha um final mais longo (o endereco parado na tela pra dar tempo de ler)
     const EXTRA = d.buscaFinal ? 2.5 : 0;
     // Clipe real de antecipacao (so nas previas por enquanto): abre com o clipe ate o instante antes do

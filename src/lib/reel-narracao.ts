@@ -19,8 +19,9 @@ import type { AudioAac } from "./mp4-simples";
 import { serieDoReel } from "./reel-serie";
 import type { Abertura, RoteiroRaioX, RoteiroReel, RoteiroSetup, RoteiroShowNota, RoteiroTop3 } from "./reel-roteiro";
 import { PAUSAS_ACHADO, PAUSAS_TOP3, segundosAte } from "./reel-roteiro";
+import { marcasNoticia, type RoteiroNoticia } from "./reel-noticia";
 
-type Roteiro = RoteiroReel | RoteiroTop3 | RoteiroRaioX | RoteiroShowNota | RoteiroSetup;
+type Roteiro = RoteiroReel | RoteiroTop3 | RoteiroRaioX | RoteiroShowNota | RoteiroSetup | RoteiroNoticia;
 
 export type NomeVoz = "celina" | "roberta" | "paulo";
 
@@ -155,6 +156,10 @@ export function falasDoRoteiro(r: Roteiro): Fala[] {
 
 function falasBase(r: Roteiro): Fala[] {
   const modelo = "modelo" in r ? r.modelo : "adivinha";
+  if (modelo === "noticia") {
+    const n = r as RoteiroNoticia;
+    return (["gancho", "numero", "ranking", "curiosidade", "chamada"] as const).map((marca) => ({ marca, opcoes: n.falas[marca] }));
+  }
   if (modelo === "top3") {
     const t = r as RoteiroTop3;
     const item = (i: number, lugar: string): Fala => ({
@@ -354,6 +359,7 @@ export function marcasPadrao(r: Roteiro): Record<string, number> {
   if (modelo === "top3") return { gancho: 0, terceiro: t(4, PAUSAS_TOP3), segundo: t(10, PAUSAS_TOP3), primeiro: t(16, PAUSAS_TOP3), resumo: t(24, PAUSAS_TOP3) };
   if (modelo === "setup") return { gancho: 0, peca1: t(4, PAUSAS_TOP3), peca2: t(10, PAUSAS_TOP3), peca3: t(16, PAUSAS_TOP3), resumo: t(24, PAUSAS_TOP3) };
   if (modelo === "adivinha") return { gancho: 0, preco: t(3.44, PAUSAS_ACHADO), chamada: t(18.45, PAUSAS_ACHADO) };
+  if (modelo === "noticia") return marcasNoticia();
   return {}; // raio-x e show da nota tem tempo variavel: so o motor sabe as marcas
 
 }

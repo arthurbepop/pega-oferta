@@ -34,8 +34,9 @@ PAUSAS = {
     "top3": [(8.2, 1), (14.2, 1), (20.5, 1.5), (29, 1.5)],
     "raiox": [(5.6, 1), (7.5, 1), (11.4, 1.5), (13.6, 1.5), (16.8, 1), (21.5, 1.5), (23.4, 0.5), (28.5, 1.5)],
     "shownota": [(8.3, 1.5), (14.3, 1.5), (17.5, 1), (23, 1), (28.5, 1)],
+    "noticia": [(6, 1), (14, 1), (21.5, 1), (27.5, 1), (33.5, 0.5)],
 }
-BATIDAS = {"achado": 24, "top3": 32, "raiox": 30, "shownota": 30}
+BATIDAS = {"achado": 24, "top3": 32, "raiox": 30, "shownota": 30, "noticia": 36}
 
 
 def seg(u, pausas):
@@ -483,6 +484,34 @@ def rufar_e_aplausos(mix, p):
     mix.por(ler(R / "sfx" / "jayfrosting-cheer.mp3"), seg(18.1, p), 0.35)
     riser_volta(28.9, 29.3)(mix, p)
 
+
+# ---------- noticia (plantao do dois pila) ----------
+def eventos_noticia():
+    ev = [(0, "impacto", 0.7), (0, "soco", 0.6), (0.1, "celesta", 0.45), (0.6, "celesta", 0.4), (1.6, "pop", 0.4), (2.2, "swish", 0.35)]
+    ev += [(6.8, "whoosh", 0.7), (7.6, "impacto", 1.0), (7.6, "soco", 0.9), (7.8, "shimmer", 0.4)]  # carimbo do numero
+    ev += [(8.4, "pop", 0.45), (8.7, "pop", 0.4), (9.2, "swish", 0.45), (9.6, "pop_agudo", 0.4)]
+    ev += [(14.6, "whoosh", 0.7, -0.4)]
+    ev += [(15.4 + i * 0.25, "tick", 0.4, -0.3 + i * 0.2) for i in range(4)]  # linhas do ranking
+    ev += [(18.0, "ding", 0.6), (18.1, "shimmer", 0.4)]  # vencedor no topo
+    ev += [(18.4 + i * 0.55, "rabisco", 0.55, 0.3) for i in range(3)]  # rivais riscados
+    ev += [(22.1, "whoosh", 0.7, 0.4), (22.7, "pop_agudo", 0.45), (23.6, "swish", 0.4), (24.0, "pop", 0.5)]
+    ev += [(28.1, "whoosh_grande", 0.7), (28.7, "pop", 0.5), (30.6, "pop_agudo", 0.45), (31.4, "pop", 0.45), (31.8, "toque", 0.7), (31.9, "ding", 0.4)]
+    ev += [(35.3, "whoosh", 0.7, -0.5)]
+    return ev
+
+
+def subida_ranking(mix, p):
+    a, b = seg(16.4, p), seg(18.0, p)
+    mix.por(s_riser(b - a), a, 0.55)
+    riser_volta(34.8, 35.3)(mix, p)
+
+
+import sys
+if sys.argv[1:] == ["noticia"]:
+    montar("trilha-noticia", "noticia", eventos_noticia(), extras=subida_ranking)
+    shutil.rmtree(_tmp, ignore_errors=True)
+    print("efeitos:", "earshot" if TEM_EARSHOT else "sintetizados")
+    sys.exit(0)
 
 montar("trilha-com-de", "achado", eventos_achado(True), extras=riser_volta(22.6, 23.15))
 montar("trilha-sem-de", "achado", eventos_achado(False), extras=riser_volta(22.6, 23.15))
