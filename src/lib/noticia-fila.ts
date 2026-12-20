@@ -30,6 +30,8 @@ export interface RegistroNoticia {
   noticia: NoticiaEntrada;
   detalhe?: string;
   critica?: string;
+  narracao?: string;
+  voz?: string;
   video?: string;
   publicada_em?: string;
   resultados?: Array<{ rede: string; ok: boolean; detalhe: string }>;
@@ -121,6 +123,10 @@ async function processar(r: RegistroNoticia): Promise<void> {
     const arq = `${r.id}.mp4`;
     fs.writeFileSync(path.join(pasta(), arq), v.mp4);
     r.video = arq;
+    r.narracao = v.narracao;
+    r.voz = v.voz;
+    // sem narracao a noticia nao sai: a voz e metade do formato
+    if (v.narracao !== "ok") c.graves.push(`sem narração (${v.narracao})`), (c.aprovado = false);
     r.critica = c.aprovado ? `aprovado${c.leves.length ? ` (avisos: ${c.leves.join("; ")})` : ""}` : `reprovado: ${c.graves.join("; ")}`;
     if (!c.aprovado) {
       r.estado = "recusada";

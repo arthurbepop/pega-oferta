@@ -9,13 +9,14 @@ if (!arq) {
   console.error("uso: scripts/noticia.mjs <arquivo.json> [--publicar]");
   process.exit(2);
 }
-try {
-  const env = fs.readFileSync(".env", "utf8");
-  for (const l of env.split(/\r?\n/)) {
-    const m = l.match(/^([A-Z0-9_]+)=(.*)$/);
-    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^"|"$/g, "");
-  }
-} catch {}
+for (const arqEnv of [".env.local", ".env"]) {
+  try {
+    for (const l of fs.readFileSync(arqEnv, "utf8").split(/\r?\n/)) {
+      const m = l.match(/^([A-Z0-9_]+)=(.*)$/);
+      if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim().replace(/^"|"$/g, "");
+    }
+  } catch {}
+}
 const corpo = JSON.parse(fs.readFileSync(arq, "utf8"));
 corpo.acao = process.argv.includes("--publicar") ? "publicar" : "previa";
 const F = await import("../src/lib/noticia-fila.ts");
@@ -29,7 +30,7 @@ for (let i = 0; i < 120; i++) {
   await esperar(5000);
   const x = F.lerNoticia(r.registro.id);
   if (x && !["recebida", "gerando", "publicando"].includes(x.estado)) {
-    console.log(JSON.stringify({ id: x.id, estado: x.estado, critica: x.critica, detalhe: x.detalhe, video: x.video ? `dados/noticias/${x.video}` : null, resultados: x.resultados }, null, 2));
+    console.log(JSON.stringify({ id: x.id, estado: x.estado, critica: x.critica, narracao: x.narracao, voz: x.voz, detalhe: x.detalhe, video: x.video ? `dados/noticias/${x.video}` : null, resultados: x.resultados }, null, 2));
     process.exit(x.estado === "falhou" || x.estado === "recusada" ? 1 : 0);
   }
 }

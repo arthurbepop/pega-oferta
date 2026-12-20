@@ -2746,7 +2746,7 @@
         ctx.drawImage(img.foto, (-img.foto.width * k) / 2, (-img.foto.height * k) / 2, img.foto.width * k, img.foto.height * k);
         ctx.restore();
       });
-      pilinha(ctx, img.pl_surpreso, 900, 1440, 210, mola(u, 9.6, MOLA.geleia), 0.08);
+      pilinha(ctx, img.pl_surpreso, 930, 1530, 190, mola(u, 9.6, MOLA.geleia), 0.08);
       chipFonte(ctx, 1640, mola(u, 9, MOLA.rapida), true);
     }
     function cenaRanking(ctx, u) {
@@ -3559,7 +3559,7 @@
 
     // selo da serie ("raio-x do preço #12") no alto, so no comeco: diz o que e e puxa o proximo episodio
     const seloSerie = (c, t) => {
-      if (!d.selo) return;
+      if (!d.selo || d.roteiro.modelo === "noticia") return;
       // com a abertura de impacto o selo so entra depois dela: o quadro 0 e so o gancho
       const s0 = d.roteiro.abertura ? 2.1 : 0.25;
       const a = Math.min(prog(t, s0, s0 + 0.35), 1 - prog(t, s0 + 3.35, s0 + 3.75));
