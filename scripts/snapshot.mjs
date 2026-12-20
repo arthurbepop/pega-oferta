@@ -71,6 +71,13 @@ export function gerarSnapshot(arquivoDb = dbPath) {
 /** Tabelas de passagem: as linhas somem sozinhas (ex.: trava de envio liberada), encolher e normal. */
 const TABELAS_TRANSITORIAS = new Set(["envios_claim"]);
 
+/**
+ * Tabelas com limpeza normal do proprio bot (ofertas descartadas com mais de 7 dias em db.ts,
+ * esteira descartada e precos bloqueados nos ajustes unicos). Encolher um pouco e rotina;
+ * so e critico se perder mais que esta fracao de uma vez (sinal de banco apagado ou trocado).
+ */
+const TABELAS_COM_LIMPEZA = { ofertas: 0.05, grupo_esteira: 0.05, preco_loja: 0.05 };
+
 function compararSnapshots(base, atual) {
   const problemas = [];
   const mudancas = [];
@@ -80,6 +87,12 @@ function compararSnapshots(base, atual) {
       problemas.push(`Tabela ausente: ${t}`);
     } else if (atual.tabelas[t] < base.tabelas[t] && TABELAS_TRANSITORIAS.has(t)) {
       mudancas.push(`Tabela ${t} (transitoria): ${base.tabelas[t]} -> ${atual.tabelas[t]}`);
+    } else if (
+      atual.tabelas[t] < base.tabelas[t] &&
+      t in TABELAS_COM_LIMPEZA &&
+      base.tabelas[t] - atual.tabelas[t] <= Math.max(1, Math.floor(base.tabelas[t] * TABELAS_COM_LIMPEZA[t]))
+    ) {
+      mudancas.push(`Tabela ${t} (limpeza de rotina): ${base.tabelas[t]} -> ${atual.tabelas[t]}`);
     } else if (atual.tabelas[t] < base.tabelas[t]) {
       problemas.push(`Tabela ${t} perdeu registros: ${base.tabelas[t]} -> ${atual.tabelas[t]}`);
     } else if (atual.tabelas[t] > base.tabelas[t]) {
