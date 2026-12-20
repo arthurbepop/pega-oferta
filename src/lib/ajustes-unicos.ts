@@ -11,6 +11,14 @@ import { mandarRelatorio } from "./relatorio-diario";
 
 const AJUSTES: Array<{ chave: string; aplicar: () => void }> = [
   {
+    // 20/12/2026: o teste da landing gravava no banco real quando rodava na pasta de producao.
+    // Remove as visitas/cliques "tiktok" de 14/12 que vieram do teste (nao havia nenhuma real em 16/12).
+    chave: "limpar_landing_teste_2026_12_20",
+    aplicar: () => {
+      getDb().prepare("DELETE FROM landing_eventos WHERE dia = '2026-12-14' AND origem = 'tiktok'").run();
+    },
+  },
+  {
     // 08/12/2026: janela 07h a meia-noite (combinado em 07/12) e X com 30 posts por dia
     chave: "ajuste_volume_2026_12_08",
     aplicar: () => {

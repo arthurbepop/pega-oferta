@@ -1,6 +1,14 @@
-import test from "node:test";
+// Banco temporario: este teste grava eventos e nao pode tocar o dados/ real.
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { origemDe, destinoDe, registrarEvento, resumoLanding } from "../src/lib/landing-eventos.ts";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pega-oferta-landing-"));
+process.env.PEGA_DADOS_DIR = tmpDir;
+const { origemDe, destinoDe, registrarEvento, resumoLanding } = await import("../src/lib/landing-eventos.ts");
+after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
 test("origem vem do ?o= ou do referrer", () => {
   assert.equal(origemDe("ig", ""), "instagram");
