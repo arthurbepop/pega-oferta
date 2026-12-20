@@ -1,7 +1,8 @@
 /**
  * Clipes reais do gancho de antecipacao (Pexels e Pixabay, uso comercial liberado), baixados no PC
  * pela API oficial de cada um e guardados em dados/clipes. So as previas usam por enquanto.
- * Chaves no .env: PEXELS_API_KEY e PIXABAY_API_KEY (contas gratis).
+ * Chaves no .env: PEXELS_API_KEY e PIXABAY_API_KEY (contas gratis). Cada modelo tem uma lista de
+ * clipes em ordem de preferencia; vale o primeiro cujo banco tem chave (o Pexels pausou chaves novas).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -13,15 +14,17 @@ export interface ClipeDoModelo {
   base: "pexels" | "pixabay";
   numero: number;
   pagina: string;
+  /** Vazio: vem da API do banco no download. */
   autor: string;
-  corte: number;
+  /** Segundo do clipe logo antes do desfecho; null = o motor acha sozinho. */
+  corte: number | null;
   desfecho: string;
 }
 
 interface ConfigClipes {
   intro: number;
   outro: number;
-  modelos: Partial<Record<ModeloReel, ClipeDoModelo>>;
+  modelos: Partial<Record<ModeloReel, ClipeDoModelo[]>>;
   licencas: Record<string, string>;
 }
 
@@ -54,46 +57,64 @@ export function escolherArquivoPexels(arquivos: ArquivoPexels[]): string | null 
   return [...mp4].sort((a, b) => nota(a) - nota(b))[0].link;
 }
 
-async function urlDoVideo(c: ClipeDoModelo): Promise<string> {
+async function urlDoVideo(c: ClipeDoModelo): Promise<{ url: string; autor: string }> {
   if (c.base === "pexels") {
     const r = await fetch(`https://api.pexels.com/videos/videos/${c.numero}`, { headers: { Authorization: (process.env.PEXELS_API_KEY || "").trim() } });
     if (!r.ok) throw new Error(`Pexels respondeu ${r.status}`);
     const j = (await r.json()) as { video_files?: ArquivoPexels[] };
     const link = escolherArquivoPexels(j.video_files || []);
     if (!link) throw new Error("Pexels sem arquivo mp4 para esse clipe");
-    return link;
+    return { url: link, autor: (j as { user?: { name?: string } }).user?.name || "" };
   }
   const r = await fetch(`https://pixabay.com/api/videos/?key=${encodeURIComponent((process.env.PIXABAY_API_KEY || "").trim())}&id=${c.numero}`);
   if (!r.ok) throw new Error(`Pixabay respondeu ${r.status}`);
-  const j = (await r.json()) as { hits?: Array<{ videos?: Record<string, { url?: string }> }> };
+  const j = (await r.json()) as { hits?: Array<{ user?: string; videos?: Record<string, { url?: string }> }> };
   const v = j.hits?.[0]?.videos || {};
   const url = v.large?.url || v.medium?.url || v.small?.url;
   if (!url) throw new Error("Pixabay sem arquivo para esse clipe");
-  return url;
+  return { url, autor: j.hits?.[0]?.user || "" };
+}
+
+/** O clipe do modelo que da pra usar: o primeiro ja baixado, ou o primeiro cujo banco tem chave. */
+export function escolherClipe(lista: ClipeDoModelo[], baixado: (c: ClipeDoModelo) => boolean): ClipeDoModelo | { motivo: string } {
+  const pronto = lista.find(baixado) || lista.find((c) => !chaveQueFalta(c.base));
+  if (pronto) return pronto;
+  const faltam = [...new Set(lista.map((c) => chaveQueFalta(c.base)))].join(" ou ");
+  return { motivo: lista.length ? `falta a chave ${faltam} no .env` : "sem clipe escolhido para esse modelo" };
 }
 
 /** Baixa (ou pega do cache) o clipe do modelo e devolve pronto pro motor; o motivo quando nao der. */
 export async function clipeDoModelo(modelo: ModeloReel): Promise<{ clipe: ClipeAntecipacao; info: ClipeDoModelo; licenca: string } | { motivo: string }> {
   const cfg = configClipes();
-  const c = cfg.modelos[modelo];
-  if (!c) return { motivo: "sem clipe escolhido para esse modelo" };
-  const arq = path.join(pastaClipes(), `${c.id}.mp4`);
+  const arqDe = (c: ClipeDoModelo) => path.join(pastaClipes(), `${c.id}.mp4`);
+  const escolha = escolherClipe(cfg.modelos[modelo] || [], (c) => fs.existsSync(arqDe(c)));
+  if ("motivo" in escolha) return escolha;
+  const c = { ...escolha };
+  const arq = arqDe(c);
+  const meta = arq.replace(/\.mp4$/, ".json");
   if (!fs.existsSync(arq)) {
-    const falta = chaveQueFalta(c.base);
-    if (falta) return { motivo: `falta a chave ${falta} no .env` };
     try {
-      const url = await urlDoVideo(c);
-      const r = await fetch(url);
+      const v = await urlDoVideo(c);
+      const r = await fetch(v.url);
       if (!r.ok) throw new Error(`download respondeu ${r.status}`);
       fs.mkdirSync(pastaClipes(), { recursive: true });
       fs.writeFileSync(arq, Buffer.from(await r.arrayBuffer()));
+      fs.writeFileSync(meta, JSON.stringify({ autor: v.autor }));
     } catch (e) {
       return { motivo: `não baixou o clipe: ${e instanceof Error ? e.message : String(e)}` };
     }
   }
-  const inicio = Math.max(0, c.corte - cfg.intro);
+  if (!c.autor) {
+    try {
+      c.autor = (JSON.parse(fs.readFileSync(meta, "utf8")) as { autor?: string }).autor || "";
+    } catch {
+      // sem o nome do autor o card mostra so o banco
+    }
+  }
+  const corte = c.corte && c.corte > 0 ? c.corte : 0;
   return {
-    clipe: { bytes: fs.readFileSync(arq), inicio, corte: c.corte, intro: c.corte - inicio, outro: cfg.outro },
+    // corte 0: o motor acha o desfecho sozinho e devolve onde cortou
+    clipe: { bytes: fs.readFileSync(arq), inicio: corte ? Math.max(0, corte - cfg.intro) : 0, corte, intro: corte ? Math.min(cfg.intro, corte) : cfg.intro, outro: cfg.outro },
     info: c,
     licenca: cfg.licencas[c.base] || "",
   };

@@ -31,7 +31,7 @@ export interface ItemAmostra {
   critica?: string;
   titulo?: string;
   /** So nas previas com antecipacao: o clipe real usado, de onde veio e a licenca. */
-  clipe?: { desfecho: string; pagina: string; autor: string; base: string; licenca: string };
+  clipe?: { desfecho: string; pagina: string; autor: string; base: string; licenca: string; corte?: number; auto?: boolean };
   /** Por que a previa saiu sem o clipe (sem chave, download falhou). */
   semClipe?: string;
 }
@@ -177,7 +177,7 @@ async function rodar(pasta: string, antecipacao: boolean): Promise<void> {
         bytes: v.mp4.length,
         critica: c.graves.length ? c.graves.join("; ") : "aprovado",
         titulo: plano.titulo,
-        ...(infoClipe ? { clipe: infoClipe } : {}),
+        ...(infoClipe ? { clipe: { ...infoClipe, corte: v.corteClipe, auto: v.corteAuto } } : {}),
         ...(semClipe ? { semClipe } : {}),
       });
     } catch (e) {

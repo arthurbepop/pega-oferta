@@ -2999,6 +2999,66 @@
     }
   }
 
+  /**
+   * Instante do desfecho de um clipe sem corte marcado: amostra o clipe a cada 0,1 s numa miniatura
+   * cinza e devolve o ponto logo antes da maior mudanca de imagem (o estouro, a queda, o jato). Deixa
+   * espaco para a entrada antes e para o desfecho depois.
+   */
+  async function acharDesfecho(video, intro, outro) {
+    const dur = video.duration || 0;
+    const passo = 0.1;
+    const cv = new OffscreenCanvas(48, 48);
+    const c = cv.getContext("2d", { willReadFrequently: true });
+    const ir = (t) =>
+      new Promise((ok) => {
+        let feito = false;
+        const fim = () => {
+          if (feito) return;
+          feito = true;
+          video.removeEventListener("seeked", fim);
+          ok();
+        };
+        video.addEventListener("seeked", fim);
+        video.currentTime = t;
+        setTimeout(fim, 4000);
+      });
+    const cinzaEm = async (t) => {
+      await ir(t);
+      c.drawImage(video, 0, 0, 48, 48);
+      const px = c.getImageData(0, 0, 48, 48).data;
+      const cinza = new Float32Array(48 * 48);
+      for (let i = 0; i < cinza.length; i++) cinza[i] = px[i * 4] * 0.3 + px[i * 4 + 1] * 0.59 + px[i * 4 + 2] * 0.11;
+      return cinza;
+    };
+    const diferenca = (a, b) => {
+      let dif = 0;
+      for (let i = 0; i < a.length; i++) dif += Math.abs(a[i] - b[i]);
+      return dif / a.length;
+    };
+    // 1a passada a cada 0,1 s acha o trecho; a 2a, quadro a quadro, acha o quadro exato da virada
+    let antes = null;
+    let melhor = { t: Math.min(dur / 2, intro + 1), dif: -1 };
+    for (let t = 0; t < dur - 0.05; t += passo) {
+      const cinza = await cinzaEm(t);
+      if (antes) {
+        const dif = diferenca(cinza, antes);
+        if (t - passo >= intro && t <= dur - outro && dif > melhor.dif) melhor = { t: t - passo, dif };
+      }
+      antes = cinza;
+    }
+    const q = 1 / 30;
+    let fino = { t: melhor.t, dif: -1 };
+    antes = await cinzaEm(melhor.t);
+    for (let t = melhor.t + q; t <= melhor.t + passo + q / 2; t += q) {
+      const cinza = await cinzaEm(t);
+      const dif = diferenca(cinza, antes);
+      if (dif > fino.dif) fino = { t: t - q, dif };
+      antes = cinza;
+    }
+    // o corte fica no ultimo quadro antes da virada: o desfecho comeca exatamente quando o clipe volta
+    return Math.max(intro, fino.t + q / 2);
+  }
+
   window.renderReel = async function renderReel(d) {
     AVISOS = [];
     NUM = d.fontes.some((f) => f.nome === "Numeros") ? "Numeros" : "Mono";
@@ -3023,7 +3083,8 @@
     // Clipe real de antecipacao (so nas previas por enquanto): abre com o clipe ate o instante antes do
     // desfecho (INTRO), corta pro video do dois pila e mostra o desfecho no fim (OUTRO), antes de recomecar.
     // d.clipe = { url, inicio, corte, intro, outro } em segundos do clipe.
-    const CL = d.clipe || null;
+    // Sem corte marcado, o motor acha sozinho o instante do desfecho (a maior virada de imagem do clipe).
+    const CL = d.clipe ? { ...d.clipe } : null;
     const INTRO_Q = CL ? Math.round(CL.intro * FPS) : 0;
     const OUTRO_Q = CL ? Math.round(CL.outro * FPS) : 0;
     const CENA_Q = Math.round((d.roteiro.segundos + EXTRA) * FPS);
@@ -3040,6 +3101,11 @@
         video.onerror = () => erro(new Error("o clipe não abriu no navegador"));
         setTimeout(() => erro(new Error("o clipe demorou demais para abrir")), 30000);
       });
+      if (!(CL.corte > 0)) {
+        CL.corte = await acharDesfecho(video, CL.intro, CL.outro);
+        CL.inicio = Math.max(0, CL.corte - CL.intro);
+        CL.auto = true;
+      }
     }
     /** Segundo do clipe que o quadro f mostra, ou null quando o quadro e do video do dois pila. */
     const tempoDoClipe = (f) => {
@@ -3246,7 +3312,7 @@
         const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 });
         saida[f] = b64(new Uint8Array(await blob.arrayBuffer()));
       }
-      return { quadrosJpeg: saida };
+      return { quadrosJpeg: saida, ...(CL ? { corteClipe: CL.corte, corteAuto: Boolean(CL.auto) } : {}) };
     }
 
     let codec = "";
@@ -3304,6 +3370,6 @@
     enc.close();
     if (falha) return { erro: falha };
     for (let i = 1; i < quadros.length; i++) if (quadros[i].ts <= quadros[i - 1].ts) return { erro: "codificador gerou quadros fora de ordem" };
-    return { codec, avcC, quadros: quadros.map((q) => ({ b64: q.b64, chave: q.chave })), critica: { avisos: AVISOS, medidas }, marcas: cena.marcas || {}, duracao: CENA_Q / FPS, intro: INTRO_Q / FPS, outro: OUTRO_Q / FPS };
+    return { codec, avcC, quadros: quadros.map((q) => ({ b64: q.b64, chave: q.chave })), critica: { avisos: AVISOS, medidas }, marcas: cena.marcas || {}, duracao: CENA_Q / FPS, intro: INTRO_Q / FPS, outro: OUTRO_Q / FPS, ...(CL ? { corteClipe: CL.corte, corteAuto: Boolean(CL.auto) } : {}) };
   };
 })();

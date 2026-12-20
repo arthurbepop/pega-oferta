@@ -13,7 +13,7 @@ interface Item {
   segundos?: number;
   critica?: string;
   titulo?: string;
-  clipe?: { desfecho: string; pagina: string; autor: string; base: string; licenca: string };
+  clipe?: { desfecho: string; pagina: string; autor: string; base: string; licenca: string; corte?: number; auto?: boolean };
   semClipe?: string;
 }
 
@@ -99,10 +99,10 @@ export function AmostrasReels() {
 
       <p className="mt-3 max-w-xl text-xs text-tinta-3">
         As prévias com antecipação abrem com um clipe real (Pexels ou Pixabay, uso comercial liberado), cortam pro dois pila logo antes do desfecho e
-        mostram o desfecho no fim. Os clipes baixam pela API de cada banco e ficam em <code>dados/clipes</code>.
+        mostram o desfecho no fim. Os clipes baixam pela API de cada banco e ficam em <code>dados/clipes</code>. Basta uma das chaves: hoje o Pixabay cobre os 6 modelos.
         {estado?.chavesQueFaltam && estado.chavesQueFaltam.length > 0 && (
           <span className="mt-1 block font-semibold text-erro">
-            Falta no .env: {estado.chavesQueFaltam.join(" e ")}. Sem a chave, a prévia sai sem o clipe daquele banco.
+            Falta no .env: {estado.chavesQueFaltam.join(" ou ")}. Com uma das duas já dá pra gerar.
           </span>
         )}
       </p>
@@ -145,7 +145,9 @@ export function AmostrasReels() {
                     <a className="underline" href={it.clipe.pagina} target="_blank" rel="noreferrer">
                       {it.clipe.desfecho}
                     </a>{" "}
-                    · {it.clipe.autor} no {it.clipe.base === "pexels" ? "Pexels" : "Pixabay"}
+                    · {it.clipe.autor ? `${it.clipe.autor} no ` : ""}
+                    {it.clipe.base === "pexels" ? "Pexels" : "Pixabay"}
+                    {it.clipe.corte !== undefined && ` · corte em ${it.clipe.corte.toFixed(1)} s${it.clipe.auto ? " (achado sozinho)" : ""}`}
                   </span>
                 )}
                 {it.semClipe && <span className="block font-semibold text-erro">sem clipe: {it.semClipe}</span>}

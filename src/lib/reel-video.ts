@@ -130,6 +130,9 @@ type Resultado = {
   duracao?: number;
   /** Clipe de antecipacao: segundos antes do video (intro) e depois dele (outro). */
   intro?: number;
+  /** Onde o clipe cortou (segundo do clipe) e se o motor achou sozinho. */
+  corteClipe?: number;
+  corteAuto?: boolean;
   outro?: number;
 };
 
@@ -251,6 +254,8 @@ export interface VideoReel {
   narracao?: string;
   critica?: CriticaMotor;
   quadrosTotal?: number;
+  corteClipe?: number;
+  corteAuto?: boolean;
 }
 
 export async function gerarReel(
@@ -265,7 +270,7 @@ export async function gerarReel(
   const quadros: QuadroH264[] = r.quadros.map((q) => ({ dados: Buffer.from(q.b64, "base64"), chave: q.chave }));
   const { audio, voz, narracao } = await audioDoReel(roteiro, opcoes.executavel, r);
   const mp4 = montarMp4({ avcC: Buffer.from(r.avcC, "base64"), quadros, largura: LARGURA_REEL, altura: ALTURA_REEL, fps: FPS_REEL, audio });
-  return { mp4, roteiro, audio: audio ? "aac" : "sem trilha", voz, narracao, critica: r.critica, quadrosTotal: quadros.length };
+  return { mp4, roteiro, audio: audio ? "aac" : "sem trilha", voz, narracao, critica: r.critica, quadrosTotal: quadros.length, ...(r.corteClipe !== undefined ? { corteClipe: r.corteClipe, corteAuto: r.corteAuto } : {}) };
 }
 
 /** Quadros soltos em JPEG (conferencia visual, sem codificar video). */
@@ -301,13 +306,13 @@ export async function gerarReelTop3(
   const r = await rodarMotor({ roteiro, imagens, fontes: fontes(), ...(opcoes.soQuadros ? { soQuadros: opcoes.soQuadros } : {}), ...(opcoes.clipe ? { clipe: opcoes.clipe } : {}) }, opcoes.executavel);
   if (opcoes.soQuadros) {
     const quadrosJpeg = Object.fromEntries(Object.entries(r.quadrosJpeg || {}).map(([k, v]) => [Number(k), Buffer.from(v, "base64")]));
-    return { mp4: Buffer.alloc(0), roteiro, audio: "", quadrosJpeg };
+    return { mp4: Buffer.alloc(0), roteiro, audio: "", quadrosJpeg, corteClipe: r.corteClipe, corteAuto: r.corteAuto };
   }
   if (r.erro || !r.avcC || !r.quadros?.length) throw new Error(`Vídeo do Top 3 falhou: ${r.erro || "sem quadros"}`);
   const quadros: QuadroH264[] = r.quadros.map((q) => ({ dados: Buffer.from(q.b64, "base64"), chave: q.chave }));
   const { audio, voz, narracao } = await audioDoReel(roteiro, opcoes.executavel, r);
   const mp4 = montarMp4({ avcC: Buffer.from(r.avcC, "base64"), quadros, largura: LARGURA_REEL, altura: ALTURA_REEL, fps: FPS_REEL, audio });
-  return { mp4, roteiro, audio: audio ? "aac" : "sem trilha", voz, narracao, critica: r.critica, quadrosTotal: quadros.length };
+  return { mp4, roteiro, audio: audio ? "aac" : "sem trilha", voz, narracao, critica: r.critica, quadrosTotal: quadros.length, ...(r.corteClipe !== undefined ? { corteClipe: r.corteClipe, corteAuto: r.corteAuto } : {}) };
 }
 
 async function imagensDoRaioX(r: RoteiroRaioX, loja: string, fotoUrl: string, fotoPronta?: Buffer): Promise<Record<string, string>> {
@@ -345,13 +350,13 @@ export async function gerarReelRaioX(
   const r = await rodarMotor({ roteiro, imagens, fontes: fontes(), ...(opcoes.soQuadros ? { soQuadros: opcoes.soQuadros } : {}), ...(opcoes.clipe ? { clipe: opcoes.clipe } : {}) }, opcoes.executavel);
   if (opcoes.soQuadros) {
     const quadrosJpeg = Object.fromEntries(Object.entries(r.quadrosJpeg || {}).map(([k, v]) => [Number(k), Buffer.from(v, "base64")]));
-    return { mp4: Buffer.alloc(0), roteiro, audio: "", quadrosJpeg };
+    return { mp4: Buffer.alloc(0), roteiro, audio: "", quadrosJpeg, corteClipe: r.corteClipe, corteAuto: r.corteAuto };
   }
   if (r.erro || !r.avcC || !r.quadros?.length) throw new Error(`Vídeo do raio-x falhou: ${r.erro || "sem quadros"}`);
   const quadros: QuadroH264[] = r.quadros.map((q) => ({ dados: Buffer.from(q.b64, "base64"), chave: q.chave }));
   const { audio, voz, narracao } = await audioDoReel(roteiro, opcoes.executavel, r);
   const mp4 = montarMp4({ avcC: Buffer.from(r.avcC, "base64"), quadros, largura: LARGURA_REEL, altura: ALTURA_REEL, fps: FPS_REEL, audio });
-  return { mp4, roteiro, audio: audio ? "aac" : "sem trilha", voz, narracao, critica: r.critica, quadrosTotal: quadros.length };
+  return { mp4, roteiro, audio: audio ? "aac" : "sem trilha", voz, narracao, critica: r.critica, quadrosTotal: quadros.length, ...(r.corteClipe !== undefined ? { corteClipe: r.corteClipe, corteAuto: r.corteAuto } : {}) };
 }
 
 type OfertaShowNota = OfertaRoteiro & { imagem_url: string; nota: number; partes?: Array<{ nome: string; pontos: number; max: number }> };
@@ -380,13 +385,13 @@ export async function gerarReelShowNota(
   const r = await rodarMotor({ roteiro, imagens, fontes: fontes(), ...(opcoes.soQuadros ? { soQuadros: opcoes.soQuadros } : {}), ...(opcoes.clipe ? { clipe: opcoes.clipe } : {}) }, opcoes.executavel);
   if (opcoes.soQuadros) {
     const quadrosJpeg = Object.fromEntries(Object.entries(r.quadrosJpeg || {}).map(([k, v]) => [Number(k), Buffer.from(v, "base64")]));
-    return { mp4: Buffer.alloc(0), roteiro, audio: "", quadrosJpeg };
+    return { mp4: Buffer.alloc(0), roteiro, audio: "", quadrosJpeg, corteClipe: r.corteClipe, corteAuto: r.corteAuto };
   }
   if (r.erro || !r.avcC || !r.quadros?.length) throw new Error(`Vídeo do show da nota falhou: ${r.erro || "sem quadros"}`);
   const quadros: QuadroH264[] = r.quadros.map((q) => ({ dados: Buffer.from(q.b64, "base64"), chave: q.chave }));
   const { audio, voz, narracao } = await audioDoReel(roteiro, opcoes.executavel, r);
   const mp4 = montarMp4({ avcC: Buffer.from(r.avcC, "base64"), quadros, largura: LARGURA_REEL, altura: ALTURA_REEL, fps: FPS_REEL, audio });
-  return { mp4, roteiro, audio: audio ? "aac" : "sem trilha", voz, narracao, critica: r.critica, quadrosTotal: quadros.length };
+  return { mp4, roteiro, audio: audio ? "aac" : "sem trilha", voz, narracao, critica: r.critica, quadrosTotal: quadros.length, ...(r.corteClipe !== undefined ? { corteClipe: r.corteClipe, corteAuto: r.corteAuto } : {}) };
 }
 
 /** Reels "setup com ofertas de hoje": 3 pecas de grupos diferentes e o total no fim (batida do top 3). */
@@ -401,11 +406,11 @@ export async function gerarReelSetup(
   const r = await rodarMotor({ roteiro, imagens, fontes: fontes(), ...(opcoes.soQuadros ? { soQuadros: opcoes.soQuadros } : {}), ...(opcoes.clipe ? { clipe: opcoes.clipe } : {}) }, opcoes.executavel);
   if (opcoes.soQuadros) {
     const quadrosJpeg = Object.fromEntries(Object.entries(r.quadrosJpeg || {}).map(([k, v]) => [Number(k), Buffer.from(v, "base64")]));
-    return { mp4: Buffer.alloc(0), roteiro, audio: "", quadrosJpeg };
+    return { mp4: Buffer.alloc(0), roteiro, audio: "", quadrosJpeg, corteClipe: r.corteClipe, corteAuto: r.corteAuto };
   }
   if (r.erro || !r.avcC || !r.quadros?.length) throw new Error(`Vídeo do setup falhou: ${r.erro || "sem quadros"}`);
   const quadros: QuadroH264[] = r.quadros.map((q) => ({ dados: Buffer.from(q.b64, "base64"), chave: q.chave }));
   const { audio, voz, narracao } = await audioDoReel(roteiro, opcoes.executavel, r);
   const mp4 = montarMp4({ avcC: Buffer.from(r.avcC, "base64"), quadros, largura: LARGURA_REEL, altura: ALTURA_REEL, fps: FPS_REEL, audio });
-  return { mp4, roteiro, audio: audio ? "aac" : "sem trilha", voz, narracao, critica: r.critica, quadrosTotal: quadros.length };
+  return { mp4, roteiro, audio: audio ? "aac" : "sem trilha", voz, narracao, critica: r.critica, quadrosTotal: quadros.length, ...(r.corteClipe !== undefined ? { corteClipe: r.corteClipe, corteAuto: r.corteAuto } : {}) };
 }

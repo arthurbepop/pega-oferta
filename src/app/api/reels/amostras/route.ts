@@ -3,9 +3,10 @@ import { NextResponse } from "next/server";
 import { arquivoDeAmostra, estadoAmostras, iniciarAmostrasReels } from "@/lib/reel-amostras";
 import { chaveQueFalta } from "@/lib/clipes-antecipacao";
 
-/** Quais chaves dos bancos de clipes faltam no .env (so o nome, nunca o valor). */
+/** Chaves dos bancos de clipes que faltam no .env, so quando nao tem nenhuma (basta uma). Nunca o valor. */
 function chavesQueFaltam(): string[] {
-  return [chaveQueFalta("pexels"), chaveQueFalta("pixabay")].filter(Boolean);
+  const faltam = [chaveQueFalta("pixabay"), chaveQueFalta("pexels")].filter(Boolean);
+  return faltam.length === 2 ? faltam : [];
 }
 
 export const dynamic = "force-dynamic";
