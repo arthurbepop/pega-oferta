@@ -463,6 +463,36 @@ export const MIGRACOES: readonly Migracao[] = [
       if (!cols.some((c) => c.name === "repost_postado_em")) db.exec("ALTER TABLE ofertas ADD COLUMN repost_postado_em TEXT");
     },
   },
+  {
+    versao: 7,
+    nome: "pauta_do_dia_agentes",
+    aplicar(db) {
+      // Pauta do dia (lib/pauta): ponte entre o time de agentes do OpenBot e o agendador dos Reels
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS pautas (
+          id TEXT PRIMARY KEY,
+          dia TEXT NOT NULL,
+          horario TEXT NOT NULL,
+          rede TEXT NOT NULL,
+          oferta_id TEXT NOT NULL,
+          modelo TEXT NOT NULL,
+          gancho TEXT NOT NULL DEFAULT '',
+          agente TEXT NOT NULL DEFAULT '',
+          experimento TEXT NOT NULL DEFAULT '',
+          origem TEXT NOT NULL DEFAULT '',
+          referencia TEXT NOT NULL DEFAULT '',
+          valida_ate TEXT NOT NULL,
+          estado TEXT NOT NULL DEFAULT 'aprovada',
+          motivo TEXT NOT NULL DEFAULT '',
+          resultado TEXT NOT NULL DEFAULT '',
+          autor TEXT NOT NULL DEFAULT '',
+          criado_em TEXT NOT NULL,
+          atualizado_em TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_pautas_slot ON pautas(dia, horario, rede, estado);
+      `);
+    },
+  },
 ];
 
 export const VERSAO_SCHEMA = MIGRACOES[MIGRACOES.length - 1].versao;

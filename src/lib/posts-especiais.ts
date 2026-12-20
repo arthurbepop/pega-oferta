@@ -23,6 +23,7 @@ import { gerarArteCorre } from "./arte-corre";
 import { enviarFotoPrivada, enviarTextoPrivado } from "./operacao-respostas";
 import { relogioNoFuso } from "./fuso";
 import { gerandoAmostrasReels } from "./reel-trava";
+import { pautaParaVideo, registrarResultadoPauta } from "./pauta";
 import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
@@ -716,6 +717,23 @@ export async function tickPostsEspeciais(): Promise<string[]> {
               : (modelo === "raiox" || modelo === "caroubarato") && raiox
                 ? [raiox.oferta]
                 : ofertas.slice(0, 1);
+        // Fork (20/12/2026): pauta do dia do time de agentes (lib/pauta). Em simulacao so registra o
+        // que faria; sem pauta valida (vencida, oferta fora dos filtros, OpenBot fora) segue o fluxo acima.
+        const pp = pautaParaVideo("tiktok", hora, dia, ofertasDoDiaParaReel(undefined, 60));
+        if (pp) {
+          const outras = ofertas.filter((o) => o.id !== pp.oferta.id);
+          if ((pp.modelo === "raiox" || pp.modelo === "caroubarato") && raiox && raiox.oferta.id === pp.oferta.id) {
+            modelo = pp.modelo;
+            usadas = [raiox.oferta];
+          } else if ((pp.modelo === "top3" || pp.modelo === "shownota") && outras.length >= 2) {
+            modelo = pp.modelo;
+            usadas = [pp.oferta, ...outras].slice(0, 3);
+          } else {
+            modelo = "adivinha";
+            usadas = [pp.oferta];
+          }
+          notas.push(`reels tiktok ${hora}: pauta ${pp.pauta.id} (${pp.pauta.agente || "agente"}) -> ${modelo}`);
+        }
         let r: { ok: boolean; detalhe: string };
         try {
           definirSerieDoReel({ ...montarSerie(modelo, (series[modelo] || 0) + 1, usadas[0]?.titulo || ""), rede: "tiktok" });
@@ -744,6 +762,7 @@ export async function tickPostsEspeciais(): Promise<string[]> {
         const semCota = !r.ok && /sem cota/.test(r.detalhe);
         if (r.ok || semCota || desistir(chave, dia)) marcarFeito(chave, dia);
         notas.push(`reels tiktok ${hora} (${modelo}): ${r.ok ? "ok" : r.detalhe}`);
+        if (pp) registrarResultadoPauta(pp.pauta.id, r.ok, { rede: "tiktok", horario: hora, modelo, oferta_id: usadas[0]?.id, detalhe: r.detalhe.slice(0, 200) });
         if (r.ok) {
           const atual = lerConfigPostsEspeciais();
           const contagem = { ...(atual.reels_series || {}) };
