@@ -1,3 +1,4 @@
+import { avaliacaoDaOferta } from "./contexto-nota";
 import { prepararTelegramHtml, whatsSemMarcacao } from "./telegram-formato";
 import { fotoComMarca } from "./marca-dagua";
 import {
@@ -316,6 +317,24 @@ export async function enviarParaConexao(
   }
 }
 
+
+function protegerPreco(oferta: Oferta, expresso = false): string | null {
+  if (expresso) {
+    oferta.preco_antigo = null;
+    oferta.desconto_pct = null;
+    oferta.imagem_url = "";
+    return null;
+  }
+  const a = avaliacaoDaOferta(oferta);
+  if (a.pior_recorrente) return "Preço em quarentena: mais caro que em dois dias recentes";
+  if (a.de_inflado && a.confianca === "baixa") return "Preço em quarentena: desconto sem referência";
+  if (a.de_inflado) {
+    oferta.preco_antigo = a.de_exibir;
+    oferta.desconto_pct = a.de_exibir ? Math.round(100 * (1 - oferta.preco / a.de_exibir)) : null;
+  }
+  return null;
+}
+
 export async function dispararOferta(
   ofertaId: string,
   ignorarTravas = false
@@ -347,6 +366,8 @@ export async function dispararOferta(
     };
   }
 
+  const veto = protegerPreco(oferta);
+  if (veto) return { ok: false, status: "bloqueado", detalhe: veto, mensagem: "", enviosCriados: 0 };
   const cfg = getConfigOperacao();
   // Gancho do Gemini; o comentario de baixo saiu (o usuario preferiu so o gancho)
   await prepararGanchoDaOferta(oferta);
@@ -627,6 +648,7 @@ export async function dispararOfertaEmGrupos(
     prefixo?: string;
     /** Fork (BUG): sai sem esperar o comentario da IA. */
     semComentario?: boolean;
+    bugExpresso?: boolean;
     /** Fork (BUG): gancho fixo nas outras redes (X), que montam o proprio texto. */
     ganchoRedes?: string;
   } = {}
@@ -639,7 +661,9 @@ export async function dispararOfertaEmGrupos(
   const marca = db.prepare("SELECT * FROM marcas WHERE id = ?").get(oferta.marca_id) as Marca | undefined;
   const templatePadrao =
     marca?.template_mensagem || "🔥 *{{titulo}}*\n\n💰 {{bloco_preco}}\n{{bloco_cupom}}\n\n🛒 {{link}}";
-  await prepararGanchoDaOferta(oferta);
+  const veto = protegerPreco(oferta, opcoes.bugExpresso);
+  if (veto) return { ok: false, status: "bloqueado", detalhe: veto, mensagem: "", imagem_url: "", total: 0, enviados: 0, resultados: [] };
+  if (!opcoes.bugExpresso) await prepararGanchoDaOferta(oferta);
   const comentario = "";
   const prefixo = opcoes.prefixo || "";
   const mensagem = prefixo + (opcoes.mensagemCustom?.trim() || formatarMensagemOferta(oferta, templatePadrao, { comentario }));
@@ -759,7 +783,7 @@ export async function dispararOfertaEmGrupos(
           .prepare("SELECT * FROM conexoes WHERE id = ? AND tipo = 'telegram'")
           .get(destino.slice(PREFIXO_TELEGRAM.length)) as Conexao | undefined;
         // Fork: achado absurdo sai com a arte para compartilhar e a linha "encaminha"
-        const achadoTg = conexao ? await achadoParaDestino(oferta, destino, infoDestino?.nome || "", inicioDoDiaISO()) : null;
+        const achadoTg = conexao && !opcoes.bugExpresso ? await achadoParaDestino(oferta, destino, infoDestino?.nome || "", inicioDoDiaISO()) : null;
         const mensagemTg = achadoTg ? mensagemCanal + achadoTg.linha : mensagemCanal;
         const r = conexao
           ? await enviarParaConexao(conexao, mensagemTg, oferta.imagem_url || "", achadoTg?.arte)
@@ -793,7 +817,7 @@ export async function dispararOfertaEmGrupos(
         continue;
       }
       // Fork: achado absurdo (grupos do WhatsApp; canal do WhatsApp nao, la nao da pra encaminhar igual)
-      const achadoWa = destino.endsWith("@g.us") ? await achadoParaDestino(oferta, destino, infoDestino?.nome || "", inicioDoDiaISO()) : null;
+      const achadoWa = !opcoes.bugExpresso && destino.endsWith("@g.us") ? await achadoParaDestino(oferta, destino, infoDestino?.nome || "", inicioDoDiaISO()) : null;
       const mensagemWa = achadoWa ? mensagemCanal + achadoWa.linha : mensagemCanal;
       try {
         const res = await fetch(`${WA_URL}/enviar`, {

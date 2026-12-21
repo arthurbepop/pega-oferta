@@ -513,6 +513,9 @@ export function motivoDescarte(g: GrupoAuto, o: OfertaTriagem, regras?: RegrasRe
   if (basico) return basico;
   // Historico de precos + comissao (lib/contexto-nota): com historico, o desconto que vale e o real
   const contexto = contextoDaNota({ ...o, loja });
+  if (contexto.avaliacao?.pior_recorrente) return "Preço mais de 2% acima de ofertas em dois dias recentes";
+  if (contexto.avaliacao?.de_inflado && contexto.avaliacao.confianca === "baixa")
+    return "Desconto sem referência: preço anterior superior ao dobro";
   // La Promotion / EconoMister (fonte confiavel): a verificacao de preco nao descarta
   const confiavel = contexto.fonteConfiavel === true;
   const desconfianca = motivoDesconfianca({ loja, nichos: o.nichos }, confiavel ? undefined : contexto.historico);
@@ -840,6 +843,10 @@ async function enviarUma(
     marcar("enviada");
     return { ok: true, parar: false, detalhe: r.detalhe };
   }
+  if (r.status === "bloqueado" && r.detalhe.startsWith("Preço em quarentena")) {
+    marcar("descartada", r.detalhe);
+    return { ok: false, parar: false, detalhe: r.detalhe };
+  }
   if (r?.status === "erro" && /link oficial/i.test(r.detalhe)) {
     marcar("descartada", "Sem link oficial de loja");
     return { ok: false, parar: false, detalhe: r.detalhe };
@@ -1013,8 +1020,9 @@ export async function dispararBug(
     ignorarTravas: true,
     juntos: true,
     semComentario: true,
+    bugExpresso: true,
     prefixo: PREFIXO_BUG,
-    ganchoRedes: "🚨 bug de preço! corre antes que arrumem",
+    ganchoRedes: "🚨 possível bug de preço! corre antes que arrumem",
     mensagemCustom: opcoes.mensagemCustom,
   });
   if (!r) return { enviadas: 0, detalhe: "Oferta não encontrada." };

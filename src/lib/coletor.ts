@@ -28,7 +28,8 @@ import { finalizarLinkAfiliado } from "./shopee-api";
 import { ehFonteDeTerceiro, fontesTerceirosLiberadas } from "./termos";
 import { canalTelegramDaUrl, lerPostsDaPrevia, urlPreviaTelegram, type PostTelegram } from "./telegram-publico";
 import {
-  INTERVALO_LEITURA_BUG_MS,
+  bugImplicito,
+  esperaLeitura,
   canalDeBug,
   ehSoMarcaDeBug,
   linhaDoAlerta,
@@ -859,6 +860,9 @@ export async function processarListaPechinchou(
 
 /** Ultima leitura de cada canal do Telegram: no maximo uma por minuto, mesmo com o coletor de 20s. */
 const ultimaLeituraTelegram = new Map<string, number>();
+const emLeitura = new Set<string>();
+const falhasTelegram = new Map<string, number>();
+const retomarEm = new Map<string, number>();
 const INTERVALO_TELEGRAM_MS = 60_000;
 /** Na primeira leitura de um canal, so entra o que saiu nessa janela (nao enche a fila de post velho). */
 const JANELA_PRIMEIRA_LEITURA_MS = 30 * 60_000;
@@ -870,10 +874,13 @@ function bancoTelegramPublico() {
 async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string): Promise<ResultadoColeta> {
   const res: ResultadoColeta = { fonte_id: fonte.id, fonte_nome: fonte.nome, lidas: 0, novas: 0, duplicadas: 0, filtradas: 0 };
   const agora = Date.now();
-  // Fork (BUG): La Promotion e EconoMister sao lidos a cada 30s, para o BUG sair junto com eles
+  // Uma consulta em andamento por fonte, inclusive quando o piloto normal concorre com o timer.
   const canalBug = canalDeBug(canal);
-  const intervalo = canalBug ? INTERVALO_LEITURA_BUG_MS : INTERVALO_TELEGRAM_MS;
-  if (agora - (ultimaLeituraTelegram.get(fonte.id) || 0) < intervalo) return res;
+  const intervalo = canalBug ? esperaLeitura(0) - 100 : INTERVALO_TELEGRAM_MS;
+  if (emLeitura.has(fonte.id) || agora < (retomarEm.get(fonte.id) || 0) ||
+      agora - (ultimaLeituraTelegram.get(fonte.id) || 0) < intervalo) return res;
+  emLeitura.add(fonte.id);
+  let retryAfter: string | null = null;
   ultimaLeituraTelegram.set(fonte.id, agora);
 
   try {
@@ -883,6 +890,7 @@ async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string)
     });
     if (!resposta.ok) {
       await resposta.body?.cancel().catch(() => {});
+      retryAfter = resposta.headers.get("retry-after");
       res.erro = `HTTP ${resposta.status} ao ler o canal do Telegram.`;
       return res;
     }
@@ -913,7 +921,19 @@ async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string)
     const { bug: idsBug, anterioresJaLidos } = canalBug
       ? postsDeBug(posts, new Set(novos.map((p) => p.id)))
       : { bug: new Set<number>(), anterioresJaLidos: [] as number[] };
-    const bugsParaDisparar: Array<{ id: string; mensagemCustom?: string }> = [];
+    const recebido = Date.now();
+    const disparar = (id: string, post: PostTelegram, mensagemCustom?: string) => {
+      const pronto = Date.now();
+      void import("./grupos").then(({ dispararBug }) => dispararBug(id, { mensagemCustom }))
+        .then(r => console.log("[bug]", JSON.stringify({ canal, post: post.id, id, enviadas: r.enviadas,
+          origem_ate_leitura_ms: recebido - Date.parse(post.data || ""), preparo_ms: pronto - recebido,
+          disparo_ms: Date.now() - pronto })))
+        .catch(() => console.error("[bug] falha ao disparar", canal, post.id, id));
+    };
+    // Detectar antes da busca de foto ou do processamento de cupons comuns.
+    if (canalBug) for (const post of novos) {
+      if (bugImplicito(canal, post.texto, extrairPrecos(post.texto).preco)) idsBug.add(post.id);
+    }
 
     const processar = async (post: PostTelegram, ehBug: boolean) => {
       // Fork: cupom geral ou aviso de cupom ("cupom 40% no ML as 17h") vai para os cupons automaticos
@@ -921,7 +941,25 @@ async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string)
         res.cupons = (res.cupons || 0) + 1;
         return;
       }
-      const oferta = await parsearTextoOferta(post.texto, marca, true);
+      const priorizarQueda = async (url: string) => {
+        const { preco } = extrairPrecos(post.texto);
+        if (!(preco > 0)) return false;
+        const { chaveDaUrl } = await import("./produto-chave");
+        const chave = chaveDaUrl(url);
+        if (chave) {
+          const { lerObs, chaveCanonica } = await import("./monitor-precos");
+          const dias = new Map<string, number>();
+          for (const o of lerObs(chaveCanonica(chave))) {
+            const idade = agora - Date.parse(o.criado_em);
+            if (idade < 6 * 3600_000 || idade > 30 * 86400_000 || !(o.preco > 0) || o.tipo === "mercado") continue;
+            const dia = o.criado_em.slice(0, 10);
+            dias.set(dia, Math.min(dias.get(dia) ?? Infinity, o.preco));
+          }
+          ehBug = bugImplicito(canal, post.texto, preco, [...dias.values()]);
+        }
+        return ehBug;
+      };
+      const oferta = await parsearTextoOferta(post.texto, marca, true, ehBug || (canalBug ? priorizarQueda : false));
       // Fork (BUG): BUG de loja inteira ("Loja com BUG em Bikes") nao tem preco, mas sai
       const alertaDeLoja = ehBug && oferta.preco <= 0 && !oferta.cupom;
       // Recado, enquete, sorteio: sem preco e sem cupom nao e oferta
@@ -935,6 +973,13 @@ async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string)
         return;
       }
       if (jaExisteRecente(oferta.hash_dedup, oferta.titulo, oferta.url_original, oferta.preco)) {
+        if (ehBug && oferta.preco > 0) {
+          const anterior = db.prepare(`SELECT id FROM ofertas WHERE marca_id = ? AND fonte_id = ?
+            AND hash_dedup = ? AND url_original = ? AND preco = ? AND COALESCE(cupom,'') = ?
+            AND criado_em >= ? ORDER BY criado_em DESC LIMIT 1`).get(marca.id, fonte.id, oferta.hash_dedup,
+            oferta.url_original, oferta.preco, oferta.cupom || "", new Date(Date.now() - 300000).toISOString()) as { id: string } | undefined;
+          if (anterior) disparar(anterior.id, post);
+        }
         res.duplicadas++;
         return;
       }
@@ -965,24 +1010,13 @@ async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string)
         if (oferta.preco > 0 && !ehBug) registrarPrecoHistorico(oferta.hash_dedup, oferta.preco);
         res.novas++;
         if (ehBug) {
-          bugsParaDisparar.push({
-            id,
-            mensagemCustom: alertaDeLoja ? mensagemAlertaDeLoja(post.texto, oferta.url_afiliado) : undefined,
-          });
+          disparar(id, post, alertaDeLoja ? mensagemAlertaDeLoja(post.texto, oferta.url_afiliado) : undefined);
         }
       } finally {
         liberar();
       }
     };
 
-    for (const post of novos) {
-      // "BUG" sozinho nao e oferta: so marca o post anterior (postsDeBug)
-      if (canalBug && ehSoMarcaDeBug(post.texto)) {
-        res.filtradas++;
-        continue;
-      }
-      await processar(post, idsBug.has(post.id));
-    }
     // "BUG" sozinho de um post lido na volta anterior: dispara a oferta que ja foi gravada
     // (ou grava agora, se ela tinha ficado de fora pela faixa de preco)
     for (const idAnterior of anterioresJaLidos) {
@@ -990,27 +1024,21 @@ async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string)
       if (!post) continue;
       const criado = post.data ? new Date(post.data).toISOString() : "";
       const existente = criado
-        ? (db.prepare("SELECT id FROM ofertas WHERE fonte_id = ? AND criado_em = ? LIMIT 1").get(fonte.id, criado) as
+        ? (db.prepare("SELECT id FROM ofertas WHERE fonte_id = ? AND criado_em = ? AND texto_original = ? LIMIT 1").get(fonte.id, criado, post.texto.slice(0, 2000)) as
             | { id: string }
             | undefined)
         : undefined;
-      if (existente) bugsParaDisparar.push({ id: existente.id });
+      if (existente) disparar(existente.id, post);
       else await processar(post, true);
     }
-    // Dispara depois de gravar, sem segurar a coleta das outras fontes
-    if (bugsParaDisparar.length) {
-      const { dispararBug } = await import("./grupos");
-      void (async () => {
-        for (const b of bugsParaDisparar) {
-          const r = await dispararBug(b.id, { mensagemCustom: b.mensagemCustom }).catch((e) => ({
-            enviadas: 0,
-            detalhe: e instanceof Error ? e.message : String(e),
-          }));
-          console.log(`[bug] ${fonte.nome}: ${r.detalhe}`);
-        }
-      })();
+    for (const post of [...novos].sort((a,b) => Number(idsBug.has(b.id)) - Number(idsBug.has(a.id)))) {
+      // "BUG" sozinho nao e oferta: so marca o post anterior (postsDeBug)
+      if (canalBug && ehSoMarcaDeBug(post.texto)) {
+        res.filtradas++;
+        continue;
+      }
+      await processar(post, idsBug.has(post.id));
     }
-
     db.prepare(
       "INSERT INTO telegram_publico (fonte_id, ultimo_post) VALUES (?, ?) ON CONFLICT(fonte_id) DO UPDATE SET ultimo_post = MAX(ultimo_post, excluded.ultimo_post)"
     ).run(fonte.id, posts[posts.length - 1].id);
@@ -1021,6 +1049,16 @@ async function coletarTelegramPublico(fonte: Fonte, marca: Marca, canal: string)
   } catch (err) {
     res.erro = err instanceof Error ? err.message : "Erro ao ler o canal do Telegram.";
     return res;
+  } finally {
+    emLeitura.delete(fonte.id);
+    if (canalBug && res.erro) {
+      const falhas = (falhasTelegram.get(fonte.id) || 0) + 1;
+      falhasTelegram.set(fonte.id, falhas);
+      retomarEm.set(fonte.id, Date.now() + esperaLeitura(falhas, retryAfter));
+    } else {
+      falhasTelegram.delete(fonte.id);
+      retomarEm.delete(fonte.id);
+    }
   }
 }
 
@@ -1343,42 +1381,34 @@ export async function coletarFontesSingleFlight(
   return promessa;
 }
 
-const gBug = globalThis as typeof globalThis & { __pegaBugTelegramRodando?: boolean };
-
 /**
- * Timer dedicado (30s) apenas para canais publicos do Telegram de BUG (EconoMister, LaPromotion),
+ * Timer dedicado por fonte apenas para canais publicos do Telegram de BUG (EconoMister, LaPromotion),
  * desacoplado do ciclo lento do piloto automatico para nao perder janelas rapidas de BUG de preco.
  */
 export async function tickCanaisBugTelegram(opcoes: {
   coletor?: (fonte: Fonte) => Promise<ResultadoColeta>;
 } = {}): Promise<ResultadoColeta[]> {
-  if (gBug.__pegaBugTelegramRodando) return [];
-  gBug.__pegaBugTelegramRodando = true;
-  try {
-    const db = getDb();
-    const fontes = db
-      .prepare("SELECT * FROM fontes WHERE ativa = 1 AND tipo = 'rss'")
-      .all() as unknown as Fonte[];
-    const canaisBug = fontes.filter((f) => {
-      const canal = canalTelegramDaUrl(f.url);
-      return Boolean(canal && canalDeBug(canal));
-    });
-    if (canaisBug.length === 0) return [];
-    const executar = opcoes.coletor || coletarFonteRss;
-    const settled = await Promise.allSettled(canaisBug.map((f) => executar(f)));
-    return settled.map((item, i) => {
-      if (item.status === "fulfilled") return item.value;
-      return {
-        fonte_id: canaisBug[i].id,
-        fonte_nome: canaisBug[i].nome,
-        lidas: 0,
-        novas: 0,
-        duplicadas: 0,
-        filtradas: 0,
-        erro: item.reason instanceof Error ? item.reason.message : "Erro ao ler canal BUG.",
-      };
-    });
-  } finally {
-    gBug.__pegaBugTelegramRodando = false;
-  }
+  const db = getDb();
+  const fontes = db
+    .prepare("SELECT * FROM fontes WHERE ativa = 1 AND tipo = 'rss'")
+    .all() as unknown as Fonte[];
+  const canaisBug = fontes.filter((f) => {
+    const canal = canalTelegramDaUrl(f.url);
+    return Boolean(canal && canalDeBug(canal));
+  });
+  if (canaisBug.length === 0) return [];
+  const executar = opcoes.coletor || coletarFonteRss;
+  const settled = await Promise.allSettled(canaisBug.map((f) => executar(f)));
+  return settled.map((item, i) => {
+    if (item.status === "fulfilled") return item.value;
+    return {
+      fonte_id: canaisBug[i].id,
+      fonte_nome: canaisBug[i].nome,
+      lidas: 0,
+      novas: 0,
+      duplicadas: 0,
+      filtradas: 0,
+      erro: item.reason instanceof Error ? item.reason.message : "Erro ao ler canal BUG.",
+    };
+  });
 }

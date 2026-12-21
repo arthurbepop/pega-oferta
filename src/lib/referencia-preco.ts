@@ -35,6 +35,7 @@ export interface SnapMercado {
 export type Confianca = "alta" | "media" | "baixa" | "nenhuma";
 
 export interface AvaliacaoPreco {
+  pior_recorrente?: boolean;
   confianca: Confianca;
   /** Preco normal do produto (base do desconto verificado). */
   referencia: number | null;
@@ -152,7 +153,19 @@ export function avaliarPreco(entrada: {
   }
   if (mercadoValido && (m!.menor || 0) > 0) base.abaixo_do_mercado = preco < m!.menor! * 0.99;
 
-  if (!referencia) return base;
+  // Sinal de veto, não evidência suficiente para anunciar economia.
+  const diasMaisBaratos = new Set(antigas30
+    .filter(o => o.tipo === "oferta" && preco > 1.02 * o.preco)
+    .map(o => new Date(Date.parse(o.criado_em) - 3 * 3600_000).toISOString().slice(0, 10)));
+  base.pior_recorrente = diasMaisBaratos.size >= 2;
+  if (!referencia) {
+    if ((entrada.de || 0) > 2 * preco || (!entrada.de && informado > 50)) {
+      base.de_exibir = null;
+      base.desconto_informado = 0;
+      base.de_inflado = true;
+    }
+    return base;
+  }
 
   const verificado = Math.max(0, Math.round((1 - preco / referencia) * 100));
   const de = entrada.de && entrada.de > preco ? entrada.de : null;

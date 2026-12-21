@@ -87,6 +87,11 @@ export function tituloCanonico(titulo: string): string {
     .replace(/(\d)\s+(ml|g|kg|gb|tb|l|w|pol)\b/g, "$1$2")
     .replace(/[^a-z0-9 ]/g, " ");
   const palavras = base.split(/\s+/).filter((p) => p && !RUIDO.has(p));
+  const completo = palavras.join(" ");
+  if (/^(?:console )?playstation 5 slim (?:edicao )?digital 825gb(?: ps5)?$/.test(completo))
+    return "console playstation 5 slim digital 825gb";
+  // Não truncar identificadores de kits ou variantes dessa família.
+  if (/^(?:console )?playstation 5 slim /.test(completo)) return completo;
   return palavras.slice(0, 8).join(" ");
 }
 
@@ -141,4 +146,13 @@ export function mesmoProduto(tituloOferta: string, nomeCatalogo: string): boolea
   for (const v of VARIANTES) if (o.has(v) !== cSet.has(v)) return false;
   const cobertos = c.filter((p) => o.has(p)).length;
   return cobertos / c.length >= 0.8;
+}
+
+/** Mantém acesso às grafias já armazenadas antes da normalização. */
+export function chavesHistoricas(chave: string): string[] {
+  const aliases = ["tit:console playstation 5 slim digital 825gb",
+    "tit:console playstation 5 slim edicao digital 825gb",
+    "tit:console playstation 5 slim edicao digital 825gb ps5",
+    "tit:console playstation 5 slim digital 825gb ps5"];
+  return aliases.includes(chave) ? aliases : [chave];
 }

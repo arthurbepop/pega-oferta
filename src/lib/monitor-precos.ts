@@ -19,7 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { getDb } from "./db";
 import { appMLConfigurado, appMLRespondendo, erroTokenML, getML, mlDisponivel, ultimoStatusML } from "./ml-api";
-import { chaveDoProduto, mesmoProduto, tipoDaChave } from "./produto-chave";
+import { chavesHistoricas, chaveDoProduto, mesmoProduto, tipoDaChave } from "./produto-chave";
 import { avaliarPreco, descontoInformado, type ObsPreco, type SnapMercado, type TipoObs } from "./referencia-preco";
 import { consultarMercadoGoogle, usarCota } from "./mercado-google";
 
@@ -59,9 +59,11 @@ function gravarAlias(origem: string, canonica: string) {
 export function lerObs(chave: string): ObsPreco[] {
   if (!chave) return [];
   const desde = new Date(Date.now() - 90 * 86_400_000).toISOString();
+  const chaves = chavesHistoricas(chave);
+  const params = chaves.map(() => "?").join(",");
   return getDb()
-    .prepare("SELECT preco, tipo, criado_em FROM precos_obs WHERE chave = ? AND criado_em >= ? ORDER BY criado_em DESC LIMIT 600")
-    .all(chave, desde) as unknown as ObsPreco[];
+    .prepare(`SELECT preco, tipo, criado_em FROM precos_obs WHERE chave IN (${params}) AND criado_em >= ? ORDER BY criado_em DESC LIMIT 600`)
+    .all(...chaves, desde) as unknown as ObsPreco[];
 }
 
 /** Status da ultima conferencia de mercado do produto (ok, sem_catalogo, sem_vendedores...), ou null se nunca foi conferido. */

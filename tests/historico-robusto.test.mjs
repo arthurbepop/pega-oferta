@@ -55,7 +55,7 @@ test("maquiado: 'de' inflado e preco no normal trava a nota", () => {
 test("sem referencia: so o 'de' da loja nao passa do corte das redes", () => {
   const a = avaliarPreco({ preco: 100, de: 300, obs: [], mercado: null, agora: AGORA });
   assert.equal(a.confianca, "baixa");
-  assert.equal(a.de_exibir, 300);
+  assert.equal(a.de_exibir, null);
   const n = notaV2(oferta({ preco: 100, preco_antigo: 300, cupom: "X", loja: "amazon" }), a, comissao(30));
   assert.ok(n.nota < 60, `sem verificacao: ${n.nota}`);
 });

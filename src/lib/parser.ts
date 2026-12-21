@@ -295,14 +295,16 @@ export async function parsearTextoOferta(
   textoBruto: string,
   marca: Marca,
   /** Mensagem copiada de grupo/canal: so vale a foto da pagina do produto (nunca logo ou banner). */
-  exigirFotoDaLoja = false
+  exigirFotoDaLoja = false,
+  expresso: boolean | ((url: string) => Promise<boolean>) = false
 ): Promise<OfertaParseada> {
   const { encontrada: urlEncontrada, expandida: urlExpandida } = await urlDaLojaNaMensagem(textoBruto);
-  const meta = urlExpandida
+  const rapido = typeof expresso === "function" ? !!urlExpandida && await expresso(urlExpandida) : expresso;
+  const meta = !rapido && urlExpandida
     ? await extrairMetadadosUrl(urlExpandida, exigirFotoDaLoja)
     : { imagemUrl: "", tituloPagina: "" };
   // A pagina nao entregou a foto: Mercado Livre pelo Chrome logado, Shopee pela API de afiliados
-  if (urlExpandida && !meta.imagemUrl) {
+  if (!rapido && urlExpandida && !meta.imagemUrl) {
     meta.imagemUrl =
       (await extrairFotoProdutoMercadoLivre(urlExpandida).catch(() => "")) ||
       (await fotoProdutoShopee(urlExpandida).catch(() => ""));

@@ -1,4 +1,5 @@
 import { tickPilotoAutomatico } from "./lib/automacao";
+import { INTERVALO_LEITURA_BUG_MS } from "./lib/bug-alerta";
 import { tickCanaisBugTelegram } from "./lib/coletor";
 import { getDbGrupos, rodadaDeEnvios } from "./lib/grupos";
 import { religarLinksSemLoja } from "./lib/religar-links";
@@ -86,12 +87,12 @@ if (!g.__pilotoTimer) {
   }, 30_000);
 }
 
-// Canais de BUG no Telegram (EconoMister / LaPromotion): leitura propria a cada 30s,
+// Canais de BUG no Telegram (EconoMister / LaPromotion): leitura própria com recuo por canal,
 // independente do intervalo do piloto automatico
 if (!g.__bugTelegramTimer) {
   g.__bugTelegramTimer = setInterval(() => {
     tickCanaisBugTelegram().catch((err) => logarErroJob("bug-telegram", err));
-  }, 30_000);
+  }, INTERVALO_LEITURA_BUG_MS);
 }
 
 // Envio: relogio proprio, cada grupo no ritmo dele (nao espera a busca terminar)
