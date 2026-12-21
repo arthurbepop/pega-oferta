@@ -1,9 +1,12 @@
 /**
- * Fork: foto oficial do produto pela API do Mercado Livre.
- * A pagina do ML bloqueia robo (account-verification); a API com um app proprio nao.
- * Credenciais do app (developers.mercadolivre.com.br) em `configuracoes` (tela Config ML do painel):
- * ml_client_id e ml_client_secret. Sem elas no banco, vale o .env (ML_CLIENT_ID / ML_CLIENT_SECRET).
- * Token client_credentials, guardado em memoria ate expirar.
+ * Consulta fotos e preços pela API do Mercado Livre.
+ * As credenciais do app na tela Config ML (ml_client_id e ml_client_secret)
+ * têm prioridade sobre ML_CLIENT_ID e ML_CLIENT_SECRET do .env.
+ * O usuário autoriza a conta pelo painel via OAuth. O retorno em /l/ml-retorno
+ * troca o código de autorização pelos tokens da conta.
+ * tokenML() prioriza o token do usuário e tenta renová-lo com o refresh_token.
+ * Se não obtiver um token de usuário, tenta o token do app (client_credentials),
+ * mantido em memória e reutilizado enquanto faltar mais de um minuto para expirar.
  */
 import crypto from "node:crypto";
 import { getDb } from "./db";
