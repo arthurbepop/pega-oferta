@@ -30,6 +30,12 @@ Cada rede tem seu próprio FFmpeg com libx264, preset veryfast, CRF 22, 1080×19
 
 O arquivo `manifesto_render.json` guarda os hashes dos insumos e dos MP4 por rede. Uma falha no TikTok preserva o Instagram já concluído. Se apenas o final com áudio sumir, o produtor refaz a mixagem. Um manifesto ilegível força nova geração. O QA técnico continua nas duas versões.
 
+### Fim da narração
+
+A voz costuma terminar antes da assinatura sonora. O produtor completa a faixa de voz com silêncio até a duração da rede antes de dividi-la entre a mixagem e o controle do compressor. Assim o compressor mantém a trilha durante o fade, sem esticar nem acelerar a fala. A voz define o fim da mistura. O alvo é −14 LUFS, com limite de −1,7 dBTP antes do AAC para deixar margem aos picos da codificação.
+
+O teste `test_mixagem.py` usa FFmpeg local, com narração sintética e assinatura silenciosa. Ele verifica se a música continua depois da última palavra, se o volume cai no fim e se duas execuções geram o mesmo MP4. Mudanças no código de `mixar` invalidam a mixagem no manifesto e preservam os vídeos mudos já validados.
+
 ### Aceleração opcional no PC
 
 Parta do Python 3.12 que já roda o motor com NumPy, Pillow, OpenCV, FFmpeg e ffprobe. Na raiz do projeto, crie um ambiente local só para os processos de render.

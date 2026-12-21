@@ -278,10 +278,14 @@ def mixar(pasta, rede, cenas, total, destino=None):
             arq = next((x for x in (BIB / "efeitos").glob(f"{e}*.mp3")), None) or (BIB / "efeitos" / "whoosh.mp3")
             ins += ["-i", str(arq)]; fx.append(f"[{n}:a]adelay={int(c['t0'] * 1000)}|{int(c['t0'] * 1000)},volume=0.3[f{n}]"); n += 1
     ins += ["-i", str(BIB / "efeitos" / "assinatura.mp3")]; fx.append(f"[{n}:a]adelay={int((total - 1.6) * 1000)}|{int((total - 1.6) * 1000)},volume=0.6[f{n}]"); n += 1
-    flt = (f"[1:a]aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=2[v][sc];"
+    # A voz acaba antes da assinatura. Mantenha o sinal de controle até o fim
+    # do fade para o compressor não cortar a música no último pacote da voz.
+    # Reservamos 0,2 dB para os picos introduzidos pela codificação AAC.
+    flt = (f"[1:a]aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur={total},atrim=0:{total},asplit=2[v][sc];"
            f"[2:a]atrim=0:{total},afade=t=out:st={total - 2.2}:d=2.2,volume=0.32,aformat=sample_fmts=fltp:channel_layouts=stereo[m];"
            f"[m][sc]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=350[md];" + ";".join(fx) + ";"
-           "[v][md]" + "".join(f"[f{k}]" for k in range(3, n)) + f"amix=inputs={2 + n - 3}:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]")
+           "[v][md]" + "".join(f"[f{k}]" for k in range(3, n))
+           + f"amix=inputs={2 + n - 3}:normalize=0:duration=first,loudnorm=I=-14:TP=-1.7:LRA=11[a]")
     subprocess.run(["ffmpeg", "-v", "error", "-y", *ins, "-filter_complex", flt, "-map", "0:v", "-map", "[a]", "-t", f"{total}",
                     "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", destino or f"final_{rede}.mp4"], cwd=str(P), check=True)
 
