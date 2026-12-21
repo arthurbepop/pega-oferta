@@ -7,6 +7,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { desenharCena } from "./cena-terminal.mjs";
+import { central, modoDigitado } from "./central-terminal.mjs";
 
 /* ═══════════════════════ cores e utilitarios ═══════════════════════ */
 
@@ -263,7 +264,7 @@ export function criarPainel({ raiz, appUrl, segredo }) {
   const iniciadoEm = Date.now();
   const arquivoEstado = path.join(process.env.PEGA_DADOS_DIR || path.join(raiz, "dados"), "terminal-estado.json");
   let db = null;
-  let tentouBanco = false;
+  let tentouBanco = 0;
 
   const est = {
     proximaColeta: Date.now() + 6_000,
@@ -314,8 +315,8 @@ export function criarPainel({ raiz, appUrl, segredo }) {
 
   /* ---------- leitura do banco ---------- */
   function lerBanco() {
-    if (!db && !tentouBanco) {
-      tentouBanco = true;
+    if (!db && (!tentouBanco || Date.now() - tentouBanco >= 30000)) {
+      tentouBanco = Date.now();
       db = abrirBanco(raiz);
     }
     if (!db) return;
@@ -367,7 +368,7 @@ export function criarPainel({ raiz, appUrl, segredo }) {
       // letreiro do pregao: ultimas ofertas que sairam
       est.letreiro = db
         .prepare(
-          `select o.titulo, o.preco, o.desconto_pct, max(e.criado_em) quando
+          `select o.titulo, o.preco, o.loja, o.desconto_pct, max(e.criado_em) quando
            from envios e join ofertas o on o.id = e.oferta_id
            where e.status = 'enviado' group by o.id order by quando desc limit 14`
         )
@@ -409,6 +410,7 @@ export function criarPainel({ raiz, appUrl, segredo }) {
         est.eventos.length = Math.min(est.eventos.length, 60);
       }
       if (!est.ultimoEnvioVisto) est.ultimoEnvioVisto = new Date().toISOString();
+      est.bancoEm = Date.now();
     } catch {
       /* banco ocupado: tenta no proximo ciclo */
     }
@@ -621,9 +623,19 @@ export function criarPainel({ raiz, appUrl, segredo }) {
     return [process.stdout.columns || 120, process.stdout.rows || 40];
   }
 
+  let modo = process.env.PEGA_PAINEL_AMBIENTE === "1" ? 3 : 1;
+  const teclas = Boolean(process.stdin.isTTY);
+  function selecionar(dados) {
+    modo = modoDigitado(dados, modo);
+    ultimoTamanho = "";
+    quadroTela();
+  }
   function desenhar(t) {
     const [c, l] = tamanho();
-    return desenharCena(est, t, Math.max(60, c), Math.max(20, l), {
+    if (modo !== 3 || c < 49 || l < 9) {
+      return central(est, t, c, l, { modo, teclas, aberta: janelaDeEnvio(new Date(t)).aberta });
+    }
+    return desenharCena(est, t, c - 1, l - 1, {
       windows: process.platform === "win32",
       limites: LIMITES,
     });
@@ -640,6 +652,7 @@ export function criarPainel({ raiz, appUrl, segredo }) {
 
   function quadroTela() {
     try {
+      if (process.stdout.writableNeedDrain) return;
       const l = desenhar(Date.now());
       const tam = tamanho().join("x");
       if (tam !== ultimoTamanho) {
@@ -664,7 +677,14 @@ export function criarPainel({ raiz, appUrl, segredo }) {
       setTimeout(() => lerSeguidores(), 4000);
       perguntarTamanho();
       timerTamanho = setInterval(perguntarTamanho, 2000);
-      timerTela = setInterval(quadroTela, 80);
+      if (teclas) process.stdin.on("data", selecionar);
+      quadroTela();
+      let segundo = -1;
+      timerTela = setInterval(() => {
+        const s = Math.floor(Date.now() / 1000);
+        if (modo === 3 || s !== segundo) quadroTela();
+        segundo = s;
+      }, 100);
       timerDados = setInterval(() => {
         lerBanco();
         lerVitais();
@@ -672,6 +692,7 @@ export function criarPainel({ raiz, appUrl, segredo }) {
       timerSeg = setInterval(() => lerSeguidores(), 5 * 60_000);
     },
     desligar() {
+      if (teclas) process.stdin.off("data", selecionar);
       clearInterval(timerTela);
       clearInterval(timerDados);
       clearInterval(timerSeg);
