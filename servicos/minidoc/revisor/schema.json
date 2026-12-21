@@ -1,0 +1,302 @@
+{
+ "type": "object",
+ "properties": {
+  "prova_de_escuta": {
+   "type": "object",
+   "properties": {
+    "fala_0_a_5s": {
+     "type": "string"
+    },
+    "musica_inicio": {
+     "type": "string"
+    },
+    "musica_final": {
+     "type": "string"
+    },
+    "ultima_frase_falada": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "fala_0_a_5s",
+    "musica_inicio",
+    "musica_final",
+    "ultima_frase_falada"
+   ],
+   "additionalProperties": false
+  },
+  "resumo": {
+   "type": "string"
+  },
+  "criterios": {
+   "type": "object",
+   "properties": {
+    "gancho": {
+     "type": "object",
+     "properties": {
+      "nota": {
+       "type": "number"
+      },
+      "justificativa": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "nota",
+      "justificativa"
+     ],
+     "additionalProperties": false
+    },
+    "storytelling": {
+     "type": "object",
+     "properties": {
+      "nota": {
+       "type": "number"
+      },
+      "justificativa": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "nota",
+      "justificativa"
+     ],
+     "additionalProperties": false
+    },
+    "direcao_arte": {
+     "type": "object",
+     "properties": {
+      "nota": {
+       "type": "number"
+      },
+      "justificativa": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "nota",
+      "justificativa"
+     ],
+     "additionalProperties": false
+    },
+    "ritmo_montagem": {
+     "type": "object",
+     "properties": {
+      "nota": {
+       "type": "number"
+      },
+      "justificativa": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "nota",
+      "justificativa"
+     ],
+     "additionalProperties": false
+    },
+    "narracao_sincronia": {
+     "type": "object",
+     "properties": {
+      "nota": {
+       "type": "number"
+      },
+      "justificativa": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "nota",
+      "justificativa"
+     ],
+     "additionalProperties": false
+    },
+    "musica_efeitos": {
+     "type": "object",
+     "properties": {
+      "nota": {
+       "type": "number"
+      },
+      "justificativa": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "nota",
+      "justificativa"
+     ],
+     "additionalProperties": false
+    },
+    "legibilidade": {
+     "type": "object",
+     "properties": {
+      "nota": {
+       "type": "number"
+      },
+      "justificativa": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "nota",
+      "justificativa"
+     ],
+     "additionalProperties": false
+    },
+    "identidade": {
+     "type": "object",
+     "properties": {
+      "nota": {
+       "type": "number"
+      },
+      "justificativa": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "nota",
+      "justificativa"
+     ],
+     "additionalProperties": false
+    },
+    "compartilhamento": {
+     "type": "object",
+     "properties": {
+      "nota": {
+       "type": "number"
+      },
+      "justificativa": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "nota",
+      "justificativa"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "required": [
+    "gancho",
+    "storytelling",
+    "direcao_arte",
+    "ritmo_montagem",
+    "narracao_sincronia",
+    "musica_efeitos",
+    "legibilidade",
+    "identidade",
+    "compartilhamento"
+   ],
+   "additionalProperties": false
+  },
+  "eliminatorios": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "tipo": {
+      "type": "string",
+      "enum": [
+       "dessincronia_grave",
+       "licenca_duvidosa",
+       "preco_incorreto",
+       "produto_errado",
+       "audio_quebrado"
+      ]
+     },
+     "segundo": {
+      "type": "number"
+     },
+     "descricao": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "tipo",
+     "segundo",
+     "descricao"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "problemas": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "inicio": {
+      "type": "number"
+     },
+     "fim": {
+      "type": "number"
+     },
+     "gravidade": {
+      "type": "string",
+      "enum": [
+       "alta",
+       "media",
+       "baixa"
+      ]
+     },
+     "area": {
+      "type": "string"
+     },
+     "problema": {
+      "type": "string"
+     },
+     "correcao": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "inicio",
+     "fim",
+     "gravidade",
+     "area",
+     "problema",
+     "correcao"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "pontos_fortes": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "afirmacoes_a_conferir": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "segundo",
+     "afirmacao",
+     "motivo"
+    ],
+    "properties": {
+     "segundo": {
+      "type": "number"
+     },
+     "afirmacao": {
+      "type": "string"
+     },
+     "motivo": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ },
+ "required": [
+  "prova_de_escuta",
+  "resumo",
+  "criterios",
+  "eliminatorios",
+  "problemas",
+  "pontos_fortes",
+  "afirmacoes_a_conferir"
+ ],
+ "additionalProperties": false
+}

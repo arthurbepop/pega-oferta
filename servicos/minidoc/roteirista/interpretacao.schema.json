@@ -1,0 +1,45 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "itens"
+ ],
+ "properties": {
+  "itens": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "afirmacao",
+     "veredito",
+     "motivo",
+     "sugestao",
+     "fonte_primaria"
+    ],
+    "properties": {
+     "afirmacao": {
+      "type": "string"
+     },
+     "veredito": {
+      "type": "string",
+      "enum": [
+       "ok",
+       "ajustar",
+       "sem_sustentacao"
+      ]
+     },
+     "motivo": {
+      "type": "string"
+     },
+     "sugestao": {
+      "type": "string"
+     },
+     "fonte_primaria": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ }
+}

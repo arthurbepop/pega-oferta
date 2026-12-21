@@ -1,0 +1,8 @@
+{"type":"object","additionalProperties":false,"required":["titulo","resumo","por_que_prende","produto_curto","grupo","fontes","fotos","candidatas_descartadas"],
+ "properties":{
+  "titulo":{"type":"string"},"resumo":{"type":"string"},"por_que_prende":{"type":"string"},
+  "produto_curto":{"type":"string"},
+  "grupo":{"type":"string","enum":["grupo de perfumes","grupo de ofertas"]},
+  "fontes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["url","veiculo","data"],"properties":{"url":{"type":"string"},"veiculo":{"type":"string"},"data":{"type":"string"}}}},
+  "fotos":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["url","nome"],"properties":{"url":{"type":"string"},"nome":{"type":"string"}}}},
+  "candidatas_descartadas":{"type":"array","items":{"type":"string"}}}}

@@ -1,0 +1,162 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "avaliacao_eliminatorios",
+  "mudancas",
+  "roteiro"
+ ],
+ "properties": {
+  "avaliacao_eliminatorios": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "descricao",
+     "procedente",
+     "motivo"
+    ],
+    "properties": {
+     "descricao": {
+      "type": "string"
+     },
+     "procedente": {
+      "type": "boolean"
+     },
+     "motivo": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "mudancas": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "roteiro": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "titulo",
+    "fatos",
+    "narracao",
+    "cenas",
+    "pergunta",
+    "legenda_post"
+   ],
+   "properties": {
+    "titulo": {
+     "type": "string"
+    },
+    "fatos": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "afirmacao",
+       "fonte_url",
+       "trecho",
+       "data_fonte"
+      ],
+      "properties": {
+       "afirmacao": {
+        "type": "string"
+       },
+       "fonte_url": {
+        "type": "string"
+       },
+       "trecho": {
+        "type": "string"
+       },
+       "data_fonte": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "narracao": {
+     "type": "string"
+    },
+    "cenas": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "ancora",
+       "tipo"
+      ],
+      "properties": {
+       "ancora": {
+        "type": "string"
+       },
+       "tipo": {
+        "type": "string",
+        "enum": [
+         "broll",
+         "foto",
+         "manchete",
+         "fonte",
+         "ano",
+         "produtos"
+        ]
+       },
+       "busca": {
+        "type": "string"
+       },
+       "foto": {
+        "type": "string"
+       },
+       "texto_tela": {
+        "type": "string"
+       },
+       "etiqueta": {
+        "type": "string"
+       },
+       "ano_de": {
+        "type": "integer"
+       },
+       "ano_para": {
+        "type": "integer"
+       },
+       "fonte_titulo": {
+        "type": "string"
+       },
+       "fonte_veiculo": {
+        "type": "string"
+       },
+       "fonte_data": {
+        "type": "string"
+       },
+       "efeito": {
+        "type": "string",
+        "enum": [
+         "nenhum",
+         "whoosh",
+         "jornal",
+         "borrifada",
+         "porta",
+         "gota",
+         "ambiente",
+         "impacto",
+         "teclado",
+         "dinheiro"
+        ]
+       }
+      }
+     }
+    },
+    "pergunta": {
+     "type": "string"
+    },
+    "legenda_post": {
+     "type": "string"
+    }
+   }
+  }
+ }
+}

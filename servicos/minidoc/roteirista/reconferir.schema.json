@@ -1,0 +1,45 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "fatos"
+ ],
+ "properties": {
+  "fatos": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "afirmacao",
+     "fonte_url",
+     "trecho",
+     "data_fonte",
+     "situacao"
+    ],
+    "properties": {
+     "afirmacao": {
+      "type": "string"
+     },
+     "fonte_url": {
+      "type": "string"
+     },
+     "trecho": {
+      "type": "string"
+     },
+     "data_fonte": {
+      "type": "string"
+     },
+     "situacao": {
+      "type": "string",
+      "enum": [
+       "ok",
+       "contradito",
+       "sem_fonte"
+      ]
+     }
+    }
+   }
+  }
+ }
+}

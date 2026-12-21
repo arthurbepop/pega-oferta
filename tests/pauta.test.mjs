@@ -9,7 +9,8 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pega-oferta-pauta-"));
 process.env.PEGA_DADOS_DIR = tmpDir;
 const { getDb } = await import("../src/lib/db.ts");
 const P = await import("../src/lib/pauta.ts");
-after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+// Windows pode manter o banco aberto ate o processo sair: limpeza best-effort, nunca derruba o teste.
+after(() => { try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); } catch {} });
 
 const HOJE = "2026-12-20";
 const AGORA = new Date("2026-12-20T13:00:00-03:00");

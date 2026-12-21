@@ -8,7 +8,8 @@ import path from "node:path";
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pega-oferta-landing-"));
 process.env.PEGA_DADOS_DIR = tmpDir;
 const { origemDe, destinoDe, registrarEvento, resumoLanding } = await import("../src/lib/landing-eventos.ts");
-after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+// Windows pode manter o banco aberto ate o processo sair: limpeza best-effort, nunca derruba o teste.
+after(() => { try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); } catch {} });
 
 test("origem vem do ?o= ou do referrer", () => {
   assert.equal(origemDe("ig", ""), "instagram");

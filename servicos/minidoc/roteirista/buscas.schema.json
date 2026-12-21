@@ -1,0 +1,28 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "cenas"
+ ],
+ "properties": {
+  "cenas": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "indice",
+     "busca"
+    ],
+    "properties": {
+     "indice": {
+      "type": "integer"
+     },
+     "busca": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ }
+}

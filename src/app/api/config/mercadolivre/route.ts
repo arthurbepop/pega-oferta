@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
-import { appMLConfigurado, fotoDoML, salvarAppML } from "@/lib/ml-api";
+import { appMLConfigurado, fotoDoML, linkAutorizacaoML, RETORNO_ML, salvarAppML, usuarioMLAutorizado } from "@/lib/ml-api";
 
 export const dynamic = "force-dynamic";
 
 /** Fork: app do Mercado Livre para a foto oficial dos produtos. O secret nunca volta. */
-export async function GET() {
-  return NextResponse.json(appMLConfigurado());
+export async function GET(req: Request) {
+  if (new URL(req.url).searchParams.get("autorizar")) return NextResponse.json({ link: linkAutorizacaoML(), retorno: RETORNO_ML });
+  return NextResponse.json({ ...appMLConfigurado(), usuario_autorizado: usuarioMLAutorizado(), retorno: RETORNO_ML });
 }
 
 export async function POST(req: Request) {

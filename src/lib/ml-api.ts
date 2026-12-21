@@ -5,6 +5,7 @@
  * ml_client_id e ml_client_secret. Sem elas no banco, vale o .env (ML_CLIENT_ID / ML_CLIENT_SECRET).
  * Token client_credentials, guardado em memoria ate expirar.
  */
+import crypto from "node:crypto";
 import { getDb } from "./db";
 
 let token: { valor: string; expira: number } | null = null;
@@ -43,7 +44,84 @@ export function appMLConfigurado(): { client_id: string; tem_secret: boolean } {
   return { client_id: config("ml_client_id"), tem_secret: Boolean(config("ml_client_secret")) };
 }
 
+/** Endereco de retorno do login do ML (precisa estar cadastrado no app, em developers.mercadolivre.com.br). */
+export const RETORNO_ML = (process.env.ML_REDIRECT_URI || "https://ir.doispila.me/l/ml-retorno").trim();
+
+function gravarConfig(chave: string, valor: string) {
+  getDb()
+    .prepare("INSERT INTO configuracoes (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor")
+    .run(chave, valor);
+}
+
+/** Link para o arthur autorizar o app com a conta dele (uma vez). O state evita retorno forjado. */
+export function linkAutorizacaoML(): string {
+  const id = config("ml_client_id");
+  const state = crypto.randomUUID();
+  gravarConfig("ml_oauth_state", `${state}|${Date.now()}`);
+  const q = new URLSearchParams({ response_type: "code", client_id: id, redirect_uri: RETORNO_ML, state });
+  return `https://auth.mercadolivre.com.br/authorization?${q}`;
+}
+
+type RespToken = { access_token?: string; refresh_token?: string; expires_in?: number; user_id?: number; message?: string };
+
+async function pedirToken(corpo: Record<string, string>): Promise<RespToken> {
+  const res = await fetch("https://api.mercadolibre.com/oauth/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+    body: new URLSearchParams(corpo),
+    signal: AbortSignal.timeout(10_000),
+  });
+  const d = (await res.json().catch(() => ({}))) as RespToken;
+  if (!res.ok || !d.access_token) throw new Error(`Mercado Livre recusou: ${d.message || res.status}`);
+  return d;
+}
+
+function guardarTokenUsuario(d: RespToken) {
+  gravarConfig("ml_user_access", d.access_token || "");
+  if (d.refresh_token) gravarConfig("ml_user_refresh", d.refresh_token);
+  gravarConfig("ml_user_expira", String(Date.now() + (d.expires_in || 21600) * 1000));
+  if (d.user_id) gravarConfig("ml_user_id", String(d.user_id));
+  token = null;
+}
+
+/** Troca o code do retorno pelo token do usuario. Confere o state (no maximo 15 min). */
+export async function concluirAutorizacaoML(code: string, state: string): Promise<{ ok: boolean; motivo?: string }> {
+  const [esperado, quando] = config("ml_oauth_state").split("|");
+  if (!esperado || esperado !== state || Date.now() - Number(quando || 0) > 15 * 60_000) return { ok: false, motivo: "link vencido ou inválido: gere outro no painel" };
+  try {
+    const d = await pedirToken({
+      grant_type: "authorization_code", client_id: config("ml_client_id"), client_secret: config("ml_client_secret"), code, redirect_uri: RETORNO_ML,
+    });
+    guardarTokenUsuario(d);
+    gravarConfig("ml_oauth_state", "");
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, motivo: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export function usuarioMLAutorizado(): boolean {
+  return Boolean(config("ml_user_refresh"));
+}
+
+/** Token do usuario (renova sozinho pelo refresh_token). null = nao autorizado ou renovacao falhou. */
+async function tokenUsuarioML(): Promise<string | null> {
+  const refresh = config("ml_user_refresh");
+  if (!refresh) return null;
+  const atual = config("ml_user_access");
+  if (atual && Number(config("ml_user_expira") || 0) > Date.now() + 120_000) return atual;
+  try {
+    const d = await pedirToken({ grant_type: "refresh_token", client_id: config("ml_client_id"), client_secret: config("ml_client_secret"), refresh_token: refresh });
+    guardarTokenUsuario(d);
+    return d.access_token || null;
+  } catch {
+    return null; // cai no token do app: o que ja funcionava continua funcionando
+  }
+}
+
 async function tokenML(): Promise<string | null> {
+  const doUsuario = await tokenUsuarioML();
+  if (doUsuario) return doUsuario;
   if (token && token.expira > Date.now() + 60_000) return token.valor;
   const id = config("ml_client_id");
   const secret = config("ml_client_secret");

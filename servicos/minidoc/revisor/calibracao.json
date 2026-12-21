@@ -1,0 +1,38 @@
+{
+ "descricao": "casos de calibração do revisor. toda mudança no prompt roda contra estes vídeos e precisa manter a ordem humana e não repetir os falsos positivos.",
+ "casos": [
+  {
+   "video": "dados/noticias/revisao/v1.mp4",
+   "humano": "rejeitado",
+   "nota_revisor": 4.73,
+   "eliminatorios_procedentes": [
+    "ranking com posições não conferidas",
+    "'1 million' lido como 'um milhão'"
+   ]
+  },
+  {
+   "video": "dados/noticias/revisao/v2.mp4",
+   "humano": "muito bom, faltou cta (gpt 7/10)",
+   "nota_revisor": 6.78,
+   "eliminatorios_procedentes": []
+  },
+  {
+   "video": "dados/noticias/revisao/v3.mp4",
+   "humano": "aguardando arthur",
+   "nota_revisor": 7.28,
+   "eliminatorios_procedentes": [],
+   "falsos_positivos": [
+    {
+     "apontado": "140+ ingredientes captados no ar da cave seria erro factual",
+     "verdade": "comprovado pela fonte oficial do grupo boticário",
+     "fonte": "https://www.grupoboticario.com.br/beleza-transparente/pd-do-futuro/malbec/",
+     "trecho": "Somente nesta análise foram captados mais de 140 ingredientes"
+    },
+    {
+     "apontado": "frasco dourado com 'mother' no rótulo",
+     "verdade": "foto oficial do malbec signature, nome em letra cursiva"
+    }
+   ]
+  }
+ ]
+}

@@ -368,6 +368,13 @@ if (ehPrincipal) {
       } catch (err) {
         console.error("[vigia] janelas:", err instanceof Error ? err.message : String(err));
       }
+      // Linha de producao do minidoc: supervisor isolado (fila, retomada, alertas). Falha aqui nunca afeta o bot.
+      try {
+        const { supervisionarMinidoc } = await import("./minidoc-supervisor.mjs");
+        await supervisionarMinidoc();
+      } catch (err) {
+        console.error("[vigia] minidoc:", err instanceof Error ? err.message : String(err));
+      }
       // Deploy automatico: commit novo na main do GitHub vai para producao sozinho
       try {
         const { verificarDeploy } = await import("./deploy-auto.mjs");

@@ -11,11 +11,15 @@ export default function ConfigML() {
   const [temSecret, setTemSecret] = useState(false);
   const [estado, setEstado] = useState("");
   const [foto, setFoto] = useState("");
+  const [autorizado, setAutorizado] = useState(false);
+  const [retorno, setRetorno] = useState("");
 
   useEffect(() => {
     fetch("/api/config/mercadolivre").then((r) => r.json()).then((d) => {
       setId(d.client_id || "");
       setTemSecret(Boolean(d.tem_secret));
+      setAutorizado(Boolean(d.usuario_autorizado));
+      setRetorno(d.retorno || "");
     });
   }, []);
 
@@ -63,6 +67,22 @@ export default function ConfigML() {
         Salvar e testar
       </button>
       {estado && <p className="text-sm">{estado}</p>}
+      <div className="space-y-2 rounded-lg border p-4">
+        <h2 className="font-semibold">Autorizar com a sua conta {autorizado ? "✅" : ""}</h2>
+        <p className="text-sm opacity-80">
+          Preço e anúncios só saem pela API com a sua autorização (uma vez). No app do Mercado Livre, o endereço de retorno
+          precisa ser exatamente: <code className="break-all">{retorno}</code>
+        </p>
+        <button
+          className="rounded-lg border px-4 py-2 font-semibold"
+          onClick={async () => {
+            const d = await (await fetch("/api/config/mercadolivre?autorizar=1")).json();
+            if (d.link) window.location.href = d.link;
+          }}
+        >
+          {autorizado ? "Autorizar de novo" : "Entrar no Mercado Livre e autorizar"}
+        </button>
+      </div>
       {foto && <img src={foto} alt="" className="h-48 rounded-lg bg-white object-contain p-2" />}
     </div>
   );
