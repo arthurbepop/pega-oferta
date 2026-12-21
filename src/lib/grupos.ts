@@ -566,7 +566,8 @@ export function triarGrupo(jid: string): { fila: number; descartadas: number } {
     )
     .all(jid, ...espera.args) as unknown as OfertaTriagem[];
   const jaEnviada = db.prepare(
-    "SELECT 1 FROM envios WHERE oferta_id = ? AND destino = ? AND status IN ('enviado', 'simulado') LIMIT 1"
+    // 'incerto' (timeout no Buffer) tambem trava: o post pode ter saido, repetir duplicaria
+    "SELECT 1 FROM envios WHERE oferta_id = ? AND destino = ? AND status IN ('enviado', 'simulado', 'incerto') LIMIT 1"
   );
   const ins = db.prepare(
     "INSERT OR IGNORE INTO grupo_esteira (jid, oferta_id, status, motivo, manual, criado_em, atualizado_em) VALUES (?, ?, ?, ?, 0, ?, ?)"
@@ -843,6 +844,12 @@ async function enviarUma(
     marcar("enviada");
     return { ok: true, parar: false, detalhe: r.detalhe };
   }
+  // Buffer sem confirmacao (timeout/5xx): o post pode ter saido. Sai da fila para nao duplicar;
+  // o envio fica 'incerto' (fora das metricas) e a triagem nao devolve a oferta a este destino.
+  if (r.resultados.find((x) => x.destino === g.jid)?.incerto) {
+    marcar("descartada", MOTIVO_INCERTO);
+    return { ok: false, parar: true, detalhe: r.detalhe };
+  }
   if (r.status === "bloqueado" && r.detalhe.startsWith("Preço em quarentena")) {
     marcar("descartada", r.detalhe);
     return { ok: false, parar: false, detalhe: r.detalhe };
@@ -861,6 +868,9 @@ async function enviarUma(
   const detalhe = r?.detalhe || "Falha no envio";
   return { ok: false, parar: true, detalhe, esperando: RE_ESPERA_INTERVALO.test(detalhe) };
 }
+
+/** Motivo na esteira quando o Buffer nao confirmou o post (timeout/5xx). */
+export const MOTIVO_INCERTO = "Buffer não confirmou; não repito para não duplicar";
 
 /**
  * Sai a melhor nota da fila, nao a mais nova (empate: a mais nova). Vale para todos os destinos:

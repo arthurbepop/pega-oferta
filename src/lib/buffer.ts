@@ -534,7 +534,7 @@ async function publicarNoInstagram(
   base: Record<string, unknown>,
   oferta: Oferta,
   comGancho: OfertaTexto
-): Promise<{ ok: boolean; detalhe: string }> {
+): Promise<{ ok: boolean; detalhe: string; incerto?: boolean }> {
   const ig = lerRegrasInstagram();
   const canalId = String(base.channelId || "");
   const comFeed = vaiProFeed(notaDaOferta(oferta), feedHoje(canalId), ig, precoConferido(oferta));
@@ -576,17 +576,18 @@ type PartePost = { ok: boolean; detalhe: string; incerto?: boolean } | null;
 
 /**
  * Junta feed e story num resultado so. Timeout ou 5xx no createPost e "incerto": o Buffer pode ter
- * criado o post. Nesse caso conta como feito (ok) para a esteira nao mandar a mesma oferta de novo
+ * criado o post. Fica ok=false (nao conta como entregue nas metricas) com incerto=true; o disparador
+ * grava status 'incerto' e a esteira nao manda a mesma oferta de novo a esse destino
  * (21/12/2026: story deu timeout as 12h02 e a mesma oferta voltou ao story as 14h02).
- * Falha definitiva continua ok=false; outra oferta segue normal.
+ * Falha definitiva (inclusive arte/upload) continua erro; outra oferta segue normal.
  */
-export function resultadoInstagram(feed: PartePost, story: PartePost): { ok: boolean; detalhe: string } {
+export function resultadoInstagram(feed: PartePost, story: PartePost): { ok: boolean; detalhe: string; incerto?: boolean } {
   if (!feed && !story) return { ok: false, detalhe: "Instagram sem story e a oferta não é bomba para o feed." };
   if (feed?.ok && story?.ok) return { ok: true, detalhe: "Publicado pelo Buffer (Instagram: story e feed, é bomba)." };
   if (story?.ok) return { ok: true, detalhe: feed ? `Publicado pelo Buffer (Instagram: story; o feed falhou: ${feed.detalhe})` : "Publicado pelo Buffer (Instagram: story)." };
   if (feed?.ok) return { ok: true, detalhe: story ? `Publicado pelo Buffer (Instagram: feed; o story falhou: ${story.detalhe})` : "Publicado pelo Buffer (Instagram: feed)." };
   const incerto = [story, feed].find((p) => p?.incerto);
-  if (incerto) return { ok: true, detalhe: `Buffer não confirmou o Instagram (${incerto.detalhe}); não repito para não duplicar.` };
+  if (incerto) return { ok: false, incerto: true, detalhe: `Buffer não confirmou o Instagram (${incerto.detalhe}); não repito para não duplicar.` };
   return { ok: false, detalhe: story?.detalhe || feed?.detalhe || "O Instagram não aceitou o post." };
 }
 
@@ -598,7 +599,7 @@ export async function publicarOfertaNoBuffer(
   mensagem: string,
   /** Fork (BUG): gancho fixo no lugar do escolhido (ex.: "bug de preço! corre"). */
   ganchoForcado?: string
-): Promise<{ ok: boolean; detalhe: string }> {
+): Promise<{ ok: boolean; detalhe: string; incerto?: boolean }> {
   try {
     if (!(rede in REDES_BUFFER)) return { ok: false, detalhe: `O pega ainda não publica em ${rede} pelo Buffer.` };
     const conta = await contaDoCanal(canalId);

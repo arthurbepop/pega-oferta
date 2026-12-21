@@ -22,6 +22,14 @@ import { fotoComTemplate, idDaFotoML, mesmoProduto } from "./foto-confiavel";
 import { credenciaisShopee } from "./shopee-api";
 import { cabecalhosWhatsapp, ehEndpointWhatsappLocal, urlWhatsappLocal } from "./segredo-interno";
 import { PREFIXO_BUFFER, publicarOfertaNoBuffer } from "./buffer";
+
+/**
+ * Status do envio pelo Buffer. 'incerto' = timeout/5xx no createPost: o post pode ter saido.
+ * Nao conta como entregue nas metricas, mas trava repetir a mesma oferta no mesmo destino.
+ */
+export function statusDoBuffer(r: { ok: boolean; incerto?: boolean }): "enviado" | "incerto" | "erro" {
+  return r.ok ? "enviado" : r.incerto ? "incerto" : "erro";
+}
 import { achadoParaDestino } from "./achado";
 import { inicioDoDiaNoFusoISO, relogioNoFuso } from "./fuso";
 
@@ -559,7 +567,7 @@ export interface ResultadoDisparoGrupos {
   total: number;
   mensagem: string;
   imagem_url: string;
-  resultados: { destino: string; ok: boolean; erro?: string; ignorado_duplicado?: boolean }[];
+  resultados: { destino: string; ok: boolean; erro?: string; ignorado_duplicado?: boolean; incerto?: boolean }[];
 }
 
 /** Posta a oferta direto nos grupos do WhatsApp (QR/Baileys). Usado pelo botao da Esteira e pelo Piloto. */
@@ -810,10 +818,10 @@ export async function dispararOfertaEmGrupos(
         } else {
           enviosGrupoRecentes.delete(chave);
         }
-        resultados.push({ destino, ok: r.ok, erro: r.ok ? undefined : r.detalhe });
+        resultados.push({ destino, ok: r.ok, erro: r.ok ? undefined : r.detalhe, incerto: r.incerto || undefined });
         db.prepare(
           "INSERT INTO envios (id, oferta_id, conexao_id, canal, destino, status, detalhe, mensagem, criado_em) VALUES (?, ?, NULL, 'buffer', ?, ?, ?, ?, ?)"
-        ).run(gerarId("env"), oferta.id, destino, r.ok ? "enviado" : "erro", r.detalhe, mensagemCanal, new Date().toISOString());
+        ).run(gerarId("env"), oferta.id, destino, statusDoBuffer(r), r.detalhe, mensagemCanal, new Date().toISOString());
         continue;
       }
       // Fork: achado absurdo (grupos do WhatsApp; canal do WhatsApp nao, la nao da pra encaminhar igual)
