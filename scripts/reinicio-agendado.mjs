@@ -482,13 +482,20 @@ export function executarBuildProducaoStaging(
   log(`[build] Build em staging concluido com sucesso (BUILD_ID=${fs.readFileSync(buildIdPath, "utf8").trim()}).`);
 }
 
-/** Promove .next-staging -> .next (guardando o anterior em .next-prev para eventual rollback). */
-export function promoverBuildStaging(raiz, log = () => {}) {
+/**
+ * Promove .next-staging -> .next (guardando o anterior em .next-prev para eventual rollback).
+ * `head` vira .next/build-head.txt: o reiniciar-bot.cmd compara esse carimbo com o HEAD e, se
+ * estiver velho, recompila com o bot parado (21/12/2026: quase 4 min fora do ar).
+ */
+export function promoverBuildStaging(raiz, log = () => {}, head = "") {
   const atual = path.join(raiz, ".next");
   const staging = path.join(raiz, DIST_STAGING);
   const anterior = path.join(raiz, DIST_ANTERIOR);
   if (!fs.existsSync(path.join(staging, "BUILD_ID"))) {
     throw new Error(`Pasta de build staging ausente ou incompleta: ${staging}`);
+  }
+  if (head) {
+    fs.writeFileSync(path.join(staging, "build-head.txt"), `${head}\r\n`, "utf8");
   }
   if (fs.existsSync(anterior)) {
     fs.rmSync(anterior, { recursive: true, force: true });
@@ -814,7 +821,7 @@ async function main() {
       await pararBotViaTarefa(opts.tarefaBot, opts.timeoutGraciosoMs, log);
 
       if (buildStagingPronto) {
-        promoverBuildStaging(raiz, log);
+        promoverBuildStaging(raiz, log, headAtivo);
       }
 
       // Atualiza referencia de coleta e offset de log imediatamente antes de subir o novo processo
