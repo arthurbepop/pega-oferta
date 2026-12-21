@@ -10,14 +10,13 @@ uso:
 Travas: orcamento de creditos ElevenLabs (dados/biblioteca-audiovisual/orcamento.json), no maximo 2 correcoes,
 pauta repetida bloqueada (historico), nada e publicado daqui (so previa).
 """
-import base64, concurrent.futures as cf, datetime as dt, hashlib, json, os, re, shutil, subprocess, sys, time, urllib.parse, urllib.request
+import base64, datetime as dt, hashlib, json, os, re, shutil, subprocess, sys, urllib.parse, urllib.request
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
 REPO = AQUI.parent.parent
 BIB = Path(os.environ.get("BIBLIOTECA_AV", REPO / "dados" / "biblioteca-audiovisual"))
 SAIDA = REPO / "dados" / "minidoc"
-PY = sys.executable
 MAX_CORRECOES = 2
 NOTA_MINIMA = 8.0
 sys.path.insert(0, str(AQUI))
@@ -131,7 +130,7 @@ def tts(texto, pasta, nome):
         (cache / f"{h}.json").write_text(json.dumps(d.get("alignment") or d.get("normalized_alignment")), encoding="utf8")
     shutil.copy(cache / f"{h}.mp3", Path(pasta) / f"{nome}.mp3")
     al = json.loads((cache / f"{h}.json").read_text(encoding="utf8"))
-    palavras, cur, ini, tag = [], "", None, 0
+    palavras, cur, ini, fim, tag = [], "", None, None, 0
     for ch, s, e in zip(al["characters"], al["character_start_times_seconds"], al["character_end_times_seconds"]):
         if ch == "[": tag += 1
         if tag: 
@@ -269,26 +268,7 @@ def fotos(pauta, pasta):
 FLAGS = (0x08000000 | 0x00000200) if os.name == "nt" else 0  # sem console e grupo proprio: ctrl+c/fechamento de console nao mata o render
 
 
-def _parte(cmd):
-    for tentativa in range(2):
-        p = subprocess.run(cmd, capture_output=True, creationflags=FLAGS)
-        if p.returncode == 0: return
-    raise RuntimeError(f"render falhou ({p.returncode}): {p.stderr.decode('utf8', 'ignore')[-400:]}")
-
-
-def render(pasta, rede, nf):
-    partes = 3; tam = nf // partes + 1; arqs = []
-    with cf.ThreadPoolExecutor(partes) as ex:
-        fut = []
-        for k in range(partes):
-            a, b = k * tam, min(nf, (k + 1) * tam); arq = Path(pasta) / f"quadros_{rede}_{a:05d}.mp4"; arqs.append(arq)
-            fut.append(ex.submit(_parte, [PY, str(AQUI / "motor.py"), str(pasta), rede, str(a), str(b)]))
-        for x in fut: x.result()
-    lista = Path(pasta) / f"lista_{rede}.txt"; lista.write_text("".join(f"file '{a.name}'\n" for a in arqs), encoding="utf8")
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", lista.name, "-c", "copy", f"video_{rede}.mp4"], cwd=str(pasta), check=True)
-
-
-def mixar(pasta, rede, cenas, total):
+def mixar(pasta, rede, cenas, total, destino=None):
     P = Path(pasta); trilha = BIB / "trilhas" / "documental-escuro.mp3"
     ins = ["-i", f"video_{rede}.mp4", "-i", f"voz_{rede}.mp3", "-stream_loop", "-1", "-i", str(trilha)]
     fx, n = [], 3
@@ -301,9 +281,160 @@ def mixar(pasta, rede, cenas, total):
     flt = (f"[1:a]aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=2[v][sc];"
            f"[2:a]atrim=0:{total},afade=t=out:st={total - 2.2}:d=2.2,volume=0.32,aformat=sample_fmts=fltp:channel_layouts=stereo[m];"
            f"[m][sc]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=350[md];" + ";".join(fx) + ";"
-           f"[v][md]" + "".join(f"[f{k}]" for k in range(3, n)) + f"amix=inputs={2 + n - 3}:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]")
+           "[v][md]" + "".join(f"[f{k}]" for k in range(3, n)) + f"amix=inputs={2 + n - 3}:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]")
     subprocess.run(["ffmpeg", "-v", "error", "-y", *ins, "-filter_complex", flt, "-map", "0:v", "-map", "[a]", "-t", f"{total}",
-                    "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", f"final_{rede}.mp4"], cwd=str(P), check=True)
+                    "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", destino or f"final_{rede}.mp4"], cwd=str(P), check=True)
+
+
+# ---------- render por rede com retomada ----------
+REDES = ("ig", "tt")
+MANIFESTO = "manifesto_render.json"
+
+
+def sha256_arquivo(arq, bloco=1 << 20):
+    h = hashlib.sha256()
+    with open(arq, "rb") as f:
+        for b in iter(lambda: f.read(bloco), b""): h.update(b)
+    return h.hexdigest()
+
+
+def _somar(h, rotulo, arqs, base):
+    """Soma nome relativo + sha256 de cada arquivo existente, em ordem estavel."""
+    for a in sorted({Path(x) for x in arqs}, key=lambda x: str(x).lower()):
+        if not a.is_file(): continue
+        try: nome = a.relative_to(base).as_posix()
+        except ValueError: nome = a.name
+        h.update(f"{rotulo}:{nome}:{sha256_arquivo(a)}\n".encode())
+
+
+def hash_insumos_video(pasta, rede):
+    """Tudo que muda o video mudo de uma rede: motor, efeitos, render_redes, fontes, ativos (b-roll, fotos), roteiro, voz e palavras."""
+    P = Path(pasta); h = hashlib.sha256(f"video|{rede}\n".encode())
+    codigo = [AQUI / "motor.py", AQUI / "render_redes.py", *AQUI.glob("efeitos*.py")]
+    _somar(h, "codigo", codigo, AQUI)
+    _somar(h, "fontes", (AQUI / "fontes").glob("*"), AQUI)
+    _somar(h, "texturas", [BIB / "texturas" / f"{nome}.mp4" for nome in ("smoke", "dust")], BIB)
+    _somar(h, "marca", [BIB.parent.parent / "public" / "marca-dagua" / "avatar.png"], BIB.parent.parent)
+    _somar(h, "ativos", [*(P / "broll").glob("*"), *(P / "fotos").rglob("*")], P)
+    if (P / "roteiro.json").is_file():  # campos internos (_duracao etc.) sao gravados depois do render: nao contam
+        rot = json.loads((P / "roteiro.json").read_text(encoding="utf8"))
+        h.update(("roteiro:" + json.dumps({k: v for k, v in rot.items() if not k.startswith("_")}, ensure_ascii=False, sort_keys=True) + "\n").encode())
+    _somar(h, "texto", [P / f"voz_{rede}.mp3", P / f"palavras_{rede}.json"], P)
+    return h.hexdigest()
+
+
+def hash_insumos_mix(pasta, rede, video_sha, cenas, total):
+    """Tudo que muda o final mixado: video mudo, voz, trilha, efeitos sonoros e o proprio codigo da mixagem."""
+    import inspect
+    P = Path(pasta); h = hashlib.sha256(f"mix|{rede}|{video_sha}\n".encode())
+    h.update(hashlib.sha256(inspect.getsource(mixar).encode()).hexdigest().encode())
+    efeitos = [(c.get("efeito"), c["t0"]) for c in cenas if c.get("efeito")]
+    h.update(json.dumps([total, efeitos]).encode())
+    _somar(h, "voz", [P / f"voz_{rede}.mp3"], P)
+    _somar(h, "trilhas", [BIB / "trilhas" / "documental-escuro.mp3", *(BIB / "efeitos").glob("*.mp3")], BIB)
+    return h.hexdigest()
+
+
+def _ler_manifesto(arquivo):
+    try:
+        dados = json.loads(arquivo.read_text(encoding="utf8"))
+    except (FileNotFoundError, ValueError):
+        return {}
+    if not isinstance(dados, dict):
+        return {}
+    return {r: dados[r] for r in REDES if isinstance(dados.get(r), dict)}
+
+
+def _salvar_manifesto(pasta, man):
+    arquivo = pasta / MANIFESTO
+    tmp = arquivo.with_suffix(".tmp")
+    tmp.write_text(json.dumps(man, ensure_ascii=False, indent=1), encoding="utf8")
+    os.replace(tmp, arquivo)
+
+
+def _confere(arquivo, sha):
+    return (bool(sha) and arquivo.is_file() and not arquivo.is_symlink()
+            and arquivo.stat().st_size > 0 and sha256_arquivo(arquivo) == sha)
+
+
+def _falha_render(erro, modo=""):
+    return {"ok": False, "caminho": "", "sha256": "", "erro": erro, "modo": modo}
+
+
+def _gerar_pendentes(pasta, man, pendentes, modo, gerar):
+    if gerar is None:
+        from render_redes import gerar
+    log(pasta, f"render: gerando {list(pendentes)} (modo {modo})")
+    insumos = {"pasta": str(pasta), "sha256": pendentes}
+    try:
+        out = gerar(insumos, list(pendentes), str(pasta), modo=modo) or {}
+    except Exception as exc:
+        out = {r: _falha_render(f"gerar: {exc}"[-400:]) for r in pendentes}
+
+    falhas = {}
+    for r, hash_entrada in pendentes.items():
+        item = out.get(r) or _falha_render("sem retorno para a rede")
+        esperado = pasta / f"video_{r}.mp4"
+        caminho = Path(item.get("caminho") or "")
+        if (item.get("ok") and caminho.resolve() == esperado.resolve()
+                and _confere(esperado, item.get("sha256"))):
+            man[r] = {"insumos": hash_entrada, "video_sha": item["sha256"], "modo": item.get("modo") or modo,
+                      "backend": item.get("backend", ""), "avisos": item.get("avisos", [])}
+            for aviso in man[r]["avisos"]:
+                log(pasta, f"render {r}: {aviso}")
+        else:
+            man.pop(r, None)
+            erro = item.get("erro") or "video invalido (caminho ou sha256 nao conferem)"
+            falhas[r] = _falha_render(erro, item.get("modo") or "")
+        _salvar_manifesto(pasta, man)
+    return falhas
+
+
+def _finalizar_rede(pasta, rede, man, cenas, total, mix):
+    entrada = man[rede]
+    modo = entrada.get("modo", "")
+    final = pasta / f"final_{rede}.mp4"
+    parcial = pasta / f"final_{rede}.parcial.mp4"
+    try:
+        h_mix = hash_insumos_mix(pasta, rede, entrada["video_sha"], cenas, total)
+        if entrada.get("mix") != h_mix or not _confere(final, entrada.get("final_sha")):
+            parcial.unlink(missing_ok=True)
+            mix(pasta, rede, cenas, total, destino=parcial.name)
+            if not parcial.is_file() or parcial.stat().st_size == 0:
+                raise RuntimeError("mixagem nao gerou arquivo")
+            sha = sha256_arquivo(parcial)
+            os.replace(parcial, final)
+            entrada.update(mix=h_mix, final_sha=sha)
+            _salvar_manifesto(pasta, man)
+        return {"ok": True, "caminho": str(final), "sha256": entrada["final_sha"], "erro": "", "modo": modo}
+    except Exception as exc:
+        parcial.unlink(missing_ok=True)
+        entrada.pop("mix", None)
+        entrada.pop("final_sha", None)
+        _salvar_manifesto(pasta, man)
+        return _falha_render(f"mixagem: {exc}"[-400:], modo)
+
+
+def renderizar_redes(pasta, cenas_total, modo=None, gerar=None, mix=None):
+    """Retoma vídeo mudo e mixagem de cada rede a partir de arquivos validados."""
+    pasta = Path(pasta)
+    modo = modo or env("MINIDOC_RENDER_MODO", "auto")
+    if not cenas_total or any(r not in REDES for r in cenas_total):
+        raise ValueError("Rede inválida")
+    man = _ler_manifesto(pasta / MANIFESTO)
+    pendentes = {}
+    for r in cenas_total:
+        entrada = man.get(r, {})
+        sha = hash_insumos_video(pasta, r)
+        if entrada.get("insumos") != sha or not _confere(pasta / f"video_{r}.mp4", entrada.get("video_sha")):
+            pendentes[r] = sha
+
+    res = _gerar_pendentes(pasta, man, pendentes, modo, gerar) if pendentes else {}
+    for r, (cenas, total) in cenas_total.items():
+        if r not in res:
+            res[r] = _finalizar_rede(pasta, r, man, cenas, total, mix or mixar)
+    log(pasta, "render: " + ", ".join(f"{r} {'ok' if x['ok'] else 'FALHOU'} ({x['modo'] or '-'})" for r, x in res.items()))
+    return res
 
 
 def qa_tecnico(arq, total):
@@ -496,19 +627,23 @@ def produzir(pauta, pasta, pulso=lambda etapa: None, falha_teste=None):
                 if n_prod < 2: c.update(tipo="foto", foto="produto"); n_prod += 1
                 else: c.update(tipo="manchete", texto_tela=c.get("texto_tela") or c.get("etiqueta") or " ".join(c["ancora"].split()[:5]))
             E["roteiro"] = r; (P / "roteiro.json").write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf8"); E.marcar(k + "broll")
-        for rede in ("ig", "tt"):
-            if not E.feito(k + "render_" + rede):
-                etapa(k + "render_" + rede); pr = motor.Producao(P, rede); render(P, rede, pr.nf); mixar(P, rede, pr.cenas, pr.total); E.marcar(k + "render_" + rede)
-        pr = motor.Producao(P, "ig"); r["_duracao"] = pr.total
-        graves = qa_tecnico(P / "final_ig.mp4", pr.total)
-        if not E.feito(k + "revisao"):
+        etapa(k + "render")  # sempre passa: o manifesto decide o que falta (video mudo e final de cada rede)
+        prs = {rede: motor.Producao(P, rede) for rede in REDES}
+        res = renderizar_redes(P, {rede: (pr.cenas, pr.total) for rede, pr in prs.items()})
+        E[k + "render"] = res
+        falhas = {rede: x["erro"] for rede, x in res.items() if not x["ok"]}
+        if falhas: raise RuntimeError(f"render por rede falhou (exitos guardados no manifesto): {falhas}")
+        r["_duracao"] = prs["ig"].total
+        graves = [f"{rede}: {g}" for rede in REDES for g in qa_tecnico(P / f"final_{rede}.mp4", prs[rede].total)]
+        versao = {rede: x["sha256"] for rede, x in res.items()}
+        if E.d["feito"].get(k + "revisao") != versao or not (P / f"revisao_{rodada}.json").is_file():
             etapa(k + "revisao")
             fatos = "\n".join(f"- {f['afirmacao']} (fonte: {f['fonte_url']})" for f in r["fatos"])
             rev = revisor.revisar(P / "final_ig.mp4", fatos, r["narracao"])
             if rev.get("decisao") in ("falhou", "revisao_invalida"):
                 log(P, f"revisao {rev.get('decisao')}, repetindo uma vez"); rev = revisor.revisar(P / "final_ig.mp4", fatos, r["narracao"])
             if rev.get("decisao") in ("falhou", "revisao_invalida"): raise RuntimeError(f"revisor indisponivel: {rev.get('erro')}")
-            (P / f"revisao_{rodada}.json").write_text(json.dumps(rev, ensure_ascii=False, indent=1), encoding="utf8"); E.marcar(k + "revisao")
+            (P / f"revisao_{rodada}.json").write_text(json.dumps(rev, ensure_ascii=False, indent=1), encoding="utf8"); E.marcar(k + "revisao", versao)
         rev = json.loads((P / f"revisao_{rodada}.json").read_text(encoding="utf8"))
         log(P, f"rodada {rodada}: nota {rev.get('nota_final')} decisao {rev.get('decisao')} qa {graves}")
         aprovado = rev.get("decisao") in ("publicar", "publicar_referencia") and not graves

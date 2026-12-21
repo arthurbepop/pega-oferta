@@ -348,11 +348,15 @@ class Producao:
         return finish(img, f)
 
 
+def codificador(saida):
+    return subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
+                          "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", saida], stdin=subprocess.PIPE)
+
+
 def render(pasta, ver, a=None, b=None, saida=None):
     pr = Producao(pasta, ver); a = a or 0; b = b or pr.nf
     saida = saida or str(Path(pasta) / f"quadros_{ver}_{a:05d}.mp4")
-    p = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
-                          "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", saida], stdin=subprocess.PIPE)
+    p = codificador(saida)
     for f in range(a, min(b, pr.nf)): p.stdin.write(pr.quadro(f).tobytes())
     p.stdin.close(); p.wait(); return saida, pr.nf
 
