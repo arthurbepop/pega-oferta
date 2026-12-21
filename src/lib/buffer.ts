@@ -578,6 +578,11 @@ async function publicarNoInstagram(
 
 type PartePost = { ok: boolean; detalhe: string; incerto?: boolean } | null;
 
+/** Parte que nao saiu: "falhou" so quando a falha e certa; timeout/5xx "ficou sem confirmação". */
+function comoFicou(p: { incerto?: boolean }): string {
+  return p.incerto ? "ficou sem confirmação" : "falhou";
+}
+
 /**
  * Junta feed e story num resultado so. Timeout ou 5xx no createPost e "incerto": o Buffer pode ter
  * criado o post. Fica ok=false (nao conta como entregue nas metricas) com incerto=true; o disparador
@@ -588,8 +593,8 @@ type PartePost = { ok: boolean; detalhe: string; incerto?: boolean } | null;
 export function resultadoInstagram(feed: PartePost, story: PartePost): { ok: boolean; detalhe: string; incerto?: boolean } {
   if (!feed && !story) return { ok: false, detalhe: "Instagram sem story e a oferta não é bomba para o feed." };
   if (feed?.ok && story?.ok) return { ok: true, detalhe: "Publicado pelo Buffer (Instagram: story e feed, é bomba)." };
-  if (story?.ok) return { ok: true, detalhe: feed ? `Publicado pelo Buffer (Instagram: story; o feed falhou: ${feed.detalhe})` : "Publicado pelo Buffer (Instagram: story)." };
-  if (feed?.ok) return { ok: true, detalhe: story ? `Publicado pelo Buffer (Instagram: feed; o story falhou: ${story.detalhe})` : "Publicado pelo Buffer (Instagram: feed)." };
+  if (story?.ok) return { ok: true, detalhe: feed ? `Publicado pelo Buffer (Instagram: story; o feed ${comoFicou(feed)}: ${feed.detalhe})` : "Publicado pelo Buffer (Instagram: story)." };
+  if (feed?.ok) return { ok: true, detalhe: story ? `Publicado pelo Buffer (Instagram: feed; o story ${comoFicou(story)}: ${story.detalhe})` : "Publicado pelo Buffer (Instagram: feed)." };
   const incerto = [story, feed].find((p) => p?.incerto);
   if (incerto) return { ok: false, incerto: true, detalhe: `Buffer não confirmou o Instagram (${incerto.detalhe}); não repito para não duplicar.` };
   return { ok: false, detalhe: story?.detalhe || feed?.detalhe || "O Instagram não aceitou o post." };

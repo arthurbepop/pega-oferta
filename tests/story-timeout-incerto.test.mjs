@@ -70,10 +70,12 @@ test("feed confirmado com story incerto: entrega real do feed, incerteza do stor
   const r = resultadoInstagram(OK, TIMEOUT);
   assert.equal(r.ok, true, "o feed saiu de fato");
   assert.equal(statusDoBuffer(r), "enviado");
-  assert.match(r.detalhe, /o story falhou: The operation was aborted due to timeout/, "falha parcial do story nao fica escondida");
+  assert.match(r.detalhe, /o story ficou sem confirmação: The operation was aborted due to timeout/, "parte incerta nao fica escondida nem vira falha certa");
   const s = resultadoInstagram(TIMEOUT, OK);
   assert.equal(s.ok, true);
-  assert.match(s.detalhe, /o feed falhou: The operation was aborted/);
+  assert.match(s.detalhe, /o feed ficou sem confirmação: The operation was aborted/);
+  assert.doesNotMatch(r.detalhe + s.detalhe, /falhou/, "incerto nao e afirmado como falha");
+  assert.match(resultadoInstagram(OK, RECUSA).detalhe, /o story falhou: O Buffer não aceitou/, "falha certa continua 'falhou'");
 });
 
 test("sucesso nao muda e e o unico que vira 'enviado'", () => {
