@@ -99,13 +99,15 @@ test("esteira: incerto so descarta o destino que ficou incerto", () => {
   assert.match(MOTIVO_INCERTO, /não repito/);
 });
 
+let n = 1000;
 function novaOferta(db, titulo) {
+  n++;
   const marca = db.prepare("SELECT id FROM marcas LIMIT 1").get();
   const id = gerarId("ofr");
   db.prepare(
-    `INSERT INTO ofertas (id, marca_id, titulo, loja, url_original, url_afiliado, hash_dedup, preco, status, exemplo, criado_em)
-     VALUES (?, ?, ?, 'outra', ?, ?, ?, 49.9, 'aprovada', 0, ?)`
-  ).run(id, marca.id, titulo, `https://exemplo.test/${id}`, `https://exemplo.test/${id}`, `t:${id}`, new Date().toISOString());
+    `INSERT INTO ofertas (id, marca_id, titulo, loja, url_original, url_afiliado, hash_dedup, preco, status, exemplo, criado_em, imagem_url)
+     VALUES (?, ?, ?, 'shopee', ?, ?, ?, 49.9, 'aprovada', 0, ?, 'https://cf.shopee.com.br/file/foto-teste')`
+  ).run(id, marca.id, titulo, `https://shopee.com.br/produto-i.1.${n}`, `https://s.shopee.com.br/${id}`, `t:${id}`, new Date().toISOString());
   return id;
 }
 function envio(db, ofertaId, destino, status) {
@@ -135,9 +137,9 @@ test("triagem real: oferta 'incerto' nao volta ao mesmo destino; mesma oferta em
   triarGrupo(A);
   triarGrupo(B);
   assert.equal(naEsteira(db, A, repetida), "enviada", "incerto trava a repeticao no mesmo destino");
-  assert.notEqual(naEsteira(db, A, distinta), "enviada", "oferta distinta nao e travada");
-  assert.notEqual(naEsteira(db, A, comErro), "enviada", "erro definitivo nao trava (pode tentar de novo)");
-  assert.notEqual(naEsteira(db, B, repetida), "enviada", "mesma oferta em outro destino segue");
+  assert.equal(naEsteira(db, A, distinta), "fila", "oferta distinta elegivel entra na fila");
+  assert.equal(naEsteira(db, A, comErro), "fila", "erro definitivo nao trava (volta a fila)");
+  assert.equal(naEsteira(db, B, repetida), "fila", "mesma oferta em outro destino entra na fila");
 });
 
 test("metricas: 'incerto' fica fora do relatorio, so 'enviado' conta", () => {
