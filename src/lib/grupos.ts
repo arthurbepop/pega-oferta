@@ -846,7 +846,7 @@ async function enviarUma(
   }
   // Buffer sem confirmacao (timeout/5xx): o post pode ter saido. Sai da fila para nao duplicar;
   // o envio fica 'incerto' (fora das metricas) e a triagem nao devolve a oferta a este destino.
-  if (r.resultados.find((x) => x.destino === g.jid)?.incerto) {
+  if (ficouIncerto(r.resultados, g.jid)) {
     marcar("descartada", MOTIVO_INCERTO);
     return { ok: false, parar: true, detalhe: r.detalhe };
   }
@@ -871,6 +871,11 @@ async function enviarUma(
 
 /** Motivo na esteira quando o Buffer nao confirmou o post (timeout/5xx). */
 export const MOTIVO_INCERTO = "Buffer não confirmou; não repito para não duplicar";
+
+/** O envio a ESTE destino ficou sem confirmacao do Buffer? (outro destino incerto nao conta) */
+export function ficouIncerto(resultados: { destino: string; incerto?: boolean }[], jid: string): boolean {
+  return Boolean(resultados.find((x) => x.destino === jid)?.incerto);
+}
 
 /**
  * Sai a melhor nota da fila, nao a mais nova (empate: a mais nova). Vale para todos os destinos:

@@ -459,6 +459,11 @@ function descontoDaArte(oferta: Oferta): number {
   }
 }
 
+/** Timeout/rede ou 5xx no createPost: o Buffer pode ter criado o post mesmo sem responder. 4xx, auth e validacao sao definitivos. */
+export function falhaIncerta(e: unknown): boolean {
+  return e instanceof ErroBufferGraphql && (e.tipo === "rede" || (e.tipo === "http" && (e.status ?? 500) >= 500));
+}
+
 /** Cria um post e diz se deu certo (sem lancar erro). */
 async function criarPost(
   conta: ContaBuffer,
@@ -473,8 +478,7 @@ async function criarPost(
     return { ok: true, detalhe: "" };
   } catch (e) {
     // Timeout ou erro de servidor: o Buffer pode ter criado o post mesmo sem responder
-    const incerto = e instanceof ErroBufferGraphql && (e.tipo === "rede" || (e.tipo === "http" && (e.status ?? 500) >= 500));
-    return { ok: false, detalhe: e instanceof Error ? e.message : `Falha no ${onde}.`, incerto };
+    return { ok: false, detalhe: e instanceof Error ? e.message : `Falha no ${onde}.`, incerto: falhaIncerta(e) };
   }
 }
 
