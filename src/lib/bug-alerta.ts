@@ -23,17 +23,46 @@ export function esperaLeitura(falhas: number, retryAfter?: string | null): numbe
   return Math.max(espera, retry || 0);
 }
 
+// Tetos conservadores em reais. Sem histórico, exigir família/modelo no título.
+// O texto após o título pode conter palavras-chave de outra promoção.
+function tetoEletronico(t: string): number {
+  const titulo = t.trim().split(/\r?\n|r\$/, 1)[0].replace(/^[^\p{L}\d]+/u, "").trim();
+  if (/\b(?:usad[oa]s?|seminov[oa]|semi[- ]nov[oa]|recondicionad[oa]|refurbished|renovad[oa]|vitrine|mostruario|outlet|open box|replica|clone|miniatura|brinquedo|infantil|sucata|avaria\w*|trincad[oa]|bloquead[oa]|inoperante|quebrad[oa]|sem funcionar|nao liga|para retirar pecas|sem garantia|com marcas|segunda mao)\b/.test(t)) return 0;
+  if (/\b(?:reposicao|compativel|acessorios?|capinha|case|estojo|bateria avulsa|modulo|carcaca|dobradica|flat|painel para|tela original|tela compativel|tela completa|lcd para|frontal|refil|bolsa|mochila|carregador|fonte|teclado|mouse|hub|dock|base(?! ajustavel)|protetor|vidro|display de|lente|tampa|conector|bateria para|substituicao|flex|skin|adesivo|cooler|ventoinha|fone|headset|manual|seguro|garantia estendida|locacao)\b/.test(t)) return 0;
+  if (/\b(?:gamepad|joystick|dualsense|joy[- ]?con|volante|jogos?|games?(?! mode)|game pass|gift card|cartao|credito|midia|conta|licenca|dlc|fifa|mario kart)\b/.test(t)) return 0;
+  if (/^(?:smart\s+)?(?:tv|televisao)\b/.test(titulo) && /\b(?:3[2-9]|[4-9]\d)\s*(?:["”″]|pol|polegadas)/.test(titulo)) return 150;
+  if (/^monitor\b/.test(titulo) && /\b(?:2[1-9]|3\d|4\d)(?:[.,]\d+)?\s*(?:["”″]|''|pol|(?=\s.*\d{2,3}\s*hz\b))/.test(titulo)
+      && /\b(?:ips|oled|va|full hd|fhd|qhd|4k|\d{2,3}\s*hz|hdmi)\b/.test(titulo)) return 79;
+  const modelo = titulo.replace(/^(?:celular|smartphone|tablet|console)\s+/, "");
+  const memoria = /\b(?:64|128|256|512)\s*gb\b|\b[12]\s*tb\b/.test(modelo);
+  if (/^(?:apple )?iphone (?:1[1-9][e]?|se)\b/.test(modelo) && memoria) return 199;
+  if (/^(?:apple )?ipad (?:air|pro|mini|\d+)\b/.test(modelo) && (memoria || /\bm[1-9]\b/.test(modelo))) return 149;
+  if (/^(?:(?:samsung )?galaxy tab |(?:xiaomi |redmi |honor )?pad |lenovo tab )\w*\d/.test(modelo) && memoria) return 89;
+  if (/^(?:(?:samsung )?galaxy (?:[asfm]\d{2}|z (?:flip|fold)\s*\d)|(?:motorola )?(?:moto |edge )\w*\d|(?:xiaomi )?(?:redmi |poco |xiaomi )(?:note )?\w*\d|realme \w*\d)/.test(modelo)
+      && (memoria || /\b(?:redmi note \d+|5g)\b/.test(modelo)) && !/\b(?:bateria|tela para)\b/.test(titulo)) return 99;
+  if (/^(?:apple )?macbook (?:air|pro)\b.*\bm[1-9]\b/.test(titulo)) return 249;
+  if (/^(?:notebook|laptop)\b/.test(titulo) && /\b(?:acer|asus|dell|samsung|lenovo|vaio|positivo|hp|avell|lg|gigabyte|msi)\b/.test(titulo)
+      && /\b(?:ryzen\s*[3579]|core\s*(?:ultra\s*)?i?[3579]|i[3579][ -]\d+\w*|intel n\d{3}|celeron|snapdragon)\b/.test(titulo)) return 249;
+  // Tolerar somente qualificadores do hardware, para não promover um título de jogo.
+  const consoleNome = modelo.replace(/^(sony|microsoft) /, "");
+  if (/^(?:playstation\s*5|ps5|xbox series [sx])\b(?:[\s,()-]+(?:slim|pro|edicao|digital|standard|branco|preto|com leitor|[12]\s*tb|(?:512|825)\s*gb|ps5))*$/.test(consoleNome)
+      && (titulo.startsWith("console ") || memoria || /\b(?:slim|pro|series [sx])\b/.test(consoleNome))) return 249;
+  if (/^nintendo switch (?:2|oled|lite)(?: (?:modelo internacional|neon|branco|cinza|(?:32|64|256)\s*gb))*$/.test(consoleNome)) return 149;
+  return 0;
+}
+
 /** Sem a palavra BUG, só promover preço total inequívoco nas duas fontes autorizadas. */
 export function bugImplicito(canal: string, texto: string, preco: number, anteriores: number[] = []): boolean {
   if (!canalDeBug(canal) || !temLink(texto) || !(preco > 0)) return false;
   const t = semLinks(texto).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  if (/\br\$\s*\d+,\d{3,}(?:\D|$)|\br\$\s*[\d.,]+\s*(?:mil\b|k\b|\/\s*mes|x\s*\d+)|\b(?:pix de volta|cupom no valor|valor do cupom|economize|custo mensal|recorrente|financiamento|consorcio)\b/.test(t)) return false;
   const valores = [...t.matchAll(/r\$\s*([\d.]+(?:,\d{1,2})?)/g)];
   if (valores.length !== 1 || Number(valores[0][1].replace(/\./g, "").replace(",", ".")) !== preco) return false;
-  if (/\b(entrada|parcela[s]?|mensal|assinatura|cashback|aluguel|a partir de|desconto|off|vale|sorteio|frete(?! gratis))\b|\d+\s*x\s*(?:de\s*)?r\$/.test(t)) return false;
+  if (/\b(entrada|parcela[s]?|mensal|assinatura|cashback|aluguel|a partir de|desconto|off|vale|sorteio|frete(?! gratis))\b/.test(t)) return false;
   if (/\b(controle|suporte|capa|pelicula|cabo|antena|peca|placa|reparo|defeito|quebrad[oa]|tv box|stick|conversor|adaptador)\b/.test(t)) return false;
-  const tv = /^[^\p{L}\d]*(?:smart\s+)?(?:tv|televisao)\b/u.test(t)
-    && /\b(?:3[2-9]|[4-9]\d)\s*(?:["”″]|pol|polegadas)/.test(t);
-  return (tv && preco <= 150) || (anteriores.length >= 2 && preco <= Math.min(...anteriores) / 4);
+  if (/\b(?:esgotad[oa]|encerrad[oa]|acabou|indisponivel|plano|fidelidade|portabilidade|troca|por mes|mensalidade|cupom de|ganhe|resgate de)\b|\/mes\b|\d+\s*(?:x|vezes)\s*(?:de\s*)?[:=-]?\s*r\$/.test(t)) return false;
+  if ((texto.match(/https?:\/\/\S+/gi) || []).length !== 1) return false;
+  return (preco <= 249 && preco <= tetoEletronico(t)) || (anteriores.length >= 2 && preco <= Math.min(...anteriores) / 4);
 }
 
 /** "BUG" sozinho vale para o post anterior do mesmo canal se ele saiu ate este tempo antes. */
