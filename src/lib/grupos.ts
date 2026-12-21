@@ -673,7 +673,7 @@ export interface ItemEsteira {
 }
 
 /** A esteira de um grupo, pronta pra tela. */
-export function esteiraDoGrupo(jid: string, limite = 200) {
+export function esteiraDoGrupo(jid: string, limite = 200, opcoes: { resumirDescartadas?: boolean } = {}) {
   const db = getDbGrupos();
   triarGrupo(jid);
   const marca = db.prepare("SELECT template_mensagem FROM marcas ORDER BY criado_em ASC LIMIT 1").get() as
@@ -697,7 +697,8 @@ export function esteiraDoGrupo(jid: string, limite = 200) {
       if (status === "enviada") {
         mensagem = (ultimaMensagem.get(r.oferta_id as string, jid) as { mensagem: string } | undefined)?.mensagem || "";
       }
-      if (!mensagem) {
+      // A central só mostra o motivo e os dados do cartão nas descartadas.
+      if (!mensagem && !(status === "descartada" && opcoes.resumirDescartadas)) {
         try {
           mensagem = formatarMensagemOferta(r as never, marca?.template_mensagem || "", {
             comentario: comentarioDaOferta(r as never),

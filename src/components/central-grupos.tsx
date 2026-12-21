@@ -493,7 +493,7 @@ function ConversaDoGrupo(props: {
   const primeiraCarga = useRef(true);
 
   const carregar = useCallback(async () => {
-    const res = await fetch(`/api/grupos?esteira=${encodeURIComponent(g.jid)}`);
+    const res = await fetch(`/api/grupos?esteira=${encodeURIComponent(g.jid)}&resumirDescartadas=1`);
     if (res.ok) setEsteira((await res.json()) as Esteira);
   }, [g.jid]);
 

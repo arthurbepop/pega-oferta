@@ -33,7 +33,10 @@ async function adicionarCanalWhatsapp(link: string, instancia: string) {
 export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
   const jid = params.get("esteira");
-  if (jid) return NextResponse.json(esteiraDoGrupo(jid));
+  if (jid) {
+    const resumirDescartadas = params.get("resumirDescartadas") === "1";
+    return NextResponse.json(esteiraDoGrupo(jid, undefined, { resumirDescartadas }));
+  }
   if (params.get("painel")) return NextResponse.json(esteiraUnica(params.get("grupo") || null));
   const resumo = new Map(resumoDosGrupos().map((r) => [r.jid, r]));
   return NextResponse.json({
