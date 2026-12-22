@@ -18,7 +18,7 @@
  *
  * Uso:
  *   node scripts/reinicio-agendado.mjs --dry-run
- *   node scripts/reinicio-agendado.mjs [--esperado-commit <hash>] [--permitir-parado]
+ *   node scripts/reinicio-agendado.mjs [--esperado-commit <hash>] [--rollback-commit <hash>] [--permitir-parado]
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -431,6 +431,31 @@ function lerLogDesdeOffset(caminho, offsetBytes) {
   }
 }
 
+/**
+ * Commit de volta em caso de falha. No deploy automatico o push costuma sair desta mesma pasta: o HEAD
+ * antes do pull ja e o commit com problema, entao vale o commit do build anterior (--rollback-commit).
+ */
+export function escolherAlvoRollback({ rollbackCommit = "", commitAntesDoPull = "" } = {}) {
+  return rollbackCommit || commitAntesDoPull;
+}
+
+/** Build em staging falhou (bot intacto): devolve o codigo ao commit do build em uso. */
+export function reverterGitAposFalhaBuild(raiz, { pullExecutado, headAtivo, alvo, log = () => {} }) {
+  if (!pullExecutado || !alvo || headAtivo === alvo) return false;
+  log(`[build] Revertendo o codigo para ${alvo.slice(0, 7)} apos falha no build...`);
+  gitCmd(raiz, ["reset", "--hard", alvo]);
+  return true;
+}
+
+/** Rollback depois da subida: devolve o codigo ao commit do build anterior. */
+export function reverterGitNoRollback(raiz, { pullExecutado, alvo }) {
+  if (pullExecutado) {
+    gitCmd(raiz, ["reset", "--hard", alvo]);
+  } else if (alvo) {
+    gitCmd(raiz, ["checkout", alvo]);
+  }
+}
+
 export const DIST_STAGING = ".next-staging";
 export const DIST_ANTERIOR = ".next-prev";
 
@@ -809,10 +834,8 @@ async function main() {
           executarBuildProducaoStaging(raiz, { sanitizar, log });
           buildStagingPronto = true;
         } catch (errBuild) {
-          if (pullExecutado && headAtivo !== commitAntesDoPull) {
-            log(`[build] Revertendo git pull para ${commitAntesDoPull.slice(0, 7)} apos falha no build...`);
-            gitCmd(raiz, ["reset", "--hard", commitAntesDoPull]);
-          }
+          const alvo = escolherAlvoRollback({ rollbackCommit: opts.rollbackCommit, commitAntesDoPull });
+          reverterGitAposFalhaBuild(raiz, { pullExecutado, headAtivo, alvo, log });
           throw errBuild;
         }
       }
@@ -891,7 +914,7 @@ async function main() {
 
     // ---------- ETAPA 5B: ROLLBACK AUTOMATICO (APENAS SE SERVICOS FORAM TOCADOS NO MODO REAL) ----------
     if (!opts.dryRun && servicosTocados && backupDir) {
-      const alvoRollback = opts.rollbackCommit || commitAntesDoPull;
+      const alvoRollback = escolherAlvoRollback({ rollbackCommit: opts.rollbackCommit, commitAntesDoPull });
       log(`[rollback] INICIANDO ROLLBACK automatico para ${alvoRollback.slice(0, 7)} + backup ${path.basename(backupDir)}...`);
       const statusRollback = { painel: "ERRO", wa: "offline", banco: "ERRO", git: "ERRO", erroRollback: "" };
       try {
@@ -901,11 +924,7 @@ async function main() {
         statusRollback.banco = `OK (user_version=${infoRestaurado.userVersion})`;
         log(`[rollback] Banco restaurado com sucesso: ${statusRollback.banco}`);
 
-        if (pullExecutado) {
-          gitCmd(raiz, ["reset", "--hard", alvoRollback]);
-        } else if (alvoRollback) {
-          gitCmd(raiz, ["checkout", alvoRollback]);
-        }
+        reverterGitNoRollback(raiz, { pullExecutado, alvo: alvoRollback });
         statusRollback.git = gitCmd(raiz, ["rev-parse", "--short", "HEAD"]);
         log(`[rollback] Git restaurado: HEAD=${statusRollback.git}`);
 

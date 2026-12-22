@@ -1,7 +1,11 @@
 /**
  * Deploy automatico: chamado pelo vigia (a cada 5 min, na pasta de producao).
- * Se a main do GitHub tem commit novo, dispara o reinicio-agendado.mjs (backup, build em staging,
+ * Se o build em uso (.next/build-head.txt) nao e o da main do GitHub, dispara o
+ * reinicio-agendado.mjs (backup, build em staging,
  * reinicio, validacao e rollback) como processo independente e sai na hora.
+ *
+ * A comparacao e com o build, nao com o HEAD: o push sai desta mesma pasta, entao o HEAD ja fica
+ * igual a origin/main sem o codigo ter sido compilado. Sem carimbo legivel, vale o HEAD.
  *
  * Travas:
  * - so avanca em fast-forward (nunca descarta commit local);
@@ -21,15 +25,33 @@ export const ARQUIVO_ESTADO = "deploy-auto-estado.json";
 export const ESPERA_MIN = 15;
 
 /** Decisao pura (testavel): o que fazer com o estado atual do repositorio. */
-export function decidirDeploy({ head, remoto, ehAvanco, lockExiste, arvoreSuja, ultimoTentado, idadeRemotoMin = Infinity, esperaMin = ESPERA_MIN }) {
+export function decidirDeploy({ head, remoto, build = "", ehAvanco, lockExiste, arvoreSuja, ultimoTentado, idadeRemotoMin = Infinity, esperaMin = ESPERA_MIN }) {
   if (!head || !remoto) return { acao: "nada", motivo: "git sem resposta" };
-  if (head === remoto) return { acao: "nada", motivo: "em dia" };
+  const emUso = build || head;
+  if (emUso === remoto) return { acao: "nada", motivo: "em dia" };
   if (lockExiste) return { acao: "nada", motivo: "reinicio em andamento" };
   if (arvoreSuja) return { acao: "nada", motivo: "arquivos rastreados alterados na producao" };
   if (!ehAvanco) return { acao: "nada", motivo: "main local divergiu da remota (sem fast-forward)" };
   if (ultimoTentado === remoto) return { acao: "nada", motivo: `commit ${remoto.slice(0, 7)} ja foi tentado e nao ficou` };
   if (idadeRemotoMin < esperaMin) return { acao: "nada", motivo: `aguardando a main ficar parada ${esperaMin} min (commit de ${Math.floor(idadeRemotoMin)} min)` };
-  return { acao: "deploy", motivo: `${head.slice(0, 7)} -> ${remoto.slice(0, 7)}` };
+  return { acao: "deploy", motivo: `${build ? "build" : "HEAD (sem carimbo do build)"} ${emUso.slice(0, 7)} -> remoto ${remoto.slice(0, 7)}` };
+}
+
+/** Commit do build em uso, ou "" se o carimbo faltar ou estiver ilegivel. */
+export function lerCarimboBuild(raiz) {
+  try {
+    const hash = fs.readFileSync(path.join(raiz, ".next", "build-head.txt"), "utf8").trim().toLowerCase();
+    return /^[0-9a-f]{40}$/.test(hash) ? hash : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Argumentos do reinicio. O commit do build so vira alvo de rollback se for ancestral do novo. */
+export function montarArgsReinicio({ remoto, build = "", buildEhAncestral = false }) {
+  const args = ["--esperado-commit", remoto.slice(0, 7)];
+  if (build && buildEhAncestral && build !== remoto) args.push("--rollback-commit", build);
+  return args;
 }
 
 function git(raiz, args, timeoutMs = 60_000) {
@@ -56,6 +78,7 @@ export function verificarDeploy({
   dadosDir = process.env.PEGA_DADOS_DIR?.trim() || path.join(raiz, "dados"),
   dryRun = process.argv.includes("--dry-run"),
   esperaMin = ESPERA_MIN,
+  disparar = spawn,
   log = (m) => console.log(`[${new Date().toISOString()}] [deploy-auto] ${m}`),
 } = {}) {
   const backupsDir = path.join(dadosDir, "backups");
@@ -68,13 +91,14 @@ export function verificarDeploy({
   }
   const head = git(raiz, ["rev-parse", "HEAD"]).saida;
   const remoto = git(raiz, ["rev-parse", "origin/main"]).saida;
+  const build = lerCarimboBuild(raiz);
   const ehAvanco = git(raiz, ["merge-base", "--is-ancestor", "HEAD", "origin/main"]).ok;
   const arvoreSuja = git(raiz, ["status", "--porcelain", "--untracked-files=no"]).saida.length > 0;
   const estado = lerEstado(estadoPath);
   const quando = Number(git(raiz, ["log", "-1", "--format=%ct", "origin/main"]).saida) * 1000;
   const idadeRemotoMin = Number.isFinite(quando) && quando > 0 ? (Date.now() - quando) / 60_000 : Infinity;
 
-  const decisao = decidirDeploy({ head, remoto, ehAvanco, lockExiste, arvoreSuja, ultimoTentado: estado.ultimoTentado, idadeRemotoMin, esperaMin });
+  const decisao = decidirDeploy({ head, remoto, build, ehAvanco, lockExiste, arvoreSuja, ultimoTentado: estado.ultimoTentado, idadeRemotoMin, esperaMin });
   if (decisao.acao !== "deploy") {
     if (decisao.motivo !== "em dia" && !decisao.motivo.startsWith("commit ")) log(`sem deploy: ${decisao.motivo}`);
     return decisao;
@@ -84,12 +108,14 @@ export function verificarDeploy({
     return decisao;
   }
 
-  gravarEstado(estadoPath, { ultimoTentado: remoto, em: new Date().toISOString(), de: head });
+  gravarEstado(estadoPath, { ultimoTentado: remoto, em: new Date().toISOString(), de: build || head });
+  // Falha tambem quando o hash nao existe neste repositorio
+  const buildEhAncestral = Boolean(build) && git(raiz, ["merge-base", "--is-ancestor", build, remoto]).ok;
   fs.mkdirSync(backupsDir, { recursive: true });
   const fd = fs.openSync(path.join(backupsDir, "deploy-auto.log"), "a");
   try {
     // Processo independente: o vigia termina em segundos e o reinicio continua sozinho
-    const filho = spawn(process.execPath, [path.join(raiz, "scripts", "reinicio-agendado.mjs"), "--esperado-commit", remoto.slice(0, 7)], {
+    const filho = disparar(process.execPath, [path.join(raiz, "scripts", "reinicio-agendado.mjs"), ...montarArgsReinicio({ remoto, build, buildEhAncestral })], {
       cwd: raiz,
       env: process.env,
       detached: true,
