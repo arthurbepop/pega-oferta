@@ -23,6 +23,10 @@
 | pergunta | 62 a 66 s | puxa comentário | "qual malbec vale cada pila?" |
 | chamada | 66 s ao fim | convite natural ao grupo | "entra de graça, o link tá na bio." |
 
+## memes no roteiro
+
+todo minidoc consulta o acervo antes do roteiro (MEMES.md). fala e meme nascem juntos: a fala cria a situação, o personagem reage. cena que já tem piada completa fica sem meme.
+
 ## regras
 
 - gancho falado e escrito ao mesmo tempo, em até 2 s.

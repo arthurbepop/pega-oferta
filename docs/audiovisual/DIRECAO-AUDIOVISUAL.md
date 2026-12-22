@@ -11,9 +11,13 @@ bíblia permanente dos vídeos da marca. todo agente que pauta, escreve, dirige,
 | RETENCAO.md | ganchos, ritmo e aprendizados medidos |
 | QA-AUDIOVISUAL.md | matriz de notas, eliminatórios e regras de aprovação |
 | REFERENCIAS.md | versões aprovadas e rejeitadas, com o porquê |
+| MEMES.md | acervo de memes, escolha, integração na cena, direitos e medição |
+| BRIEFING-GPT.md | modelo do briefing do minidoc para o gpt |
+| CHECKLIST-MINIDOC.md | conferência antes da voz, na prévia e depois de publicar |
 
 ## filosofia
 
+0. o objetivo é viralizar e segurar atenção. cinema, meme e humor brasileiro convivem: a piada pode ser absurda, a execução precisa ser impecável.
 1. vídeo de notícia é minidocumentário, não slide com narração. tem personagem, lugar, tempo, descoberta e virada.
 2. a imagem mais forte vem primeiro. nada de logo, introdução ou "sabe aquele" antes do fato.
 3. cada frase abre uma curiosidade ou paga uma. frase que não faz nenhum dos dois sai.

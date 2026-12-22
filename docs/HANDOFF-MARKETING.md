@@ -126,7 +126,7 @@ Regras do time: cada agente entrega coisa concreta, não relatório de esforço.
 - Créditos da API Gemini (R$ 30, sem recarga): só nos usos atuais (ganchos e preço de mercado). Nada de volume.
 - ElevenLabs Starter tem cota mensal de caracteres: não gerar narração em massa para teste.
 - Sem loop de teste e refatoração: entregar a parte que funciona e seguir.
-- Modelo: o Arthur quer o Claude Opus 5.5 no esforço low quando for Claude. Neon segue no Gemini.
+- Modelo: o Arthur quer o Claude Opus 5.6 no esforço low quando for Claude. Neon segue no Gemini.
 
 ## 10. Estado do repositório e ponto de parada
 

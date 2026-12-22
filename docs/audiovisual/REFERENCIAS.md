@@ -31,3 +31,8 @@ a ordem bate com o julgamento humano. o revisor é mais severo que o arthur: 8 �
   - "mother" no frasco dourado: é a foto oficial do malbec signature, com o nome em letra cursiva.
   - reavaliação sem mexer no mp4: sem eliminatórios procedentes, a nota criativa continua 7,28 (abaixo de 8 pelos problemas de acabamento abaixo, não por fato).
   - também apontou: 10 s parados na fileira de frascos (56 a 65 s), frasco sobre frasco no cta, legenda sumindo no cta, logo sem contraste em fundo claro, "PLANTÃO" em maiúsculas.
+
+## o julgamento do panetone (aprovado pelo arthur, 22/12/2026)
+- 40,8 s, primeiro minidoc com greenscreen. versão final com gato aplaudindo (4,5 s) e cachorro assustado (17,6 s).
+- cachorro atrás da bancada: referência de integração. gato: a primeira versão parecia figurinha e foi refeita atrás do panetone.
+- desempenho: pendente.

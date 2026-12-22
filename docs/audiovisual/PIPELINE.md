@@ -16,6 +16,8 @@ roda no PC sem o claude e sem o OpenBot aberto. o vigia (tarefa agendada do wind
 | 10 prévia | programa | dados/noticias/previas/ (nada é publicado daqui) |
 | 11 aprendizado | programa (agora) e growth-intelligence (métricas reais) | dados/minidoc/aprendizado.json |
 
+greenscreen de meme ainda não entra nesta linha: o motor.py não compõe recorte. ver MEMES.md.
+
 ## resiliência
 - o [render por rede](../../servicos/minidoc/README.md#render-por-rede) confere os hashes em `manifesto_render.json` para retomar vídeo e mixagem separadamente. Cada rede conserva seu CTA e sua faixa de áudio.
 - progresso por etapa (progresso.json): queda, travamento ou reinício do PC retomam de onde parou; voz já paga vem do cache.

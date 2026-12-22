@@ -50,6 +50,10 @@ fato é com o verificador (`servicos/minidoc/verificador.py`), contra as fontes 
 
 eliminatórios do revisor (dessincronia grave, licença duvidosa, produto errado, áudio quebrado, preço incorreto) são avaliados pelo corretor antes de bloquear: produto errado é comparado com a foto oficial.
 
+## memes na revisão
+confira: entendido em 1 s, sem borda verde ou halo, preço e legenda livres, gesto completo, som no tempo do gesto. exagero proposital não é defeito; parecer erro de geração é.
+meme com direitos pendentes não é aprovado por agente nem pelo revisor: vai para a decisão do arthur com o estado escrito.
+
 ## custo e tempo do revisor
 Antigravity CLI na assinatura: sem custo por uso. ~12 min e ~117 mil tokens por vídeo de 75 s (6 min num de 22 s). uma revisão por vez: rodando duas juntas, as duas estouram o tempo.
 
