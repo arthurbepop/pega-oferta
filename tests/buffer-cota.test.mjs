@@ -5,6 +5,41 @@ import { custoDoPost, lerCabecalhoRateLimit, registrarLeitura, situacaoCota, RES
 
 const CAB = '"15m";r=149;t=900, "24h";r=571;t=67061, "30d";r=2825;t=2312637';
 
+const invalidos = ["", " ", '""', "-1", "1.5", "1e2", "0x1", "+1", "9007199254740992", "1=2", '"1', '1"', '" 1 "', "NaN", "Infinity"];
+for (const valor of invalidos) {
+  test(`cota: r invalido ${JSON.stringify(valor)} descarta apenas a janela afetada`, () => {
+    assert.deepEqual(lerCabecalhoRateLimit(`a;r=${valor};t=0, b;r=2;t=3`), [{ nome: "b", r: 2, t: 3 }]);
+  });
+  test(`cota: rejeita t invalido ${JSON.stringify(valor)}`, () => {
+    assert.deepEqual(lerCabecalhoRateLimit(`a;r=1;t=${valor}`), []);
+  });
+}
+
+for (const parametro of ["r", "t", "r=1", "t=0", "r=x", "t=x"]) {
+  test(`cota: rejeita parametro repetido ${parametro}`, () => {
+    assert.deepEqual(lerCabecalhoRateLimit(`a;r=1;t=0;${parametro}`), []);
+  });
+}
+
+for (const politica of [...invalidos.map((v) => "w=" + v), "w=0", "w=1;w=2", "w;w=1", "w=1;w=x"]) {
+  test(`cota: ignora tamanho invalido ${JSON.stringify(politica)} sem perder a leitura`, () => {
+    assert.deepEqual(lerCabecalhoRateLimit("a;r=1;t=0", "a;" + politica), [{ nome: "a", r: 1, t: 0 }]);
+  });
+}
+
+for (const nome of ["", '""', '"a', 'a"', '"  "']) {
+  test(`cota: rejeita nome invalido ${JSON.stringify(nome)}`, () => {
+    assert.deepEqual(lerCabecalhoRateLimit(`${nome};r=1;t=0`), []);
+  });
+}
+
+test("cota: preserva zeros reais, decimais entre aspas e ordem das janelas", () => {
+  assert.deepEqual(lerCabecalhoRateLimit(' "a" ; r = "01" ; t=0;extra=foo, b;r=0;t=9007199254740991', 'a;w="60"'), [
+    { nome: "a", r: 1, t: 0, w: 60 },
+    { nome: "b", r: 0, t: Number.MAX_SAFE_INTEGER },
+  ]);
+});
+
 test("cota: le o cabecalho RateLimit do Buffer", () => {
   assert.deepEqual(lerCabecalhoRateLimit(CAB), [
     { nome: "15m", r: 149, t: 900 },

@@ -38,14 +38,34 @@ function lerItens(valor: string): Array<{ nome: string; params: Record<string, n
   const itens: Array<{ nome: string; params: Record<string, number> }> = [];
   for (const item of valor.split(",")) {
     const partes = item.split(";").map((p) => p.trim());
-    const nome = (partes.shift() || "").replace(/^"|"$/g, "");
+    const nomeBruto = partes.shift() ?? "";
+    if (!/^(?:"[^"]+"|[^"]+)$/.test(nomeBruto)) continue;
+    const nome = nomeBruto.replace(/"/g, "");
+    if (!nome.trim()) continue;
+
     const params: Record<string, number> = {};
+    const vistos = new Set<string>();
+    let descartar = false;
     for (const p of partes) {
-      const [k, v] = p.split("=").map((x) => x.trim());
-      const n = Number((v || "").replace(/^"|"$/g, ""));
-      if (k && Number.isFinite(n)) params[k] = n;
+      const igual = p.indexOf("=");
+      const chave = (igual < 0 ? p : p.slice(0, igual)).trim();
+      if (chave !== "r" && chave !== "t" && chave !== "w") continue;
+
+      const texto = igual < 0 ? "" : p.slice(igual + 1).trim();
+      const n = /^(?:"[0-9]+"|[0-9]+)$/.test(texto) ? Number(texto.replace(/"/g, "")) : NaN;
+      const valido = Number.isSafeInteger(n) && (chave !== "w" || n > 0) && !vistos.has(chave);
+      vistos.add(chave);
+
+      if (valido) {
+        params[chave] = n;
+      } else if (chave === "w") {
+        delete params[chave];
+      } else {
+        descartar = true;
+        break;
+      }
     }
-    if (nome) itens.push({ nome, params });
+    if (!descartar) itens.push({ nome, params });
   }
   return itens;
 }
