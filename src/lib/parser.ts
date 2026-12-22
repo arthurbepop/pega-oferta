@@ -1,3 +1,4 @@
+import { precoKgNatal } from "./natal";
 import {
   converterLinkAfiliado,
   desencurtarUrl,
@@ -242,6 +243,8 @@ export function formatarMensagemOferta(
   if (unidade && blocoPreco) blocoPreco += ` · ${unidade}`;
   if (lojaMin && blocoPreco) blocoPreco += ` · ${lojaMin}`;
   if (destaqueFogo && blocoPreco) blocoPreco += " 🔥";
+  const kgNatal = precoKgNatal(oferta.titulo, oferta.preco);
+  if (kgNatal !== null && blocoPreco) blocoPreco += `\n⚖️ ${formatarMoeda(kgNatal)}/kg`;
 
   const blocoCupom = passos || (oferta.cupom ? `🎟️ cupom: \`${oferta.cupom}\`` : "");
   const tituloLimpo = formatarTituloExibicao(limparTituloOferta(oferta.titulo) || oferta.titulo);

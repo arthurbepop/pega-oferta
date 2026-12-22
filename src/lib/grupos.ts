@@ -1,6 +1,7 @@
 import { sqlAguardandoPrecoDaLoja } from "./enriquecer-preco";
 import { gerarId, getConfigOperacao, expirarOfertasAntigas, withTransaction } from "./db";
 import { getDbV4, salvarConfigAutomacao } from "./db-v4";
+import { motivoNatal, ofertaNatal, travaNatal } from "./natal";
 import { FONTES_GERAIS, NICHOS, NICHOS_POR_ID, classificarNichos, lerListaNichos } from "./nichos";
 import { PREFIXO_TELEGRAM, dentroDaJanela, dispararOfertaEmGrupos, inicioDoDiaISO } from "./disparador";
 import { getDb } from "./db";
@@ -496,7 +497,11 @@ export function motivoAntesDaConferencia(g: GrupoAuto, o: OfertaTriagem): string
   const loja = detectarLoja(o.url_afiliado || "");
   if (!linkDeLojaOficial(o.url_afiliado)) return "Sem link oficial de loja";
   if (g.lojas.length && !(g.lojas as string[]).includes(loja)) return `${NOME_LOJA[loja] || loja} desmarcada no grupo`;
-  if (g.nichos.length) {
+  if (ofertaNatal(o)) {
+    const veto = motivoNatal(g.nome, 0);
+    if (veto) return veto;
+    if (!(o.preco > 0)) return "Sem preço";
+  } else if (g.nichos.length) {
     const daOferta = (o.nichos || "").split(",").filter(Boolean);
     if (!daOferta.some((n) => g.nichos.includes(n))) return "Fora do nicho do grupo";
   }
@@ -783,10 +788,17 @@ async function enviarUma(
   // Fork (13/12/2026): o mesmo produto pode ter entrado na fila duas vezes (duas fontes ao mesmo
   // tempo); na hora de sair, confere de novo se ele ja foi para este destino
   if (opcoes.conferirPreco) {
-    const o = db.prepare("SELECT titulo, preco, url_original, url_afiliado FROM ofertas WHERE id = ?").get(ofertaId) as
-      | { titulo: string; preco: number; url_original: string; url_afiliado: string }
+    const o = db.prepare("SELECT titulo, preco, url_original, url_afiliado, nichos FROM ofertas WHERE id = ?").get(ofertaId) as
+      | { titulo: string; preco: number; url_original: string; url_afiliado: string; nichos: string | null }
       | undefined;
     if (o) {
+      if (ofertaNatal(o)) {
+        const veto = travaNatal(db, g.jid, g.nome);
+        if (veto) {
+          marcar("descartada", veto);
+          return { ok: false, parar: false, detalhe: veto };
+        }
+      }
       const regras = ehDestinoRede(g.jid) ? lerRegrasRedes() : undefined;
       const dias = regras?.nao_repetir_dias || DIAS_SEM_REPETIR_GRUPO;
       const ultimo = postadosPorProduto(g.jid, new Date(Date.now() - dias * 86_400_000).toISOString()).get(
@@ -1017,6 +1029,7 @@ export async function dispararBug(
     | { titulo: string; nichos: string | null }
     | undefined;
   if (!oferta) return { enviadas: 0, detalhe: "Oferta não encontrada." };
+  if (ofertaNatal(oferta)) return { enviadas: 0, detalhe: "Natal segue a triagem normal." };
   // Oferta recem-chegada ainda nao tem nicho gravado: classifica pelo titulo aqui
   const daOferta = new Set([...classificarNichos(oferta.titulo), ...(oferta.nichos || "").split(",").filter(Boolean)]);
   const ehPerfume = daOferta.has("perfumes") || daOferta.has("beleza");

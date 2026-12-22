@@ -1,3 +1,4 @@
+import { ofertaNatal, travaNatal } from "./natal";
 import { avaliacaoDaOferta } from "./contexto-nota";
 import { prepararTelegramHtml, whatsSemMarcacao } from "./telegram-formato";
 import { fotoComMarca } from "./marca-dagua";
@@ -739,6 +740,13 @@ export async function dispararOfertaEmGrupos(
     const viaTelegram = destino.startsWith(PREFIXO_TELEGRAM);
     // Rastreamento: o link sai com a identificacao deste destino (tag, etiqueta, sub-ID)
     const infoDestino = db.prepare("SELECT nome, instancia FROM grupos_auto WHERE jid = ?").get(destino) as { nome: string; instancia: string } | undefined;
+    if (ofertaNatal(oferta)) {
+      const motivo = travaNatal(db, destino, infoDestino?.nome || "");
+      if (motivo) {
+        resultados.push({ destino, ok: false, erro: motivo });
+        continue;
+      }
+    }
     // Fork: Shopee sai sempre no link curto (inclusive as ofertas que ja estavam na fila com o longo)
     const urlCanal = encurtarLinkShopee(await linkDoDestino(
       oferta,
@@ -753,7 +761,7 @@ export async function dispararOfertaEmGrupos(
         : opcoes.mensagemCustom?.trim()
           ? mensagem.split(oferta.url_afiliado).join(urlCanal)
           : prefixo + formatarMensagemOferta(ofertaCanal, templatePadrao, { comentario });
-    // Modo teste: registra como simulado e nao manda nada (WhatsApp ou outras redes; vale pro clique manual tambem)
+    // Modo teste: simula inclusive no clique manual.
     if (modoTeste) {
       db.prepare(
         "INSERT INTO envios (id, oferta_id, conexao_id, canal, destino, status, detalhe, mensagem, criado_em) VALUES (?, ?, NULL, ?, ?, 'simulado', ?, ?, ?)"

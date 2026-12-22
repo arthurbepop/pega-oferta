@@ -1,3 +1,5 @@
+import { ehPanetone, natalAtivo } from "./natal";
+
 // Catalogo de nichos: cada grupo escolhe os seus, cada oferta e classificada aqui.
 // Palavra com "!" no fim so casa a palavra inteira (ex.: "pet!" nao pega "peteca").
 // Sem "!", casa o comeco da palavra (ex.: "game" pega "gamer" e "games").
@@ -27,6 +29,7 @@ const promobit = (slug: string, nome: string): FonteNicho => ({
 });
 
 export const NICHOS: Nicho[] = [
+  ...(natalAtivo() ? [{ id: "panetones", nome: "Natal · Panetones e chocotones", pai: "mercado", palavras: [], fontes: [] }] : []),
   {
     id: "tech",
     nome: "Tech & Informática",
@@ -299,7 +302,8 @@ const PADROES = NICHOS.map((n) => ({
 }));
 
 /** Descobre os nichos de uma oferta pelo titulo (pode ser mais de um). */
-export function classificarNichos(titulo: string): string[] {
+export function classificarNichos(titulo: string, agora = Date.now()): string[] {
+  if (natalAtivo(agora) && ehPanetone(titulo)) return ["panetones"];
   const t = normalizar(titulo);
   return PADROES.filter((p) => p.testes.some((re) => re.test(t)) && !p.evita.some((re) => re.test(t))).map((p) => p.id);
 }
