@@ -341,6 +341,12 @@ function protegerPreco(oferta: Oferta, expresso = false): string | null {
     oferta.preco_antigo = a.de_exibir;
     oferta.desconto_pct = a.de_exibir ? Math.round(100 * (1 - oferta.preco / a.de_exibir)) : null;
   }
+  // Sem referencia vigente (historico ou mercado de ate 48 h), o texto sai so com o preco. Vem depois
+  // dos vetos e mexe so nesta copia: banco, nota e triagem continuam vendo o "de" da fonte.
+  if (a.referencia === null) {
+    oferta.preco_antigo = null;
+    oferta.desconto_pct = null;
+  }
   return null;
 }
 
