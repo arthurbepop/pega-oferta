@@ -180,11 +180,24 @@ function usadasHoje(): number {
 }
 
 /**
+ * Busca paga de precos (Gemini API). Desligada por padrao desde 23/12/2026: so roda com
+ * PEGA_MERCADO_GOOGLE=1 e chave. Os ganchos usam a mesma chave e nao dependem disto.
+ */
+export function buscaPagaLigada(): boolean {
+  return process.env.PEGA_MERCADO_GOOGLE === "1" && Boolean(process.env.GEMINI_API_KEY?.trim());
+}
+
+/** O registro e so falha de cobranca do Gemini (HTTP 402)? Nao prova falta de preco: vale como nao conferido. */
+export function falhouPorCobranca(s: { status: string; detalhe?: string | null }): boolean {
+  return s.status === "sem_google" && /gemini HTTP 402/i.test(s.detalhe || "");
+}
+
+/**
  * A busca do Google pode conferir alguma oferta agora? (ligada, com chave e com cota liberada).
  * So leitura: nao gasta cota. A triagem das redes usa para decidir se vale esperar (18/12/2026).
  */
 export function googleConfereAgora(): boolean {
-  if (process.env.PEGA_MERCADO_GOOGLE === "0" || !process.env.GEMINI_API_KEY?.trim()) return false;
+  if (!buscaPagaLigada()) return false;
   return usadasHoje() < cotaLiberadaAgora();
 }
 

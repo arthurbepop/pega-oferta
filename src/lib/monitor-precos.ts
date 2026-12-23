@@ -21,7 +21,7 @@ import { getDb } from "./db";
 import { appMLConfigurado, appMLRespondendo, erroTokenML, getML, mlDisponivel, ultimoStatusML } from "./ml-api";
 import { chavesHistoricas, chaveDoProduto, mesmoProduto, tipoDaChave } from "./produto-chave";
 import { avaliarPreco, descontoInformado, type ObsPreco, type SnapMercado, type TipoObs } from "./referencia-preco";
-import { consultarMercadoGoogle, usarCota } from "./mercado-google";
+import { buscaPagaLigada, consultarMercadoGoogle, falhouPorCobranca, usarCota } from "./mercado-google";
 
 export const POR_VOLTA = 3;
 /** Com o app do ML respondendo, a volta confere mais produtos (a API do app aguenta bem mais). */
@@ -70,8 +70,8 @@ export function lerObs(chave: string): ObsPreco[] {
 export function statusMercado(chave: string): string | null {
   if (!chave) return null;
   try {
-    const r = getDb().prepare("SELECT status FROM mercado_snap WHERE chave = ?").get(chave) as { status: string } | undefined;
-    return r?.status || null;
+    const r = getDb().prepare("SELECT status, detalhe FROM mercado_snap WHERE chave = ?").get(chave) as { status: string; detalhe: string } | undefined;
+    return r && !falhouPorCobranca(r) ? r.status || null : null;
   } catch {
     return null;
   }
@@ -288,7 +288,7 @@ function proximasChaves(n: number): Array<{ chave: string; titulo: string }> {
   const desdePostadas = new Date(Date.now() - 14 * 86_400_000).toISOString();
   const limiteSnap = new Date(Date.now() - REVISAR_POSTADOS_H * 3_600_000).toISOString();
   const limiteSemPar = new Date(Date.now() - 7 * 86_400_000).toISOString();
-  const snap = db.prepare("SELECT status, checado_em FROM mercado_snap WHERE chave = ?");
+  const snap = db.prepare("SELECT status, detalhe, checado_em FROM mercado_snap WHERE chave = ?");
   const escolhidas: Array<{ chave: string; titulo: string }> = [];
   const vistas = new Set<string>();
   const considerar = (rows: Array<{ titulo: string; url_original: string; url_afiliado: string }>) => {
@@ -297,7 +297,8 @@ function proximasChaves(n: number): Array<{ chave: string; titulo: string }> {
       const chave = chaveCanonica(chaveDoProduto(r));
       if (!chave || vistas.has(chave)) continue;
       vistas.add(chave);
-      const s = snap.get(chave) as { status: string; checado_em: string } | undefined;
+      const lido = snap.get(chave) as { status: string; detalhe: string; checado_em: string } | undefined;
+      const s = lido && !falhouPorCobranca(lido) ? lido : undefined;
       if (s && (s.status === "sem_match" || s.status === "sem_catalogo") && s.checado_em >= limiteSemPar) continue;
       if (s && s.checado_em >= limiteSnap) continue;
       escolhidas.push({ chave, titulo: r.titulo });
@@ -426,7 +427,8 @@ function proximaChaveGoogle(): { chave: string; titulo: string } | null {
     const chave = chaveCanonica(chaveDoProduto(o));
     if (!chave || vistas.has(chave)) continue;
     vistas.add(chave);
-    const s = snap.get(chave) as { status: string; detalhe: string; checado_em: string } | undefined;
+    const lido = snap.get(chave) as { status: string; detalhe: string; checado_em: string } | undefined;
+    const s = lido && !falhouPorCobranca(lido) ? lido : undefined;
     if (s && s.status === "ok" && s.checado_em >= validade) continue;
     if (s && s.status === "sem_google" && s.checado_em >= retentar) continue;
     // com o ML funcionando, o catalogo dele vem antes; o Google so cobre o que o ML nao achou
@@ -440,7 +442,7 @@ function proximaChaveGoogle(): { chave: string; titulo: string } | null {
 }
 
 async function conferirNoGoogle(): Promise<string | null> {
-  if (process.env.PEGA_MERCADO_GOOGLE === "0" || !process.env.GEMINI_API_KEY?.trim()) return null;
+  if (!buscaPagaLigada()) return null;
   const alvo = proximaChaveGoogle();
   if (!alvo || !usarCota()) return null;
   const { mercado, nota } = await consultarMercadoGoogle(alvo.titulo);

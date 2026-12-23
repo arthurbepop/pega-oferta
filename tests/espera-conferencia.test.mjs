@@ -8,6 +8,7 @@ import path from "node:path";
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pega-oferta-espera-"));
 process.env.PEGA_DADOS_DIR = tmpDir;
 delete process.env.GEMINI_API_KEY;
+delete process.env.PEGA_MERCADO_GOOGLE;
 const { getDb } = await import("../src/lib/db.ts");
 const { aguardandoConferencia, ESPERA_CONFERENCIA_OUTRAS_MIN } = await import("../src/lib/contexto-nota.ts");
 const { lerAguardandoRedes, marcarAguardandoRedes } = await import("../src/lib/monitor-precos.ts");
@@ -47,6 +48,8 @@ test("sem par no catalogo: so espera o Google quando ele pode rodar agora", () =
   snap("kbm:777", "sem_match");
   assert.equal(aguardandoConferencia(kabum), false, "Google sem chave: julga na hora");
   process.env.GEMINI_API_KEY = "teste";
+  assert.equal(aguardandoConferencia(kabum), false, "busca paga desligada por padrao: julga na hora");
+  process.env.PEGA_MERCADO_GOOGLE = "1";
   try {
     assert.equal(aguardandoConferencia(kabum), cotaLiberadaAgora() > 0, "com cota liberada, espera o Google");
     snap("kbm:777", "sem_google", "google: menos de 3 fontes");
@@ -55,6 +58,7 @@ test("sem par no catalogo: so espera o Google quando ele pode rodar agora", () =
     assert.equal(aguardandoConferencia(kabum), false, "conferida: julga");
   } finally {
     delete process.env.GEMINI_API_KEY;
+    delete process.env.PEGA_MERCADO_GOOGLE;
   }
 });
 
