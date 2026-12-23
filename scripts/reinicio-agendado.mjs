@@ -12,8 +12,8 @@
  *  4. Validacao pos-reinicio: painel :3000 OK, `PRAGMA user_version >= VERSAO_SCHEMA` + `integrity_check = ok`,
  *     WhatsApp :4320 `conectado`, 1 ciclo de coleta pos-boot concluido sem erro critico no log e snapshot sem perdas.
  *  5. Sucesso -> envia resumo curto no Telegram operacional.
- *     Falha (modo real) -> para `PegaOferta-Bot`, restaura backup (removendo -wal/-shm),
- *     volta para o commit anterior (`git reset --hard <commitAnterior>`), sobe `PegaOferta-Bot` via `schtasks /Run`,
+ *     Falha (modo real) -> para `PegaOferta-Bot`, mantem o banco atual (envios feitos depois do backup
+ *     continuam registrados), volta para o commit anterior (`git reset --hard <commitAnterior>`), sobe `PegaOferta-Bot` via `schtasks /Run`,
  *     valida retorno e avisa no Telegram com o motivo.
  *
  * Uso:
@@ -86,6 +86,40 @@ export function detectarErrosCriticosNoLog(conteudoLog) {
   return achados;
 }
 
+/**
+ * Rollback so de codigo: o banco atual fica, com os envios feitos depois do backup. So vale se a
+ * versao nova nao migrou o banco: com migracao, o codigo antigo rodaria em cima de um schema que ele
+ * nao conhece. Nesse caso (ou com banco danificado) para aqui e deixa a decisao para uma pessoa.
+ */
+export function conferirBancoParaRollback(backupDir, dadosDir) {
+  const antes = inspecionarSqlite(path.join(backupDir, "dados", "pega-oferta.db"));
+  const atual = inspecionarSqlite(path.join(dadosDir, "pega-oferta.db"));
+  if (!atual.integridadeOk) {
+    throw new Error(`ROLLBACK PARADO: banco atual falhou em integrity_check (${atual.integridade.slice(0, 3).join(", ")}). Nada foi restaurado.`);
+  }
+  if (atual.userVersion !== antes.userVersion) {
+    throw new Error(`ROLLBACK PARADO: houve migracao do banco (${antes.userVersion} -> ${atual.userVersion}). Codigo e banco ficaram como estao.`);
+  }
+  return atual;
+}
+
+/** Volta o codigo sem tocar no banco. Confere antes de parar o bot e de novo com ele parado. */
+export async function executarRollbackDeCodigo({ backupDir, dadosDir, parar, reverterCodigo, subir }) {
+  conferirBancoParaRollback(backupDir, dadosDir);
+  await parar();
+  let info;
+  try {
+    info = conferirBancoParaRollback(backupDir, dadosDir);
+  } catch (err) {
+    subir(); // migrou entre as duas conferencias: a versao nova volta ao ar
+    throw err;
+  }
+  reverterCodigo();
+  subir();
+  return info;
+}
+
+/** Restauracao manual do backup. O rollback automatico nao usa: apagaria os envios feitos depois dele. */
 export function restaurarBancoDeBackup(backupDir, dadosDir) {
   const dbBackup = path.join(backupDir, "dados", "pega-oferta.db");
   const dbDestino = path.join(dadosDir, "pega-oferta.db");
@@ -915,22 +949,23 @@ async function main() {
     // ---------- ETAPA 5B: ROLLBACK AUTOMATICO (APENAS SE SERVICOS FORAM TOCADOS NO MODO REAL) ----------
     if (!opts.dryRun && servicosTocados && backupDir) {
       const alvoRollback = escolherAlvoRollback({ rollbackCommit: opts.rollbackCommit, commitAntesDoPull });
-      log(`[rollback] INICIANDO ROLLBACK automatico para ${alvoRollback.slice(0, 7)} + backup ${path.basename(backupDir)}...`);
+      log(`[rollback] INICIANDO ROLLBACK automatico para ${alvoRollback.slice(0, 7)} (so codigo; banco atual mantido)...`);
       const statusRollback = { painel: "ERRO", wa: "offline", banco: "ERRO", git: "ERRO", erroRollback: "" };
       try {
-        await pararBotViaTarefa(opts.tarefaBot, opts.timeoutGraciosoMs, log);
-
-        const infoRestaurado = restaurarBancoDeBackup(backupDir, dadosDir);
-        statusRollback.banco = `OK (user_version=${infoRestaurado.userVersion})`;
-        log(`[rollback] Banco restaurado com sucesso: ${statusRollback.banco}`);
-
-        reverterGitNoRollback(raiz, { pullExecutado, alvo: alvoRollback });
-        statusRollback.git = gitCmd(raiz, ["rev-parse", "--short", "HEAD"]);
-        log(`[rollback] Git restaurado: HEAD=${statusRollback.git}`);
-
-        restaurarBuildAnterior(raiz, log);
-
-        subirBotViaTarefa(opts.tarefaBot, log);
+        const infoBanco = await executarRollbackDeCodigo({
+          backupDir,
+          dadosDir,
+          parar: () => pararBotViaTarefa(opts.tarefaBot, opts.timeoutGraciosoMs, log),
+          reverterCodigo: () => {
+            reverterGitNoRollback(raiz, { pullExecutado, alvo: alvoRollback });
+            statusRollback.git = gitCmd(raiz, ["rev-parse", "--short", "HEAD"]);
+            log(`[rollback] Git restaurado: HEAD=${statusRollback.git}`);
+            restaurarBuildAnterior(raiz, log);
+          },
+          subir: () => subirBotViaTarefa(opts.tarefaBot, log),
+        });
+        statusRollback.banco = `mantido, com os envios (user_version=${infoBanco.userVersion})`;
+        log(`[rollback] Banco atual ${statusRollback.banco}`);
 
         const limiteRetorno = Date.now() + opts.timeoutBootMs;
         while (Date.now() < limiteRetorno) {
@@ -951,11 +986,14 @@ async function main() {
       await enviarTelegramOperacional(
         tg,
         [
-          `🚨 Reinício agendado FALHOU e rollback foi executado.`,
+          statusRollback.erroRollback
+            ? `🚨 Reinício agendado FALHOU e o rollback NÃO foi concluído. Precisa de decisão manual.`
+            : `🚨 Reinício agendado FALHOU e o código voltou à versão anterior.`,
           `• Motivo: ${motivo}`,
-          `• Backup restaurado: ${path.basename(backupDir)} (${statusRollback.banco})`,
-          `• Commit ativo: ${statusRollback.git}`,
-          `• Pós-rollback: painel=${statusRollback.painel} | WhatsApp=${statusRollback.wa}`,
+          statusRollback.erroRollback ? null : `• Banco: ${statusRollback.banco}`,
+          `• Backup guardado, não restaurado: ${path.basename(backupDir)}`,
+          statusRollback.erroRollback ? null : `• Commit ativo: ${statusRollback.git}`,
+          statusRollback.erroRollback ? null : `• Pós-rollback: painel=${statusRollback.painel} | WhatsApp=${statusRollback.wa}`,
           statusRollback.erroRollback ? `• Erro no rollback: ${statusRollback.erroRollback}` : null,
           `• Log: ${path.basename(logPath)}`,
         ]
