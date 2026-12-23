@@ -609,6 +609,8 @@ export async function publicarOfertaNoBuffer(
   /** Fork (BUG): gancho fixo no lugar do escolhido (ex.: "bug de preço! corre"). */
   ganchoForcado?: string
 ): Promise<{ ok: boolean; detalhe: string; incerto?: boolean }> {
+  // So vira incerto se a falha veio do createPost: antes dele (conta, foto) nada pode ter sido criado
+  let pediuPost = false;
   try {
     if (!(rede in REDES_BUFFER)) return { ok: false, detalhe: `O pega ainda não publica em ${rede} pelo Buffer.` };
     const conta = await contaDoCanal(canalId);
@@ -651,6 +653,7 @@ export async function publicarOfertaNoBuffer(
         const emThread = { ...input, text: post, metadata: { threads: { type: "post", topic: TOPICO_THREADS, thread: [primeiro, { text: resposta }] } } };
         delete (emThread as Record<string, unknown>).assets;
         try {
+          pediuPost = true;
           const d = await graphql<ResultadoPost>(conta.chave, CRIAR_POST, { input: emThread });
           const p = d.createPost?.post;
           if (p && p.status !== "error") return { ok: true, detalhe: "Publicado pelo Buffer (Threads, link na resposta)." };
@@ -667,6 +670,7 @@ export async function publicarOfertaNoBuffer(
         const emThread = { ...input, text: post, metadata: { twitter: { thread: [primeiro, { text: resposta }] } } };
         delete (emThread as Record<string, unknown>).assets;
         try {
+          pediuPost = true;
           const d = await graphql<ResultadoPost>(conta.chave, CRIAR_POST, { input: emThread });
           const p = d.createPost?.post;
           if (p && p.status !== "error") return { ok: true, detalhe: "Publicado pelo Buffer (X, link na resposta)." };
@@ -677,13 +681,14 @@ export async function publicarOfertaNoBuffer(
       }
     }
 
+    pediuPost = true;
     const d = await graphql<ResultadoPost>(conta.chave, CRIAR_POST, { input });
     const post = d.createPost?.post;
     if (!post) return { ok: false, detalhe: d.createPost?.message || "O Buffer não aceitou o post." };
     if (post.status === "error") return { ok: false, detalhe: "O Buffer aceitou, mas a rede recusou o post." };
     return { ok: true, detalhe: `Publicado pelo Buffer (${REDES_BUFFER[rede]}).` };
   } catch (e) {
-    return { ok: false, detalhe: e instanceof Error ? e.message : "Falha ao falar com o Buffer." };
+    return { ok: false, detalhe: e instanceof Error ? e.message : "Falha ao falar com o Buffer.", incerto: (pediuPost && falhaIncerta(e)) || undefined };
   }
 }
 
@@ -691,7 +696,8 @@ export async function publicarOfertaNoBuffer(
  * Fork: publica uma sequencia no X (post principal + respostas), por exemplo o corre do dia.
  * A foto (opcional) vai no primeiro post, com a marca d'agua do dois pila.
  */
-export async function publicarSequenciaX(canalId: string, partes: string[], imagem?: string | Buffer): Promise<{ ok: boolean; detalhe: string }> {
+export async function publicarSequenciaX(canalId: string, partes: string[], imagem?: string | Buffer): Promise<{ ok: boolean; detalhe: string; incerto?: boolean }> {
+  let pediuPost = false;
   try {
     if (!partes.length) return { ok: false, detalhe: "Nada para postar." };
     const conta = await contaDoCanal(canalId);
@@ -712,13 +718,14 @@ export async function publicarSequenciaX(canalId: string, partes: string[], imag
       partes.length > 1
         ? { channelId: canalId, schedulingType: "automatic", mode: "shareNow", text: partes[0], metadata: { twitter: { thread } } }
         : { channelId: canalId, schedulingType: "automatic", mode: "shareNow", text: partes[0], ...(primeiro.assets ? { assets: primeiro.assets } : {}) };
+    pediuPost = true;
     const d = await graphql<ResultadoPost>(conta.chave, CRIAR_POST, { input });
     const post = d.createPost?.post;
     if (!post) return { ok: false, detalhe: d.createPost?.message || "O Buffer não aceitou a sequência." };
     if (post.status === "error") return { ok: false, detalhe: "O Buffer aceitou, mas o X recusou a sequência." };
     return { ok: true, detalhe: `Sequência publicada no X (${partes.length} posts).` };
   } catch (e) {
-    return { ok: false, detalhe: e instanceof Error ? e.message : "Falha ao falar com o Buffer." };
+    return { ok: false, detalhe: e instanceof Error ? e.message : "Falha ao falar com o Buffer.", incerto: (pediuPost && falhaIncerta(e)) || undefined };
   }
 }
 
@@ -810,7 +817,7 @@ export async function publicarApresentacao(
  * Threads: post com a arte e o link na resposta. Instagram: story com a arte (link so na bio).
  * Respeita a cota do Buffer: sem folga no dia, pula (a oferta vale mais que a chamada).
  */
-export async function publicarChamadaGrupo(canalId: string, rede: string, semente: number): Promise<{ ok: boolean; detalhe: string }> {
+export async function publicarChamadaGrupo(canalId: string, rede: string, semente: number): Promise<{ ok: boolean; detalhe: string; incerto?: boolean }> {
   try {
     const cota = cotaLiberaCanal(canalId, rede);
     if (!cota.ok) return { ok: false, detalhe: `sem cota no Buffer hoje (${cota.motivo})` };

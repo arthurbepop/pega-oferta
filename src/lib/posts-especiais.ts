@@ -510,7 +510,7 @@ export async function arteDoCorre(jid: string): Promise<Buffer | null> {
 }
 
 /** Publica o corre do dia no X agora (com a arte; sem arte, a foto da nº 1). Respeita o modo teste. */
-export async function publicarCorreX(): Promise<{ ok: boolean; detalhe: string }> {
+export async function publicarCorreX(): Promise<{ ok: boolean; detalhe: string; incerto?: boolean }> {
   const x = destinoDoX();
   const previa = previaCorreX();
   if (!x || "motivo" in previa) return { ok: false, detalhe: "motivo" in previa ? previa.motivo : "sem X" };
@@ -518,10 +518,11 @@ export async function publicarCorreX(): Promise<{ ok: boolean; detalhe: string }
   const arte = await arteDoCorre(x.jid);
   const canal = x.jid.slice(PREFIXO_BUFFER.length);
   const r = await publicarSequenciaX(canal, [previa.post, ...previa.respostas], arte ?? previa.imagem_url);
-  if (r.ok) return r;
+  // Timeout/5xx: a sequencia pode ter saido; o plano B duplicaria
+  if (r.ok || r.incerto) return r;
   // Plano B: o Buffer recusou a sequencia; sai um post so, com a arte, mandando para o grupo
   const b = await publicarSequenciaX(canal, [textoCorreDoDiaXSemRespostas(previa.post)], arte ?? previa.imagem_url);
-  return b.ok ? { ok: true, detalhe: `sequência recusada (${r.detalhe}); saiu o post único com a arte` } : r;
+  return b.ok ? { ok: true, detalhe: `sequência recusada (${r.detalhe}); saiu o post único com a arte` } : b.incerto ? b : r;
 }
 
 /**
@@ -599,7 +600,7 @@ export async function tickPostsEspeciais(): Promise<string[]> {
           if (lerConfigPostsEspeciais().feitos[chave] === dia) continue;
           const r = await publicarChamadaGrupo(d.jid.slice(PREFIXO_BUFFER.length), d.instancia, diaDoAno);
           const semCota = !r.ok && /sem cota/.test(r.detalhe);
-          if (r.ok || semCota || desistir(chave, dia)) marcarFeito(chave, dia);
+          if (r.ok || r.incerto || semCota || desistir(chave, dia)) marcarFeito(chave, dia);
           notas.push(`chamada ${d.nome}: ${r.ok ? "ok" : r.detalhe}`);
         }
       }
@@ -779,7 +780,7 @@ export async function tickPostsEspeciais(): Promise<string[]> {
         const r = await publicarCorreX();
         // Sem o que postar (poucas ofertas) nao adianta tentar de novo; erro de envio tenta ate 3 vezes
         const semConteudo = !r.ok && /oferta\(s\) postada|não está ligado/.test(r.detalhe);
-        if (r.ok || semConteudo || desistir(chave, dia)) marcarFeito(chave, dia);
+        if (r.ok || r.incerto || semConteudo || desistir(chave, dia)) marcarFeito(chave, dia);
         notas.push(`corre X: ${r.ok ? "ok" : r.detalhe}`);
       }
     }
