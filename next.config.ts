@@ -21,6 +21,14 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
   serverExternalPackages: ["node:sqlite", "playwright-core"],
+  webpack(config) {
+    // dados/ guarda os backups do deploy (mais de 120 mil arquivos): o rastreio do build listava todos e ficava sem memoria.
+    // outputFileTracingExcludes nao serve: so filtra depois da listagem.
+    for (const plugin of config.plugins) {
+      if (plugin?.constructor?.name === "TraceEntryPointsPlugin") plugin.traceIgnores.push("**/dados/**");
+    }
+    return config;
+  },
   async headers() {
     const cabecalhos = [
       { key: "X-Frame-Options", value: "DENY" },
