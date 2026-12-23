@@ -16,16 +16,30 @@ function maiusculas(l: string): boolean {
   return altas / letras.length > 0.85;
 }
 
+/** So palavras que nunca sao o produto: "tela", "led", "ssd" e "memoria" ficam fora porque abrem nome de produto. */
+const PALAVRA_DE_FICHA = new Set(
+  "cor cores preto preta branco branca cinza prata azul vermelho vermelha verde rosa dourado dourada grafite full ultra hd fhd uhd qhd wqhd 4k ips va oled hdr taxa atualizacao tempo resposta de do da com e em bivolt voltagem garantia mes meses ano anos novo nova lacrado original tamanho capacidade destaque destaques especificacoes ficha tecnica caracteristicas detalhes".split(" "),
+);
+const MEDIDA_SOLTA = /^\d+(ms|hz|w|v|kg|g|l|ml|cm|mm|m|pol|polegadas|gb|tb|mah)?$/;
+
+/** Linha feita so de ficha tecnica ("Full Hd", "120hz", "1ms Cor Preto"), com ou sem marcador. */
+function soFicha(l: string): boolean {
+  return norm(l).trim().split(" ").every((p) => PALAVRA_DE_FICHA.has(p) || MEDIDA_SOLTA.test(p));
+}
+
 /**
  * linhas: as linhas da mensagem ja limpas (sem emoji, sem marcacao, sem link).
  * Devolve o indice da melhor candidata, ou -1 se nenhuma serve.
  */
 export function indiceDoTitulo(linhas: string[]): number {
   const iPreco = linhas.findIndex((l) => LINHA_DE_PRECO.test(l));
-  const candidatas = linhas
+  const possiveis = linhas
     .map((l, i) => ({ l, i }))
     .filter(({ l }) => l.length >= 6 && !NAO_E_TITULO.test(l) && !LINHA_DE_PRECO.test(l));
-  if (!candidatas.length) return -1;
+  if (!possiveis.length) return -1;
+  // Ficha tecnica logo antes do preco nao toma o lugar do nome; se so ha ficha, tudo segue como antes
+  const comNome = possiveis.filter(({ l }) => !soFicha(l));
+  const candidatas = comNome.length ? comNome : possiveis;
   // A ultima candidata antes do preco costuma ser o produto
   const antesDoPreco = iPreco >= 0 ? candidatas.filter((c) => c.i < iPreco).pop() : undefined;
   let melhor = candidatas[0];
