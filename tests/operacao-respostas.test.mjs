@@ -26,10 +26,10 @@ test("buscas no X: recentes, em portugues, sem post de link", () => {
   assert.match(decodeURIComponent(b[1].url), /"jbl" "tune"/);
 });
 
-test("respostas: com link avisa que e afiliado, sem link chama para o perfil, sem travessao", () => {
+test("respostas: com link termina no link, sem link chama para o perfil, sem travessao", () => {
   const r = respostasDaOferta(fone, 0);
   assert.match(r.comLink, /R\$ 200 \(-40%\)/);
-  assert.match(r.comLink, /https:\/\/meli\.la\/abc\n\(link de afiliado\)$/);
+  assert.match(r.comLink, /https:\/\/meli\.la\/abc$/);
   assert.ok(!r.semLink.includes("http"));
   assert.match(r.semLink, /perfil/);
   assert.notEqual(respostasDaOferta(fone, 0).comLink, respostasDaOferta(fone, 1).comLink);
@@ -45,7 +45,7 @@ test("kit: html do telegram, respostas em code, quebra em mensagens de ate 3800"
   for (const m of msgs) assert.ok(m.length <= 4096);
   const tudo = msgs.join("\n");
   assert.match(tudo, /^🎯 <b>operação respostas · 12h<\/b>/);
-  assert.match(tudo, /<code>[^<]*\(link de afiliado\)<\/code>/);
+  assert.match(tudo, /<code>[^<]*https:\/\/meli\.la\/abc<\/code>/);
   assert.ok(tudo.includes("&lt;b&gt;"), "escapa html do titulo");
   assert.match(tudo, /<a href="https:\/\/x\.com\/search\?q=/);
 });

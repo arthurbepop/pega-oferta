@@ -131,7 +131,7 @@ export function respostasDaOferta(o: ItemKit, semente = 0): { comLink: string; s
   const loja = NA_LOJA[o.loja] || (o.loja ? `na ${o.loja}` : "na loja");
   const i = Math.abs(semente);
   return {
-    comLink: `${COM_LINK[i % COM_LINK.length](p, preco, loja)}\n${o.link}\n(link de afiliado)`,
+    comLink: `${COM_LINK[i % COM_LINK.length](p, preco, loja)}\n${o.link}`,
     semLink: SEM_LINK[(i + 1) % SEM_LINK.length](p, preco, loja),
   };
 }

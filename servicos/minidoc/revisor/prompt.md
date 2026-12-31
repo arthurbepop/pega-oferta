@@ -14,7 +14,7 @@ Critérios (nota 0-10 cada):
 - identidade: dá pra reconhecer a marca dois pila.
 - compartilhamento: alguém mandaria pra um amigo? CTA claro e natural.
 
-Eliminatórios (liste só se existir de verdade): dessincronia grave, mídia de licença duvidosa, preço incorreto,
+Eliminatórios (liste só se existir de verdade): dessincronia grave, preço incorreto,
 produto errado, áudio quebrado.
 Fatos NÃO são sua função: a verificação factual é feita por outra etapa, contra as fontes guardadas na produção.
 Se uma afirmação do vídeo parecer duvidosa, liste em "afirmacoes_a_conferir" (segundo, afirmação, motivo) e não

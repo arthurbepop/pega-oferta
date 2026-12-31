@@ -11,7 +11,7 @@ bíblia permanente dos vídeos da marca. todo agente que pauta, escreve, dirige,
 | RETENCAO.md | ganchos, ritmo e aprendizados medidos |
 | QA-AUDIOVISUAL.md | matriz de notas, eliminatórios e regras de aprovação |
 | REFERENCIAS.md | versões aprovadas e rejeitadas, com o porquê |
-| MEMES.md | acervo de memes, escolha, integração na cena, direitos e medição |
+| MEMES.md | acervo de memes, escolha, integração na cena e medição |
 | BRIEFING-GPT.md | modelo do briefing do minidoc para o gpt |
 | CHECKLIST-MINIDOC.md | conferência antes da voz, na prévia e depois de publicar |
 

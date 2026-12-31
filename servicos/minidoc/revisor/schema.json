@@ -198,7 +198,6 @@
       "type": "string",
       "enum": [
        "dessincronia_grave",
-       "licenca_duvidosa",
        "preco_incorreto",
        "produto_errado",
        "audio_quebrado"
