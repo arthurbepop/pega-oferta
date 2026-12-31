@@ -260,7 +260,8 @@ function canalBonito(canal, destino) {
 
 /* ═══════════════════════ estado ═══════════════════════ */
 
-export function criarPainel({ raiz, appUrl, segredo }) {
+/** `soTela`: a janela so mostra um bot que roda em outro processo; a contagem da coleta vem do banco. */
+export function criarPainel({ raiz, appUrl, segredo, soTela = false }) {
   const iniciadoEm = Date.now();
   const arquivoEstado = path.join(process.env.PEGA_DADOS_DIR || path.join(raiz, "dados"), "terminal-estado.json");
   let db = null;
@@ -323,6 +324,10 @@ export function criarPainel({ raiz, appUrl, segredo }) {
     try {
       const desde = inicioDoDiaSP().toISOString();
       const h = est.hoje;
+      if (soTela) {
+        const ultima = Date.parse(db.prepare("select max(ultima_coleta) u from fontes").get()?.u || "");
+        if (ultima) est.proximaColeta = ultima + 20_000;
+      }
       h.garimpadas = db.prepare("select count(*) n from ofertas where criado_em >= ?").get(desde).n;
       h.fila = db.prepare("select count(*) n from ofertas where criado_em >= ? and status = 'nova'").get(desde).n;
       h.descartadas = db.prepare("select count(*) n from ofertas where criado_em >= ? and status = 'descartada'").get(desde).n;
