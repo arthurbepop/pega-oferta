@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import readline from "node:readline";
 import { formatarLinha } from "./visual.mjs";
 import { criarPainel } from "./painel-terminal.mjs";
+import { manterTunel } from "./tunel.mjs";
 
 let painel = null;
 /** Manda uma linha ja formatada para a central ao vivo (ou direto para o terminal). */
@@ -171,6 +172,9 @@ function iniciarTudo() {
     console.log("[tudo] servicos/whatsapp nao instalado. Rode: cd servicos/whatsapp && npm install");
   }
 
+  // Link curto (ir.doispila.me): sem o tunel, os links dos posts nao abrem
+  const tunel = manterTunel();
+
   // Coletor continuo de todas as fontes ativas a cada 20 segundos (sem duplicar)
   let coletandoFontes = false;
   let jaConectouWeb = false;
@@ -224,7 +228,7 @@ function iniciarTudo() {
     painel?.desligar();
     clearTimeout(inicioColetor);
     clearInterval(timerColetor);
-    for (const p of [...filhos]) {
+    for (const p of [...filhos, tunel.parar()]) {
       encerrarArvoreProcesso(p);
     }
     process.exit(0);

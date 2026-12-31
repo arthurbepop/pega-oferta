@@ -5,6 +5,7 @@
  *  1. Painel em 127.0.0.1:3000 (/api/v1/status com segredo interno)
  *  2. WhatsApp em 127.0.0.1:4320 (/status -> estado === "conectado")
  *  3. Coleta ativa no SQLite (ultima_coleta < 15 min) dentro da janela 07h-00h no fuso PEGA_FUSO
+ *  4. Link curto abrindo pela internet (tunel ir.doispila.me)
  *
  * Alerta no Telegram operacional na falha e na recuperacao (lendo bot/chat direto do SQLite
  * em modo read-only, funcionando mesmo quando o bot esta completamente morto).
@@ -18,6 +19,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { parseDataNoFuso, relogioNoFuso } from "../src/lib/fuso.ts";
+import { checarTunel, TUNEL_NOME } from "./tunel.mjs";
 
 const APP_URL = (process.env.APP_URL || "http://127.0.0.1:3000").replace(/\/+$/, "");
 const WA_URL = (process.env.WHATSAPP_URL || "http://127.0.0.1:4320").replace(/\/+$/, "");
@@ -57,7 +59,7 @@ export function canaisComFalha(envios, minimo = FALHAS_SEGUIDAS_ALERTA) {
   return falhando.sort((a, b) => a.destino.localeCompare(b.destino));
 }
 
-export function avaliarSaude({ painel, whatsapp, ultimaColetaIso, ultimoEnvioIso, canaisFalhando = [], agora = new Date() }) {
+export function avaliarSaude({ painel, whatsapp, ultimaColetaIso, ultimoEnvioIso, canaisFalhando = [], tunel, agora = new Date() }) {
   const chaves = [];
   const problemas = [];
 
@@ -69,6 +71,12 @@ export function avaliarSaude({ painel, whatsapp, ultimaColetaIso, ultimoEnvioIso
   if (!whatsapp?.ok || !whatsapp?.conectado) {
     chaves.push("whatsapp_4320");
     problemas.push(`WhatsApp :4320 desconectado (estado=${whatsapp?.estado || "offline"})`);
+  }
+
+  // Com o painel fora o link tambem nao abre: um alerta so, o do painel
+  if (tunel && !tunel.ok && painel?.ok) {
+    chaves.push("link_curto");
+    problemas.push(`Links dos posts não abrem (${tunel.detalhe || "sem resposta"})`);
   }
 
   if (dentroDaJanelaDeColeta(agora)) {
@@ -328,10 +336,14 @@ export async function executarVigia({
     return { avaliacao: null, decisao: { acao: "nada" }, telegramOk: true };
   }
 
-  const [painel, whatsapp] = await Promise.all([checarPainel(segredo), checarWhatsapp(segredo)]);
+  const [painel, whatsapp, tunel] = await Promise.all([
+    checarPainel(segredo),
+    checarWhatsapp(segredo),
+    !TUNEL_NOME || TUNEL_NOME === "desligado" ? undefined : checarTunel(),
+  ]);
   const { ultimaColetaIso, ultimoEnvioIso, canaisFalhando, telegram } = lerDadosSqlite(dbPath);
 
-  const avaliacao = avaliarSaude({ painel, whatsapp, ultimaColetaIso, ultimoEnvioIso, canaisFalhando, agora });
+  const avaliacao = avaliarSaude({ painel, whatsapp, ultimaColetaIso, ultimoEnvioIso, canaisFalhando, tunel, agora });
   const anterior = lerEstado(estadoPath);
   const decisao = decidirNotificacaoVigia(anterior, avaliacao, agora);
 
